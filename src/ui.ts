@@ -42,22 +42,22 @@ export function interfaceFor(w: World) {
  <div class="touch" id="stick"><i></i></div>
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
- <header><h1>Rio de Janeiro</h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header>
+ <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
  <div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button></div>
- <h2>Fast travel</h2>
- <input type="search" id="find" placeholder="Street, shop or neighbourhood" aria-label="Find a location" autocomplete="off">
- <div id="places"></div>
- <h2>Time & weather <time></time></h2><input id="sun" type="range" min="5" max="20" step="0.25" aria-label="Time of day">
+ <div class="travel"><h2>Fast travel</h2>
+ <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
+ <div id="places"></div></div>
+ <div class="conditions"><h2>Time & weather <time></time></h2><input id="sun" type="range" min="5" max="20" step="0.25" aria-label="Time of day">
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
- <details><summary>Controls</summary>
+ </div><details><summary>Controls</summary>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB rear view, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
  <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · IPP / Data.Rio · Copernicus</footer>
- </section></div>`
+ </section><div class="location"><small>Rio de Janeiro</small><div id="here"></div></div></div>`
   const shade = el('shade'),
     find = el('find') as HTMLInputElement,
     sun = el('sun') as HTMLInputElement
@@ -103,7 +103,11 @@ export function interfaceFor(w: World) {
       const btn = document.createElement('button'),
         label = document.createElement('span')
       label.textContent = name
-      btn.append(label, icon(ChevronRight))
+      const distance = document.createElement('small')
+      const meters = Math.hypot(x - g.pos.x, z - g.pos.z)
+      distance.textContent = meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1) + ' km'
+      distance.title = 'Straight-line distance'
+      btn.append(label, distance, icon(ChevronRight))
       btn.onclick = () => {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
@@ -128,6 +132,8 @@ export function interfaceFor(w: World) {
       w.dirty = true
       return
     }
+    el('here').textContent = g.street || (g.driving ? 'Driving' : 'On foot')
+    shade.querySelector('section')!.scrollTop = 0
     find.value = ''
     list()
     el('resume').focus({ preventScroll: true })
@@ -254,7 +260,7 @@ export function interfaceFor(w: World) {
     // Reuse the resident 5 m elevation cells to trace water on the radar.
     const x0 = Math.floor(a.center.x / 5) * 5,
       z0 = Math.floor(a.center.y / 5) * 5
-    c.fillStyle = '#283941'
+    c.fillStyle = '#20434b'
     for (let z = z0 - 245; z <= z0 + 245; z += 5) {
       let start = Infinity
       for (let x = x0 - 245; x <= x0 + 250; x += 5) {
@@ -301,9 +307,9 @@ export function interfaceFor(w: World) {
           c.strokeStyle = edge
             ? '#101113'
             : tier >= 3
-              ? '#e5e6e7'
+              ? '#f4f1e6'
               : tier > 0
-                ? '#aaaeb1'
+                ? '#a7a8a6'
                 : tier === -1
                   ? '#78797c'
                   : '#656669'
@@ -343,7 +349,8 @@ export function interfaceFor(w: World) {
     ctx.translate(186, 140)
     ctx.save()
     ctx.rotate(-g.yaw)
-    ctx.scale(1.35, 1.35)
+    const zoom = g.driving ? 1.45 - Math.min(0.39, Math.abs(g.speed) * 0.012) : 2.05
+    ctx.scale(zoom, zoom)
     ctx.translate(-g.pos.x, -g.pos.z)
     ctx.drawImage(localMap, a.center.x - 400, a.center.y - 400, 800, 800)
     for (const [x, z, kind] of a.amenities) {
@@ -351,6 +358,7 @@ export function interfaceFor(w: World) {
       ctx.save()
       ctx.translate(x, z)
       ctx.rotate(g.yaw)
+      ctx.scale(1.45 / zoom, 1.45 / zoom)
       ctx.fillStyle = '#101113'
       ctx.fillRect(-7, -7, 14, 14)
       ctx.fillStyle = '#eee'
@@ -365,7 +373,7 @@ export function interfaceFor(w: World) {
       ctx.fillRect(pos.x - 5, pos.z - 5, 10, 10)
     }
     ctx.restore()
-    ctx.fillStyle = 'white'
+    ctx.fillStyle = '#ffcb36'
     ctx.strokeStyle = '#111'
     ctx.lineWidth = 5
     const marker = new Path2D('M0 -20 L15 14 L0 8 L-15 14 Z')

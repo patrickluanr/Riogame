@@ -8,12 +8,19 @@
     />
     <meta name="theme-color" content="#0c0c0c" />
     <link rel="preload" href="/opening.jpg" as="image" />
+    <link rel="preload" as="font" type="font/ttf" href="/anton.ttf" crossorigin />
     <link rel="icon" href="/mark.svg" />
     <title>Rio de Janeiro · Street Drive</title>
   </head>
   <body style="margin: 0; overflow: hidden">
     <canvas id="view" style="width: 100vw; height: 100dvh; display: block; touch-action: none"></canvas>
-    <div id="loading"><span>Loading Rio de Janeiro</span><i></i></div>
+    <div id="loading">
+      <div class="titlecard">
+        <div class="wordmark">Rio <em>de Janeiro</em></div>
+        <div class="wave"></div>
+        <span role="status">Loading streets</span><i></i>
+      </div>
+    </div>
     <div id="hud"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
