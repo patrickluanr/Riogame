@@ -1,0 +1,311 @@
+import * as T from 'three'
+import { along, at, nodeKey, bound, lanePoint } from './roads'
+import type { Strip } from './surface'
+import type { Avenue } from './avenue'
+import type { Parking } from './vehicle'
+
+interface Driver {
+  id: number
+  lane: number
+  direction: number
+  distance: number
+  speed: number
+  limit: number
+  style: number
+  x: number
+  z: number
+  y: number
+  yaw: number
+  s: Strip
+}
+const colors = [0xbdbab6, 0x20354b, 0xfcbd22, 0xd6d9db, 0x631718, 0x233532, 0xf2efe4, 0x2d6e89, 0xb7522e]
+const near = (a: number, b: number, x: number, z: number, r: number) => (a - x) ** 2 + (b - z) ** 2 < r * r
+const position = new T.Vector3(),
+  rotation = new T.Quaternion(),
+  matrix = new T.Matrix4(),
+  scale = new T.Vector3(),
+  euler = new T.Euler()
+const mod = (n: number, w: number) => ((n % w) + w) % w
+export class Traffic {
+  root = new T.Group()
+  parked?: T.Object3D
+  enabled = true
+  agents: Driver[] = []
+  private paths = new Map<number, Strip[]>()
+  private meshes: T.InstancedMesh[] = []
+  avenue: Avenue
+  constructor(avenue: Avenue, parking: Parking) {
+    this.avenue = avenue
+    avenue.city.root.add(this.root)
+    for (const g of parking.templates) {
+      const m = new T.InstancedMesh(g, parking.material, 18)
+      m.count = 0
+      m.frustumCulled = false
+      m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      this.meshes.push(m)
+      this.root.add(m)
+    }
+  }
+  // The OSM compiler retains individual ways. Stitch only compatible
+  // through movements sharing a source node. Reject possible joins across
+  // divided lanes, flyovers, ambiguous forks and opposing one-way streets.
+  private connections = new Map<number, Strip[]>()
+  private previous = new Map<number, Strip[]>()
+  private signals = new Map<number, { d: number; axis: number }[]>()
+  private link() {
+    this.connections.clear()
+    this.previous.clear()
+    this.signals.clear()
+    const starts = new Map<number, Strip[][]>()
+    for (const [id, path] of this.paths) {
+      const first = path[0]
+      const signals = path.flatMap((s) => s.signals ?? [])
+      if (signals.length) this.signals.set(id, signals)
+      if (first.offset > 0.03) continue
+      const k = nodeKey(first.a, first.b)
+      if (!starts.has(k)) starts.set(k, [])
+      starts.get(k)!.push(path)
+    }
+    const claims = new Set<number>()
+    for (const [id, path] of this.paths) {
+      const last = path[path.length - 1],
+        r = last.road
+      const ends = starts.get(nodeKey(...at(last, last.length, 0)))
+      if (!ends) continue
+      const options = ends.filter(
+        ([s]) =>
+          s.road.id !== id &&
+          s.road.one === r.one &&
+          s.road.lanes === r.lanes &&
+          Math.abs(s.road.width - r.width) < 0.08 &&
+          last.dx * s.dx + last.dz * s.dz > 0.988 &&
+          (!s.road.name || !r.name || s.road.name === r.name),
+      )
+      if (options.length !== 1) continue
+      const next = options[0],
+        dest = next[0].road.id
+      if (claims.has(dest)) continue
+      claims.add(dest)
+      this.connections.set(id, next)
+      if (!r.one) this.previous.set(dest, path)
+    }
+    // A stop line can fall on the preceding way when an OSM way is split
+    // at its traffic signal. Carry only those nearby lights across the join.
+    const controls = new Map(this.signals)
+    for (const [id, next] of this.connections) {
+      const tail = this.paths.get(id)!.at(-1)!,
+        end = tail.offset + tail.length
+      const dest = next[0].road.id
+      for (const v of controls.get(dest) ?? [])
+        if (v.d < 30) this.signals.set(id, [...(this.signals.get(id) ?? []), { d: v.d + end, axis: v.axis }])
+      if (!tail.road.one)
+        for (const v of controls.get(id) ?? [])
+          if (end - v.d < 30)
+            this.signals.set(dest, [...(this.signals.get(dest) ?? []), { d: v.d - end, axis: v.axis }])
+    }
+  }
+  private sample(path: Strip[], station: number, side: number) {
+    for (let hops = 0; hops < 6; hops++) {
+      const last = path[path.length - 1],
+        end = last.offset + last.length
+      if (station < -0.00001) {
+        const previous = this.previous.get(path[0].road.id)
+        if (!previous) return
+        const tail = previous[previous.length - 1]
+        station += tail.offset + tail.length
+        path = previous
+        continue
+      }
+      if (station > end + 0.00001) {
+        const next = this.connections.get(last.road.id)
+        if (!next) return
+        station -= end
+        path = next
+        continue
+      }
+      let lo = 0,
+        hi = path.length - 1
+      while (lo < hi) {
+        const m = (lo + hi) >> 1
+        if (path[m].offset + path[m].length < station) lo = m + 1
+        else hi = m
+      }
+      const s = path[lo]
+      if (station < s.offset - 0.0001 || station > s.offset + s.length + 0.0001) return
+      const [x, z] = lanePoint(s, station - s.offset, side)
+      return { s, x, z, station }
+    }
+  }
+  private skip(x: number, z: number, except?: Driver, clearance = 4.98) {
+    return this.agents.some((d) => d !== except && near(x, z, d.x, d.z, clearance))
+  }
+  blocked(x: number, z: number, margin: number) {
+    if (!this.enabled || !this.root.visible) return false
+    return this.agents.some((d) => {
+      const vx = x - d.x,
+        vz = z - d.z
+      if (vx * vx + vz * vz > 36) return false
+      const a = Math.sin(d.yaw),
+        c = Math.cos(d.yaw)
+      return Math.abs(vx * a - vz * c) < 2.24 + margin && Math.abs(vx * c + vz * a) < 0.966 + margin
+    })
+  }
+  seed(lines: Strip[], cx: number, cz: number) {
+    this.paths.clear()
+    for (const s of lines) {
+      if (s.road.tier < 1 || s.road.kind || s.road.lanes < 2 || s.road.width < 5.8) continue
+      if (!this.paths.has(s.road.id)) this.paths.set(s.road.id, [])
+      this.paths.get(s.road.id)!.push(s)
+    }
+    this.link()
+    // Retain live cars across a stream boundary. Spawn only on long, continuous
+    // sections where a plausible through lane and a swept clearance exist.
+    this.agents = this.agents.filter(
+      (d) =>
+        this.paths.has(d.id) &&
+        !!this.sample(this.paths.get(d.id)!, d.distance, d.lane) &&
+        near(cx, cz, d.x, d.z, 232),
+    )
+    if (this.agents.length >= 16) return
+    const sorted = [...this.paths].sort((a, b) => b[1][0].road.tier - a[1][0].road.tier)
+    for (const [id, path] of sorted) {
+      const first = path[0],
+        end = path[path.length - 1],
+        r = first.road
+      const length = end.offset + end.length - first.offset
+      if (length < (this.connections.has(id) ? 42 : 98)) continue
+      const laneWidth = r.width / r.lanes
+      for (
+        let station = first.offset + 22 + mod(id, 38);
+        station < first.offset + length - (this.connections.has(id) ? 7 : 50);
+        station += 88 + mod(id, 43)
+      ) {
+        const style = Math.abs((Math.imul(id, 1723) ^ Math.round(station * 4139)) | 0)
+        const direction = !r.one && style % 2 === 1 ? -1 : 1
+        const lane = (style % 2 === 1 ? -1 : 1) * (r.width - laneWidth) * 0.5
+        const distance = direction > 0 ? station : first.offset + length - (station - first.offset)
+        const start = this.sample(path, distance, lane)
+        if (!start) continue
+        const { x, z, s } = start
+        if (!near(cx, cz, x, z, 183) || near(cx, cz, x, z, 29) || this.skip(x, z, undefined, 27)) continue
+        if (
+          [0, 3, 7, 13, 21, 32, 47].some((l) => {
+            const hit = this.sample(path, distance + direction * l, lane)
+            return !hit || this.avenue.blocked(hit.x, hit.z, 1.26)
+          })
+        )
+          continue
+        const limit = 5.9 + Math.min(r.tier, 5) * 0.84 + (style % 3)
+        this.agents.push({
+          id,
+          lane,
+          distance,
+          direction,
+          speed: limit * 0.75,
+          limit,
+          style,
+          x,
+          z,
+          y: this.avenue.locate(x, z, true).ground,
+          yaw: along(s) + (direction < 0 ? Math.PI : 0),
+          s,
+        })
+        if (this.agents.length >= 16) return
+      }
+    }
+  }
+  update(dt: number, x: number, z: number) {
+    const parked = this.parked
+    const occupied = (u: number, v: number, r: number) =>
+      near(u, v, x, z, r) || (parked?.visible && near(u, v, parked.position.x, parked.position.z, r))
+    if (!this.enabled || !this.root.visible) return false
+    for (const m of this.meshes) m.count = 0
+    let changed = false
+    for (const driver of this.agents) {
+      const next = (ds: number) =>
+        this.sample(this.paths.get(driver.id)!, driver.distance + driver.direction * ds, driver.lane)
+      const room = 3 + driver.speed * 0.86
+      const lead = next(room)
+      let stop = !lead
+      // The same phase drives the lenses in physical.ts. Brake as the line
+      // approaches, then wait before the crosswalk until the green phase.
+      const signals = this.signals.get(driver.id)
+      if (signals)
+        for (const light of signals) {
+          const distance = (light.d - driver.distance) * driver.direction
+          if (
+            distance > 1.6 &&
+            distance < 7.5 + (driver.speed * driver.speed) / 14 &&
+            (this.avenue.material.uniforms.signalClock.value + 18 * light.axis) % 36 >= 14.5
+          )
+            stop = true
+        }
+      for (let d = 1; d <= room + 1; d += 2) {
+        const pt = next(d)
+        if (
+          !pt ||
+          occupied(pt.x, pt.z, 5.43) ||
+          this.skip(pt.x, pt.z, driver) ||
+          this.avenue.blocked(pt.x, pt.z, 1.21)
+        ) {
+          stop = true
+          break
+        }
+      }
+      driver.speed = bound(driver.speed + dt * (stop ? -8.5 : 2.8), 0, driver.limit)
+      const ds = dt * driver.speed
+      const pt = next(ds)
+      if (
+        ds > 0 &&
+        pt &&
+        !occupied(pt.x, pt.z, 4.75) &&
+        !this.skip(pt.x, pt.z, driver) &&
+        !this.avenue.blocked(pt.x, pt.z, 1.16)
+      ) {
+        driver.id = pt.s.road.id
+        driver.distance = pt.station
+        driver.x = pt.x
+        driver.z = pt.z
+        driver.s = pt.s
+        driver.y = this.avenue.locate(pt.x, pt.z, true).ground
+        const nose = next(1.42),
+          rear = next(-1.42)
+        driver.yaw =
+          nose && rear
+            ? Math.atan2(nose.x - rear.x, rear.z - nose.z)
+            : along(pt.s) + (driver.direction < 0 ? Math.PI : 0)
+        changed = true
+      }
+      const i = driver.style % 5,
+        m = this.meshes[i],
+        idx = m.count++
+      const nose = next(1.45),
+        rear = next(-1.45)
+      const grade =
+        nose && rear
+          ? Math.atan2(
+              this.avenue.locate(nose.x, nose.z, true).ground -
+                this.avenue.locate(rear.x, rear.z, true).ground,
+              2.9,
+            )
+          : 0
+      rotation.setFromEuler(euler.set(bound(grade, -0.24, 0.24), -driver.yaw, 0, 'YXZ'))
+      m.setMatrixAt(
+        idx,
+        matrix.compose(
+          position.set(driver.x, driver.y + 0.024, driver.z),
+          rotation,
+          scale.set(0.94, 1, [0.97, 0.86, 1.01, 0.94, 0.91][i]),
+        ),
+      )
+      m.setColorAt(idx, new T.Color().setHex(colors[driver.style % colors.length], T.LinearSRGBColorSpace))
+    }
+    for (const m of this.meshes) {
+      m.visible = !!m.count
+      if (!m.count) continue
+      m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) m.instanceColor.needsUpdate = true
+    }
+    return changed
+  }
+}

@@ -1,0 +1,131 @@
+import { curbOffset, type Corner } from './junctions'
+import { bound, closest, chainage, type Segment } from './roads'
+
+export const waterfront = (s: Segment) =>
+  /Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa/.test(s.road.name)
+export const promenade = (s: Segment) => s.road.name.includes('Calçadão')
+export const walkWidth = (s: Segment) =>
+  !s.road.kind && s.road.tier > 0 && s.road.tier !== 6 ? (waterfront(s) ? 2.16 : 1.69) : 0
+export const rise = (s: Segment) => (s.road.tier < 0 ? 0.115 : 0)
+export type Grade = { x: number; z: number; n: number; values: Float32Array }
+export type Strip = Segment & {
+  heights: number[]
+  signals?: { d: number; axis: number }[]
+  corners?: Corner[]
+  crossings?: number[]
+}
+const key = (x: number, z: number) => x + 10000 * z
+export class Bucket<T> {
+  corners?: Bucket<Corner>
+  bins = new Map<number, T[]>()
+  size: number
+  constructor(size = 24) {
+    this.size = size
+  }
+  add(item: T, x: number, z: number, u: number, v: number) {
+    for (let i = Math.floor(x / this.size); i <= Math.floor(u / this.size); i++)
+      for (let j = Math.floor(z / this.size); j <= Math.floor(v / this.size); j++) {
+        const k = key(i, j)
+        if (!this.bins.has(k)) this.bins.set(k, [])
+        this.bins.get(k)!.push(item)
+      }
+  }
+  near(x: number, z: number) {
+    return this.bins.get(key(Math.floor(x / this.size), Math.floor(z / this.size))) ?? []
+  }
+}
+export function roadIndex<T extends Segment>(roads: T[], margin = 17) {
+  const index = new Bucket<T>()
+  for (const s of roads) {
+    const x = s.a + s.dx * s.length,
+      z = s.b + s.dz * s.length,
+      w = margin + s.road.width * 0.5
+    for (const c of (s as Segment & { corners?: Corner[] }).corners ?? []) {
+      const radius = c.radius + 2
+      if (!index.corners) index.corners = new Bucket()
+      index.corners.add(c, c.x - radius, c.z - radius, c.x + radius, c.z + radius)
+    }
+    index.add(s, Math.min(x, s.a) - w, Math.min(z, s.b) - w, Math.max(x, s.a) + w, Math.max(z, s.b) + w)
+  }
+  return index
+}
+
+export function cornerDistance<T>(index: Bucket<T>, x: number, z: number) {
+  let off = Infinity
+  if (index.corners)
+    for (const c of index.corners.near(x, z)) {
+      const dist = curbOffset(c, x, z)
+      if (dist >= -2 && dist < off) off = dist
+    }
+  return off
+}
+export function nearestCrossing(s: Strip, station: number) {
+  let ds = Infinity
+  if (s.crossings) for (const k of s.crossings) if (Math.abs(station - k) < Math.abs(ds)) ds = station - k
+  return ds
+}
+// A 13.5 cm sidewalk descends over the outer 1.35 m at a mapped crossing.
+export function curbHeight(s: Strip, d: number, off: number) {
+  if (!s.crossings) return 0.135
+  const distance = Math.abs(nearestCrossing(s, d))
+  return 0.135 * bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+}
+
+// Shared, globally aligned grade. Kernels preserve the plane of a sustained climb.
+// Interpolate on the very same diagonal as the rendered pavement.
+export function gradeAt(g: Grade, x: number, z: number) {
+  const a = bound((x - g.x) * 0.2, 0, g.n - 1.0001),
+    b = bound((z - g.z) * 0.2, 0, g.n - 1.0001)
+  const i = Math.floor(a),
+    j = Math.floor(b),
+    u = a - i,
+    v = b - j,
+    n = g.n,
+    k = i + j * n,
+    h = g.values
+  return u + v <= 1
+    ? h[k] * (1 - u - v) + h[k + 1] * u + h[k + n] * v
+    : h[k + n + 1] * (u + v - 1) + h[k + 1] * (1 - v) + h[k + n] * (1 - u)
+}
+export function roadHeight(g: Grade, s: Strip, x: number, z: number, t: number) {
+  if (s.road.kind !== 1) return gradeAt(g, x, z) + rise(s)
+  const u = bound(t, 0, 0.999999) * (s.heights.length - 1),
+    i = Math.floor(u)
+  return s.heights[i] + (s.heights[i + 1] - s.heights[i]) * (u - i)
+}
+export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car: boolean, reference = NaN) {
+  let best = Infinity,
+    ground = 0,
+    name = '',
+    nearest: Strip | undefined,
+    d = Infinity
+  for (const s of index.near(x, z)) {
+    if (car && s.road.tier < 0) continue
+    const p = closest(s, x, z)
+    const off = p.dist - s.road.width / 2
+    const h = roadHeight(g, s, x, z, p.t)
+    // Keep drivers on their own deck at a grade-separated crossing.
+    const penalty = Number.isFinite(reference) ? Math.max(0, Math.abs(h - reference) - 1.2) * 4 : 0
+    const score = penalty + off + (off > 0 ? 0 : s.road.tier < 0 ? 0.15 : -1)
+    if (score >= best) continue
+    best = score
+    d = p.dist
+    nearest = s
+    name = s.road.name
+    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && walkWidth(s) > 0
+    ground =
+      h +
+      (!parking && off > 0 && off <= walkWidth(s)
+        ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off)
+        : 0)
+  }
+  let off = d - (nearest?.road.width ?? 0) * 0.5
+  if (off > 0 && nearest && !nearest.road.kind && nearest.road.tier > 0) {
+    const corner = cornerDistance(index, x, z)
+    if (corner < off) {
+      off = corner
+      if (off <= 0.0001) ground = gradeAt(g, x, z)
+    }
+  }
+  return { ground, off, name, nearest, d }
+}

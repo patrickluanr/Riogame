@@ -1,0 +1,108 @@
+# Rio de Janeiro 3D
+
+A browser-based street driving and walking game set in geographically registered Rio de Janeiro. The scene uses Three.js and WebGL 2. Terrain tiles, building geometry, map layers, names, materials and fonts are bundled in the project. Running the app uses no remote tile service, API token or account.
+
+## Start the app
+
+Use Node.js 24 and npm. Run these commands in the directory containing package.json.
+
+```sh
+npm ci
+npm test
+npm run dev
+```
+
+Open [the game](http://localhost:3000) to drive or [start on foot](http://localhost:3000/#walk). For a production build, stop the development server and run the following commands.
+
+```sh
+npm run build
+npm run preview
+```
+
+For a static host, serve the contents of dist at the origin root over HTTPS. Keep the binary files intact. The app decompresses each .bin payload with DecompressionStream. The host must serve workers as JavaScript modules. Enable hardware acceleration in a WebGL 2 browser. The loading image is an in-engine capture of Sugarloaf Mountain. The interactive canvas replaces it as soon as the first frame is ready.
+
+## Explore Rio
+
+| Mode | Desktop | Phone or tablet |
+| --- | --- | --- |
+| Walk | Drag to aim. Use WASD or arrows and hold Shift to run. | Drag to aim and use the joystick. |
+| Drive | W accelerates, S brakes and reverses, A and D steer. Space applies the handbrake. Steer with the handbrake held to slide. Hold Q for the rear view. Press C for the hood or chase camera. Drag to look around and scroll for chase distance. | Hold the pedal and steering buttons together. Tap the camera button to switch views and drag to look around. |
+
+The game starts on Avenida Atlântica. Press F or use the pedestrian or car icon to switch between driving and walking. The car stays where you left it. F calls it to a nearby street when you are more than 5.5 meters away. R recovers to a mapped road. Press Escape or tap the radar to pause, search for streets and shops, travel, or set the weather and time. Rain and residual water reduce tire grip. On mobile hold P for the handbrake, use the eye to look back and push the walking stick to its edge to run.
+
+A standard gamepad uses the triggers for acceleration and braking, the left stick for steering or walking, and the right stick for looking around. A engages the handbrake, Y enters or exits the car, B changes the camera, LB looks back and Start pauses.
+
+Try [a sunset drive after rain](http://localhost:3000/?weather=clearing&time=17.3#drive) or [a hood view](http://localhost:3000/?camera=hood#drive). Valid URL weather values are `clear`, `mist`, `rain` and `clearing`. Time is a decimal hour from 5 to 20. The weather is simulated locally.
+
+## Connect game systems
+
+The engine uses meters in SIRGAS 2000 / UTM 23S, EPSG 31983. World X is easting minus 660000. World Z is 7464000 minus northing. World Y is elevation. Yaw is in radians clockwise from north. Vehicle speed is signed meters per second. The geographic API takes latitude first.
+
+The public integration layer lives in src/game.ts. Once the city is ready you can call these methods from another module or the browser console.
+
+```js
+const map = window.rio
+await map.enter('drive', -22.9701, -43.1822)
+const stop = map.tick((dt) => {
+  const {x, y, z, loaded} = map.player
+  if (!loaded) return
+  const road = map.surface(x, z, true)
+  const blocked = map.blocked(x + 2, z, 0.3)
+  // Update your game components with dt in seconds.
+})
+// Run stop() to detach the callback.
+```
+
+- `map.scene`, `map.camera` and `map.renderer` give access to the running Three.js objects. Use `map.invalidate()` after one-off scene changes. The main frame loop owns the camera and render targets.
+- `map.toWorld(latitude, longitude)` returns X and Z. `map.toGeographic(x, z)` converts back. `map.terrain(x, z)` returns the sampled height and whether a fine tile is resident.
+- `map.enter(mode, latitude, longitude)` selects a spawn and starts streaming. Wait for `map.player.loaded` before relying on collisions. Local surface and obstacle queries return null outside a 230 m radius of the loaded street center. A null query indicates unavailable data.
+- `map.surface(x, z, driving)` returns height, nearest route name and ID, lane count, bridge flag and edge offset. Negative offset is inside the road. `map.blocked(x, z, radius)` tests building footprints, fixed props and nearby traffic. The collision model is horizontal. Elevated surfaces, tunnels and multi-level interiors need additional authored collision geometry.
+- `map.lanes(x, z, referenceHeight)` returns the local road ID, name, station along its way, bearing, one-way flag, lane width, closest lane index and an array of lane centers. Each center has X, Y, Z and a direction. Values of 1 and −1 indicate travel along or against the mapped way. A zero means the split is unresolved or the lane can be shared. The optional height helps select the correct deck. Outside loaded road surfaces the result is null. Lane widths, offsets and direction splits are geometric estimates.
+- `map.setTime(hours)` accepts a decimal hour from 5 to 20. `map.setWeather(name)` uses the four weather names listed above. Both update the renderer and the clock.
+- `map.tick(fn)` runs a simulation callback each frame and returns an unsubscribe function. The game should reuse this loop to avoid conflicting WebGL renders. Keep persistent entities in their own scene group. The road and building groups are streamed and replaced.
+
+## Rendering and data layout
+
+The central grid spans 80 by 48 km around the municipality. A coarser 176 by 144 km terrain mesh provides context beyond Rio. Tile IDs use 40 columns of 2 km squares with a northwest world corner at X −40000, Z −24000. A tile with integer column i and row j has ID 40j + i and filename i_j.bin. See [the source and license notes](DATA.md) for provenance and reuse terms.
+
+| Layer | Representation |
+| --- | --- |
+| Elevation | Gzipped little-endian signed 16-bit samples in quarter meters. Decode horizontal deltas independently for each row. Fine tiles are 401 by 401 points spaced 5 m apart. |
+| Buildings | Signed 16-bit records sorted by decreasing surveyed height. Each starts with ring count, base elevation, height and type. Each ring contains its point count followed by local X and Z pairs in decimeters. Base and height also use decimeters. Outer rings are counterclockwise in X/Z. |
+| Streets | Gzipped JSON containing route rows and fixtures. A route row holds ID, name, road class, lanes, one-way flag, width, structure code and flattened world X/Z coordinates. Negative classes describe paths. Structure codes −1 and 1 identify tunnels and bridges. |
+| Trees | A 200 by 200 raster of canopy candidates per tile based on visible vegetation, mapped roads, slope and ground cover. Individual trees are illustrative. |
+| Waterfront | public/data/marina.json contains mapped pier and breakwater polygons, mooring markers and illustrative vessels. The vessels have a type, size and heading for rendering. |
+| Imagery | Citywide WebP imagery, high-detail WebP tiles and a regional composite. Ground texture detail is added by material shaders. |
+
+The relief and building workers generate city geometry. A separate street worker reads local DTM, route, canopy and building tiles. It builds and clips the pavement, places street objects, assembles facade geometry and sorts triangles into spatial batches. It transfers typed arrays to the renderer. The current neighborhood stays active until geometry and collision data are ready to swap together. The street radius is 384 m and a move of 68 m triggers the next refresh.
+
+The road builder preserves mapped junction vertices and fits tangent arcs to eligible bends. The target displacement limit is 0.6 m. Through lanes share an edge and dash sequence where compatible ways meet end to end. Long bridge profiles sample the terrain at both fixed endpoints. A second mask hides the coarse overview deck below each local bridge mesh. Deck curvature and railings are illustrative. Connected junction approaches with enough space receive rounded corners. Mapped crossings lower the curb. The road and wheel queries share a 5 m piecewise planar grade. Lane paint, patch repairs, tactile paving, storm drains, road arrows and curbs are visual interpretations. Signal heads use a simulated 36-second cycle with two opposing phases. The signal timing is independent of Rio's actual traffic control system.
+
+Trees, walkers and vehicles share instanced meshes. Frustum checks and conservative wall occlusion tests reject hidden batches before drawing. Static trees and parked vehicles are culled individually in the main pass and restored for other camera passes. Shadows update as the scene changes. Water and wet-road reflections have separate cameras and update rates.
+
+## Verification and limits
+
+`npm test` type-checks the project, validates every processed building ring and checks road geometry, duplicate crossing coverage, parallel lanes, grade alignment, curve endpoints, curb transitions, direction changes, red lights, draw ranges, waterfront clearances and map files. A streaming regression test compares the same Viaduto Engenheiro Freyssinet deck samples across two displaced terrain grids. Browser tests use Playwright for Python and a local Chromium executable. Set CHROME if it is outside /usr/bin/chromium. Run these against the preview server on port 3000.
+
+```sh
+python -m pip install playwright
+python tests/game.py
+python tests/mobile_controls.py
+python tests/weather.py
+python tests/browser.py
+```
+
+Screenshots go to /tmp/rio-check. Browser automation uses SwiftShader for deterministic graphics availability in a headless environment. These checks cover interaction and geometry. Frame rate and thermal performance on a real mobile GPU still require device testing.
+
+This is an exterior game prototype. The building survey dates from 2013, terrain from 2019 and satellite imagery from 2024. Coverage and vertical alignment vary. Small polygon slivers can survive decimeter quantization. Some roofs are stylized. Mapped shop names are assigned to nearby plausible storefronts, with generic signs elsewhere. Graphics, house details and business frontage are illustrative. Occupancy can change. No interiors are modeled. Unnamed streets, bridges, complex interchanges, tunnel interiors and crossings between survey vintages need local review. Road widths and lane layouts are estimated when absent. Local traffic follows compatible mapped sections with clearance checks and simplified signals. Cars can wait indefinitely at disconnected or ambiguous endpoints. Destination routing, legal turn restrictions, synchronized municipal signals and pedestrian right-of-way remain open work. The water reflection plane approximates road height locally, so steep streets can show reflection errors. The animated pedestrians, shop interiors, signs, boats and rooftop equipment are illustrative. Street names come from the source data where available. The player uses a bicycle steering model with substepped contact checks. A production game still needs route-by-route QA, stronger physics, navigation, game-specific assets and device profiling.
+
+## Rebuilding geographic assets
+
+The processed maps are included. Rebuilding is optional and requires several gigabytes of temporary storage, the packages in scripts/requirements.txt and ImageMagick. Run the scripts from the project root in a separate working copy. Source files are cached under ../scratch/data. Upstream archive URLs, extracts and survey availability may change. Respect each source's download limits and terms. The packaged snapshots are the files used by this build.
+
+1. Fetch source inputs with sources.py, region.py, lidar.py and survey.py.
+2. Run streets.py and pack.py to build road masks, water, bridge and place datasets. Run land.py, beach.py, nav.py and canopy.py in that order for terrain, imagery and vegetation.
+3. Run buildings.py, envelopes.py and check_rings.py in order. The envelope step replaces the intermediate full prisms with exposed roof polygons.
+4. Run roads.py for vector routes, marina.py for waterfront geometry and boat candidates, and materials.py for CC0 textures. Rebuild and run the tests after any changes. The snapshot count checks may need updating when deliberately switching datasets.
+
+Use python scripts/shops.py ../scratch/data/rio.osm.pbf to regenerate the local shop index.

@@ -1,0 +1,108 @@
+"""Exercise multi-touch input and fixed timesteps in a real WebGL 2 context."""
+
+from playwright.sync_api import sync_playwright
+from frames import manual_frames
+from pathlib import Path
+import os
+
+images = Path("/tmp/rio-check")
+images.mkdir(exist_ok=True)
+with sync_playwright() as p:
+    b = p.chromium.launch(
+        executable_path=os.environ.get("CHROME", "/usr/bin/chromium"),
+        headless=True,
+        args=[
+            "--no-sandbox",
+            "--use-angle=swiftshader",
+            "--enable-unsafe-swiftshader",
+            "--disable-dev-shm-usage",
+        ],
+    )
+    page = b.new_page(
+        viewport={"width": 390, "height": 844},
+        is_mobile=True,
+        has_touch=True,
+        device_scale_factor=1,
+    )
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda a: errors.append(a.text) if a.type == "error" else None)
+    manual_frames(page)
+    page.goto("http://127.0.0.1:3000/#drive")
+    page.wait_for_function(
+        "window.rio && world.frames>0 && rio.player.loaded", polling=60
+    )
+    page.evaluate(
+        """()=>{world.renderer.setAnimationLoop(null);window.g=world.pilot.ground;window.av=g.avenue}"""
+    )
+    page.screenshot(path=images / "mobile-drive.jpg", quality=95)
+    print(
+        "Mobile",
+        page.evaluate(
+            """()=>{world.drawCity();return [world.renderer.info.render,rio.player]}"""
+        ),
+        flush=True,
+    )
+    page.locator("#cameraView").tap()
+    assert page.evaluate("g.hood")
+    page.locator("#cameraView").tap()
+    assert not page.evaluate("g.hood")
+    client = page.context.new_cdp_session(page)
+
+    def touch(kind, *names):
+        points = []
+        for i, name in enumerate(names):
+            box = page.locator("#" + name).bounding_box()
+            assert box, name
+            points.append(
+                dict(
+                    x=box["x"] + box["width"] * 0.5,
+                    y=box["y"] + 0.5 * box["height"],
+                    id=i + 1,
+                )
+            )
+        client.send(
+            "Input.dispatchTouchEvent", dict(type="touch" + kind, touchPoints=points)
+        )
+
+    touch("Start", "gas", "rightTurn")
+    data = page.evaluate("""()=>{
+ const yaw=g.yaw,keys=[...g.keys]
+ for(let i=0;i<60;i++)g.update(1/60,i*16.6667)
+ return {keys,yaw:g.yaw-yaw,speed:g.speed}
+ }""")
+    print("Touch", data, flush=True)
+    assert data["yaw"] > 0.12 and data["speed"] > 3
+    touch("End")
+    page.wait_for_function("!g.keys.size")
+    touch("Start", "reverse")
+    reverse = page.evaluate("""()=>{
+ for(let i=0;i<100;i++)g.update(1/60,i*16.6667)
+ return [g.speed,g.gear]
+ }""")
+    print("Reverse", reverse, flush=True)
+    assert reverse[0] < 0 and reverse[1] == -1
+    touch("End")
+    check = page.evaluate("""()=>{
+ const f=av.obstacles.find(v=>v.h>4&&Math.hypot(v.x-g.pos.x,v.z-g.pos.z)<100)
+ const hitBuilding=av.blocked(f.v[0],f.v[1],.27)
+ const hitPost=av.fixed.some(([x,z])=>av.blocked(x,z,.27))
+ const {x,y,z}=g.pos,p=rio.toGeographic(x,z),q=rio.toWorld(p.latitude,p.longitude)
+ const agents=av.traffic.agents,old=agents.map(a=>a.distance)
+ av.traffic.update(.1,x,z)
+ const moved=agents.some((a,i)=>old[i]<a.distance)
+ const hitCar=agents.some(a=>av.traffic.blocked(a.x,a.z,.3))
+ return {hitBuilding,hitPost,hitCar,moved,agents:agents.length,error:Math.hypot(x-q.x,z-q.z),surface:rio.surface(x,z,true),unloaded:rio.blocked(x-4000,z-1900)}
+ }""")
+    print("Contacts", check, flush=True)
+    assert all(check[k] for k in ["hitBuilding", "hitPost", "hitCar", "moved"])
+    assert check["error"] < 0.0001 and check["unloaded"] is None
+    await_mode = page.evaluate("""async()=>{
+ await g.enter("walk")
+ await g.enter("drive")
+ return [g.mode,document.getElementById('drive').getAttribute('aria-pressed'),g.pos.x,g.pos.z]
+ }""")
+    print("Re-entry", await_mode, errors, flush=True)
+    assert await_mode[:2] == ["drive", "true"]
+    assert not errors
+    b.close()

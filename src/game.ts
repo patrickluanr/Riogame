@@ -1,0 +1,110 @@
+import proj4 from 'proj4'
+import type { Weather } from './environment'
+import type { World } from './world'
+import { zone, laneFrame } from './roads'
+
+// The browser API is also usable by a game system imported into the Vite build.
+const utm = proj4('+proj=utm +zone=23 +south +ellps=GRS80 +units=m +no_defs', 'WGS84')
+export function toWorld(latitude: number, longitude: number) {
+  const [e, n] = utm.inverse([longitude, latitude])
+  return { x: e - 660000, z: 7464000 - n }
+}
+export function toGeographic(x: number, z: number) {
+  const [longitude, latitude] = utm.forward([x + 660000, 7464000 - z])
+  return { latitude, longitude }
+}
+export function game(world: World) {
+  const ground = world.pilot.ground,
+    streets = ground.avenue
+  const local = (x: number, z: number) =>
+    streets.ready && Math.hypot(streets.center.x - x, streets.center.y - z) < 230
+  return {
+    scene: world.scene,
+    camera: world.camera,
+    renderer: world.renderer,
+    toWorld,
+    toGeographic,
+    get ready() {
+      return world.city.ready
+    },
+    get player() {
+      const { x, y, z } = ground.pos
+      return {
+        mode: ground.mode,
+        x,
+        y,
+        z,
+        yaw: ground.yaw,
+        speed: ground.speed,
+        gear: ground.gear,
+        camera: ground.driving ? (ground.hood ? 'hood' : 'chase') : ground.mode || "loading",
+        street: ground.street,
+        loaded: local(x, z),
+      }
+    },
+    async enter(mode: 'walk' | 'drive', latitude?: number, longitude?: number) {
+      if (!world.city.ready) throw new Error('Map is loading')
+      const target =
+        latitude !== undefined && longitude !== undefined
+          ? { ...world.pilot.view, ...toWorld(latitude, longitude) }
+          : undefined
+      if (target && (Math.abs(target.x) >= 40000 || Math.abs(target.z) >= 24000))
+        throw new RangeError('Outside the map')
+      await ground.enter(mode, target)
+    },
+    setWeather(weather: Weather) {
+      world.setWeather(weather)
+    },
+    setTime(hours: number) {
+      if (!Number.isFinite(hours) || hours < 5 || hours > 20)
+        throw new RangeError('Solar time must be between 5 and 20')
+      world.setTime(hours)
+    },
+    terrain(x: number, z: number) {
+      return { height: world.city.ground(x, z), fine: !!world.city.cells.get(zone(x, z))?.data }
+    },
+    surface(x: number, z: number, driving = false) {
+      if (!local(x, z)) return null
+      const s = streets.locate(x, z, driving)
+      return {
+        height: s.ground,
+        offset: s.off,
+        name: s.name,
+        id: s.nearest?.road.id,
+        lanes: s.nearest?.road.lanes,
+        bridge: s.nearest?.road.kind === 1,
+      }
+    },
+    lanes(x: number, z: number, reference?: number) {
+      if (!local(x, z)) return null
+      const road = streets.locate(x, z, true, reference)
+      const s = road.nearest
+      if (!s || road.off > 0.05) return null
+      const frame = laneFrame(s, x, z)
+      return {
+        ...frame,
+        lanes: frame.lanes.map((lane) => ({
+          ...lane,
+          y: streets.locate(lane.x, lane.z, true, road.ground).ground,
+        })),
+      }
+    },
+    blocked(x: number, z: number, radius = 0.3) {
+      if (!local(x, z)) return null
+      return streets.blocked(x, z, radius) || streets.traffic.blocked(x, z, radius)
+    },
+    tick(fn: (dt: number) => void) {
+      world.ticks.add(fn)
+      return () => world.ticks.delete(fn)
+    },
+    invalidate() {
+      world.dirty = true
+    },
+  }
+}
+declare global {
+  interface Window {
+    world: World
+    rio: ReturnType<typeof game>
+  }
+}

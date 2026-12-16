@@ -1,0 +1,648 @@
+import * as T from 'three'
+
+// Four independent, seamless fields used for optical texture only.
+export function noiseMap() {
+  const n = 512,
+    pixels = new Uint8Array(n * n * 4)
+  let seed = 123
+  function rand() {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  for (let channel = 0; channel < 4; channel++) {
+    const values = new Float32Array(n * n)
+    let sum = 0
+    for (let k = 0; k < 8; k++) {
+      const size = 4 << k
+      const grid = Float32Array.from({ length: size * size }, rand)
+      const gain = Math.pow([0.66, 0.8, 0.91, 1.15][channel], k)
+      sum += gain
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          const u = (i * size) / n,
+            v = (j * size) / n,
+            x = u | 0,
+            y = v | 0,
+            a = u - x,
+            b = v - y,
+            x1 = (x + 1) % size,
+            o = y * size,
+            t = ((y + 1) % size) * size
+          values[j * n + i] +=
+            gain *
+            ((grid[x + o] * (1 - a) + grid[x1 + o] * a) * (1 - b) +
+              (grid[x + t] * (1 - a) + grid[x1 + t] * a) * b)
+        }
+    }
+    for (let i = 0; i < n * n; i++)
+      pixels[i * 4 + channel] = Math.min(255, Math.max(0, 128 + (values[i] / sum - 0.5) * 490))
+  }
+  const tex = new T.DataTexture(pixels, n, n)
+  tex.minFilter = T.LinearMipmapLinearFilter
+  tex.magFilter = T.LinearFilter
+  tex.generateMipmaps = true
+  tex.wrapS = tex.wrapT = T.RepeatWrapping
+  tex.needsUpdate = true
+  return tex
+}
+export const vertex = /*glsl*/ `
+varying vec3 P;
+varying vec3 N;
+varying vec3 dim;
+#ifdef BUILDINGS
+attribute vec3 metrics;
+attribute vec2 axis;
+flat out vec2 direction;
+flat out float variant;
+#endif
+void main(){
+  P=(modelMatrix*vec4(position,1.)).xyz;
+  N=normal;
+  #ifdef BUILDINGS
+    dim=metrics*vec3(.1,.1,1.);
+    variant=metrics.z>8.?(floor(metrics.z*.25)-2.)/1025.:0.;
+    if(variant>0.)dim.z=mod(metrics.z,4.);
+    direction=axis;
+  #endif
+  gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+}`
+export const atmosphere = /*glsl*/ `
+varying vec3 P;
+varying vec3 N;
+varying vec3 dim;
+uniform vec3 sunDir;
+uniform float day;
+uniform float warmth;
+uniform float haze;
+uniform vec3 weather;
+uniform vec3 streetUV;
+uniform sampler2D cityLight;
+uniform vec4 lantern;
+uniform float nightDrive;
+vec3 radialLight(vec3 pos){
+  if(streetUV.z<.1)return vec3(0.);
+  vec2 q=(pos.xz-streetUV.xy)/streetUV.z+.5;
+  float rim=max(abs(q.x-.5),abs(q.y-.5));
+  if(rim>=.5)return vec3(0.);
+  return texture2D(cityLight,q).rgb*(1.-smoothstep(.4,.5,rim));
+}
+float afterDark(){return 1.-smoothstep(.1,.85,day-weather.x*.32);}
+vec3 lampColor(vec3 lux){
+  return vec3(1.,.65,.305)*lux.r+vec3(.63,.79,1.)*lux.g;
+}
+// Local coordinates of a point relative to the coupe headlights and tail lights.
+vec3 beams(vec3 pos){
+  if(nightDrive<.5)return vec3(0.);
+  vec2 r=pos.xz-lantern.xy;
+  float z=dot(r,vec2(sin(lantern.z),-cos(lantern.z)));
+  float x=abs(dot(r,vec2(cos(lantern.z),sin(lantern.z))));
+  float y=pos.y-lantern.w;
+  float reach=smoothstep(1.5,4.5,z)*(1.-smoothstep(10.,43.,z));
+  float width=(1.-smoothstep(.14,.36,abs(x-.68)/(1.+max(z,0.))));
+  float height=1.-smoothstep(.46,.96+.033*max(z,0.),y);
+  float rear=(1.-smoothstep(.0,3.5,abs(z+2.3)))*(1.-smoothstep(.0,1.,abs(x-.7)))*(1.-smoothstep(.4,.94,y));
+  return reach*width*height*vec3(.773,.842,1.)+rear*vec3(.8,.044,.016);
+}
+uniform sampler2D noiseTex;
+uniform sampler2D skyTex;
+vec3 skySample(vec3 dir){
+  float angle=atan(dir.z,dir.x)-atan(sunDir.z,sunDir.x);
+  vec2 uv=vec2(.595+angle*.15915494,.5+asin(clamp(dir.y,-.9999,.9999))*.31831);
+  vec3 sampleSky=textureLod(skyTex,uv,0.).rgb;
+  sampleSky=mix(sampleSky,sampleSky*vec3(1.08,.79,.56),warmth*.68);
+  return mix(sampleSky,vec3(.68,.731,.79)*dot(sampleSky,vec3(.25,.56,.19)),weather.x);
+}
+uniform sampler2D shadowMapRio;
+uniform mat4 sunVP;
+uniform float bias;
+uniform float reflecting;
+vec3 horizon(vec3 dir){
+  float toward=pow(max(0.,dot(dir,sunDir)),5.);
+  vec3 cool=mix(vec3(.826,.886,.926),vec3(.99,.913,.8),toward*.8+warmth*.25);
+  cool=mix(cool,vec3(1.,.60,.38),warmth*(.28+.7*toward));
+  cool=mix(cool,vec3(.619,.676,.72),weather.x*.88);
+  float amber=pow(max(0.,1.-abs(dir.y)),13.);
+  vec3 dusk=mix(vec3(.078,.128,.22),vec3(.32,.248,.239),amber*.47);
+  return mix(dusk,cool,day);
+}
+vec3 aerial(vec3 color){
+  vec3 delta=P-cameraPosition;
+  float dist=length(delta);
+  vec3 dir=delta/dist;
+  vec3 atm=horizon(dir);
+  float high=smoothstep(1700.,18800.,abs(cameraPosition.y));
+  float density=mix(.000076, .0000036,high);
+  float fog=1.-exp(-pow(max(dist-120.,0.)*haze*density,1.48));
+  color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*.52);
+  return mix(color,atm,fog);
+}
+float occult(vec3 pos,vec3 normal){
+  vec3 q=(sunVP*vec4(pos+normal*bias*1.4,1.)).xyz*.5+.5;
+  float rim=smoothstep(.42,.5,max(abs(q.x-.5),abs(q.y-.5)));
+  if(rim>=1.||reflecting>.5)return 1.;
+  vec2 pix=1./vec2(textureSize(shadowMapRio,0));
+  vec2 f=fract(q.xy/pix-.5);
+  vec2 b=q.xy-pix*f;
+  float z=q.z-.000055*bias;
+  float a=step(z,texture2D(shadowMapRio,b).r);
+  float c=step(z,texture2D(shadowMapRio,b+vec2(pix.x,0.)).r);
+  float d=step(z,texture2D(shadowMapRio,b+vec2(0.,pix.y)).r);
+  float e=step(z,texture2D(shadowMapRio,b+pix).r);
+  return mix(mix(mix(a,c,f.x),mix(d,e,f.x),f.y),1.,rim);
+}
+vec3 lit(vec3 base,vec3 normal,float shadow){
+  vec3 fill=mix(vec3(.182,.241,.342),vec3(.54,.635,.74),day);
+  vec3 direct=mix(vec3(.936,.79,.62),vec3(1.17,.589,.286),warmth);
+  // Horizon fill and a warm reflected component keep shadowed walls legible.
+  fill+=day*weather.x*vec3(.105,.098,.081);
+  vec3 light=fill*(.78+.22*normal.y)+direct*max(0.,dot(normal,sunDir))*shadow*day*(1.-weather.x*.955);
+  light+=vec3(.11,.079,.059)*day*(1.-max(0.,normal.y));
+  if(streetUV.z>.1&&distance(cameraPosition,P)<289.){
+    vec3 lux=radialLight(P);
+    float ground=1.-smoothstep(3.,14.,abs(P.y-lantern.w));
+    light*=(1.-lux.b*.46*ground);
+    if(afterDark()>.001)light+=afterDark()*(ground*lampColor(lux)*1.85+beams(P)*1.88);
+  }
+  return base*light;
+}`
+export const sky =
+  atmosphere +
+  /*glsl*/ `
+void main(){
+  vec3 ray=normalize(P-cameraPosition);
+  vec3 glow=horizon(ray);
+  vec3 high=mix(vec3(.015,.037,.116),mix(vec3(.084,.4,.722),vec3(.305,.38,.63),warmth),day);
+  float elev=max(0.,ray.y);
+  vec3 color=mix(glow,high,1.-exp(-elev*6.25));
+  float s=max(0.,dot(sunDir,ray));
+  if(ray.y>.001){
+    vec2 uv=ray.xz/(ray.y+.055)*vec2(.047,.082);
+    float n=texture2D(noiseTex,uv).r*.65+texture2D(noiseTex,uv*2.8).g*.24+texture2D(noiseTex,uv*7.0).b*.11;
+    vec3 cloud=mix(glow,vec3(1.,.99,.96),day*smoothstep(.41,.65,n));
+    color=mix(color,cloud,smoothstep(.43,.71,n)*.9*smoothstep(.01,.14,ray.y));
+  }
+  vec3 clouds=skySample(ray);
+  clouds=pow(clouds,vec3(1.12,1.03,.94));
+  color=mix(color,clouds,day*(1.-warmth*.87)*smoothstep(.0,.115,elev)*.83);
+  vec2 cloudUV=ray.xz/max(.06,ray.y+.09);
+  vec3 overcast=mix(vec3(.61,.68,.72),vec3(.285,.355,.456),smoothstep(.04,.83,elev));
+  float density=texture2D(noiseTex,cloudUV*.13).r+.42*texture2D(noiseTex,cloudUV*.29).g;
+  overcast+=vec3(density-.73)*.21*smoothstep(.025,.24,elev);
+  color=mix(color,overcast*mix(.185,1.,day),weather.x*smoothstep(.0,.09,elev));
+  // Fine, fixed points visible through the clear, dark portion of the sky.
+  if(day<.45&&elev>.08){
+    vec2 grid=ray.xz/(ray.y+1.)*330.;
+    float seed=fract(sin(dot(floor(grid),vec2(.748,27.234)))*4828.);
+    vec2 dotUV=fract(grid)-.5;
+    color+=(1.-weather.x)*smoothstep(.08,.42,elev)*(.45-day)*step(.995,seed)*(1.-smoothstep(.06,.26,length(dotUV)));
+  }
+  color+=(1.-weather.x)*vec3(1.,.84,.60)*(pow(s,22.)*.18+pow(s,580.)*.45+smoothstep(.99992,.99996,s))*day;
+  gl_FragColor=vec4(color,1.);
+}`
+export const earth =
+  atmosphere +
+  /*glsl*/ `
+uniform sampler2D atlas;
+uniform sampler2D cliffMap;
+uniform sampler2D rock_n;
+uniform sampler2D sand;
+uniform sampler2D sand_n;
+uniform sampler2D grass;
+uniform sampler2D paving;
+uniform sampler2D cutMap;
+uniform vec3 cut;
+uniform sampler2D leaves;
+uniform sampler2D tileColor;
+uniform sampler2D streets;
+uniform vec2 corner;
+uniform float detail;
+uniform float roads;
+uniform float showRoads;
+uniform float imagery;
+uniform float isOuter;
+void main(){
+  if(P.y<0.05)discard;
+  vec2 groundUV=(P.xz-cut.xy)/max(1.,cut.z)+.5;
+  if(cut.z>0.&&all(greaterThan(groundUV,vec2(0.)))&&all(lessThan(groundUV,vec2(1.)))&&texture2D(cutMap,groundUV).r>.56)discard;
+  vec2 uv=(P.xz-corner)/2000.;
+  vec2 region=P.xz/vec2(80000.,48000.)+.5;
+  vec3 a=texture2D(atlas,vec2(region.x,1.-region.y)).rgb;
+  if(detail>.5)a=texture2D(tileColor,vec2(uv.x,1.-uv.y)).rgb;
+  vec3 norm=normalize(N);
+  vec2 st=P.xz+vec2(.57,.7)*P.y;
+  vec4 micro=texture2D(noiseTex,st*.009);
+  vec4 large=texture2D(noiseTex,st*.0015);
+  float green=smoothstep(.004,.084,a.g-a.r);
+  if(isOuter>.5){
+    vec3 farColor=texture2D(atlas,P.xz/vec2(176000.,-144000.)+.5).rgb;
+    float gain=clamp((.54-farColor.g)*.24,0.,.136);
+    a=farColor*.86+gain+vec3(.027,.033,.028);
+    green=smoothstep(.002,.066,a.g-a.r);
+  }
+  a=mix(mix(vec3(.64,.65,.59),vec3(.25,.48,.28),green),a,imagery);
+  float rough=large.a*.45+micro.a*.55-.5;
+  float ridge=smoothstep(.32,.62,1.-norm.y+large.a*.23);
+  float rock=max(ridge,smoothstep(.28,.57,1.-norm.y)*(1.-green)*.86);
+  vec2 cliff=P.xz*.0028+P.y*vec2(.0009,.00072);
+  vec4 stone=texture2D(noiseTex,cliff);
+  vec3 granite=mix(vec3(.22,.205,.188),vec3(.59,.545,.495),stone.g+.4*(stone.a-.5));
+  granite*=.76+.43*texture2D(noiseTex,cliff*4.).g+rough*.52+micro.a*.18;
+  vec3 plant=mix(vec3(.061,.124,.088),vec3(.345,.47,.218),large.g*.65+micro.b*.35);
+  a=mix(a,plant,green*.72);
+  a*=1.+rough*(.27+green*.99);
+  rock=max(rock,(1.-smoothstep(5.,16.,P.y))*smoothstep(.10,.26,1.-norm.y));
+  float leaf=green*(1.-rock);
+  vec3 canopy=texture2D(leaves,(P.xz+P.y*vec2(.49,.32)+large.rg*5.)/175.).rgb;
+  vec3 sub=texture2D(leaves,(P.xz+P.y*vec2(-.39,.18))/89.).rgb;
+  a*=mix(1.,.38+canopy.b*.87+sub.b*.24,leaf);
+  a=mix(a,granite*(.78+.34*stone.a),rock);
+  float beach=smoothstep(.55,.72,a.g)*smoothstep(.025,.078,a.r-a.g);
+  float cliffDetail=smoothstep(.21,.64,rock);
+  vec2 rockUV=vec2(dot(P.xz,vec2(.85,.46))*.005,P.y*.0048+P.x*.00089);
+  float runoff=texture2D(noiseTex,rockUV*vec2(1.42,.224)+stone.ga*.017).g;
+  float strata=texture2D(noiseTex,rockUV*vec2(.46,1.08)).b;
+  a*=1.+cliffDetail*(.289*(runoff-.52)+.19*(strata-.5));
+  a=mix(a,vec3(.96,.836,.64)*(1.+rough*.13),beach*.89);
+  norm=normalize(norm+vec3(canopy.r-.5,0.,canopy.g-.5)*leaf*1.6);
+  float nearFade=1.-smoothstep(120.,6200.,length(cameraPosition-P));
+  if(nearFade>0.){
+    vec3 crag=texture2D(cliffMap,cliff*4.).rgb;
+    vec3 pores=texture2D(rock_n,cliff*5.).rgb-.5;
+    a*=mix(vec3(1.),.62+crag*1.8,rock*nearFade);
+    norm=normalize(norm+pores*rock*nearFade*.64);
+    float groundDetail=1.-smoothstep(70.,460.,length(P-cameraPosition));
+    if(groundDetail>0.){
+      vec2 tex=P.xz*.27;
+      vec3 dirt=texture2D(paving,tex).rgb;
+      vec3 meadow=texture2D(grass,tex*.58).rgb;
+      vec3 beachSand=texture2D(sand,tex).rgb;
+      vec2 sandNormal=texture2D(sand_n,tex).rg-.5;
+      vec3 floorColor=mix(dirt*.9,meadow*vec3(.75,1.04,.68),green);
+      floorColor*=1.-weather.y*(.24-.11*micro.g);
+      floorColor=mix(floorColor,beachSand*vec3(1.77,1.77,1.80),beach);
+      a=mix(a,floorColor,groundDetail*(1.-rock)*.91);
+      norm=normalize(norm+vec3(sandNormal.x,0.,sandNormal.y)*beach*.46);
+    }
+  }
+  float route=0.;
+  if(roads>.5 && showRoads>.5){
+    route=texture2D(streets,uv).r;
+    vec3 pavement=mix(vec3(.35,.36,.355),vec3(.66,.64,.56),smoothstep(.885,.989,route));
+    a=mix(a,pavement,smoothstep(.04,.57,route)*.89);
+  }
+  norm=normalize(norm+(micro.abg-.5)*(.09+.8*green+.73*rock));
+  vec3 result=lit(a,norm,occult(P,norm));
+  result+=vec3(.99,.58,.245)*route*.67*(1.-day);
+  gl_FragColor=vec4(aerial(result),1.);
+}`
+export const facade =
+  atmosphere +
+  /*glsl*/ `
+flat in vec2 direction;
+flat in float variant;
+uniform sampler2D cutMap;
+uniform vec3 cut;
+uniform sampler2D wall;
+uniform sampler2D tiles;
+uniform sampler2D brick;
+uniform sampler2D terracotta;
+uniform sampler2D wall_n;
+float hash(vec2 x){vec3 p=fract(x.xyx*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+// Intersect the camera ray with a room in metric facade coordinates. The
+// jambs, floor, ceiling and shelving shift with the eye without extra meshes.
+vec3 insetRoom(vec2 uv,vec2 size,vec3 towards, float seed, bool shop, float aa){
+  vec2 speed=towards.xy/size;
+  vec2 distToWall=mix(uv,1.-uv,step(vec2(0.),speed))/max(abs(speed),vec2(.00001));
+  float rear=(shop?5.35:3.45+seed*1.5)/max(.002,towards.z);
+  float t=min(rear,min(distToWall.x,distToWall.y));
+  vec2 hit=clamp(uv+speed*t,0.,1.);
+  float depth=t/rear;
+  float side=step(distToWall.x,min(rear,distToWall.y));
+  float horizontal=step(distToWall.y,min(rear,distToWall.x));
+  vec2 panel=vec2(mix(hit.x,depth,side),hit.y);
+  vec3 ivory=mix(vec3(.79,.718,.587),vec3(.498,.642,.705),seed);
+  vec3 room=ivory*(.645-.18*side);
+  float litCeiling=0.;
+  if(horizontal>.5){
+    if(towards.y<0.){
+      room=mix(vec3(.246,.174,.132),vec3(.392,.398,.405),seed);
+      room*=.796+.204*smoothstep(.0,.04+aa,abs(fract(hit.x*6.)-.5));
+    }else{
+      room=ivory*.53;
+      vec2 light=abs(vec2(hit.x,depth)-vec2(.5,.44));
+      litCeiling=1.-smoothstep(.0,.036+aa,max(light.x-.173,light.y-.062));
+    }
+  }else if(shop){
+    vec2 goods=vec2(panel.x*12.,panel.y*5.);
+    float product=hash(floor(goods)+seed*30.);
+    vec3 shade=mix(vec3(.93,.43,.09),vec3(.07,.35,.56),product);
+    if(product>.7)shade=vec3(.724,.831,.31);
+    vec2 offset=abs(fract(goods)-.5);
+    float book=1.-smoothstep(.27,.422+aa*4.,max(offset.x,offset.y+.159*product));
+    room=mix(room*.42,shade,book);
+    room+=vec3(.274,.209,.16)*step(.44,offset.y);
+  }else{
+    vec2 art=abs(panel-vec2(.48,.55));
+    float picture=1.-smoothstep(.0,.01+aa,max(art.x-.205,art.y-.161));
+    room=mix(room,mix(vec3(.18,.225,.29),vec3(.426,.189,.106),seed),picture);
+    room*=.52+.48*smoothstep(.042,.055+aa,abs(panel.y));
+  }
+  float corner=min(min(hit.x,1.-hit.x),min(hit.y,1.-hit.y));
+  float falloff=(.82-.38*depth)*(.81+.19*smoothstep(.0,.14,corner));
+  return room*falloff+vec3(.99,.77,.51)*litCeiling;
+}
+
+void main(){
+  vec3 norm=normalize(cross(dFdx(P),dFdy(P)));
+  float h=dim.x;
+  float kind=dim.z;
+  // Green is the footprint of active street-level bridge strips. Suppress
+  // just the approximate aerial deck here, preserving the separate piers.
+  if(abs(kind-5.25)<.01&&cut.z>0.){
+    vec2 uv=(P.xz-cut.xy)/cut.z+.5;
+    if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))&&texture2D(cutMap,uv).g>.35)discard;
+  }
+  float v=variant;
+  float style=floor(v*11.);
+  vec3 paint=mix(vec3(.87,.81,.675),vec3(1.,1.,.965),v);
+  vec3 trim=vec3(.385,.505,.498);
+  if(style<1.){paint=vec3(.956,.81,.655);trim=vec3(.62,.249,.162);}
+  else if(style<2.){paint=vec3(.64,.698,.732);trim=vec3(.825,.824,.804);}
+  else if(style<3.){paint=vec3(.861,.893,.824);trim=vec3(.168,.345,.342);}
+  else if(style<4.){paint=vec3(.959,.943,.912);trim=vec3(.243,.282,.30);}
+  else if(style<5.){paint=vec3(.885,.758,.647);trim=vec3(.89,.88,.796);}
+  else if(style<6.){paint=vec3(.78,.825,.826);trim=vec3(.182,.266,.352);}
+  else if(style<7.){paint=vec3(.837,.837,.803);trim=vec3(.612,.54,.43);}
+  else if(style<8.){paint=vec3(.965,.942,.87);trim=vec3(.585,.427,.31);}
+  else if(style<9.){paint=vec3(.918,.914,.86);trim=vec3(.407,.503,.548);}
+  else if(style<10.){paint=vec3(.72,.778,.77);trim=vec3(.832,.855,.871);}
+  else{paint=vec3(.91,.852,.755);trim=vec3(.362,.32,.29);}
+  // Local tendencies only. Surveyed dimensions always control the shape.
+  bool oldQuarter=distance(P.xz,vec2(27176.,-1393.))<2450.&&h<19.;
+  bool lowRise=h<11.5;
+  float materialSeed=fract(v*76.516);
+  if(lowRise||oldQuarter){
+    vec3 limewash=mix(vec3(.929,.724,.437),vec3(.909,.505,.359),materialSeed);
+    if(materialSeed>.52)limewash=mix(vec3(.358,.634,.672),vec3(.688,.835,.654),materialSeed);
+    if(style==3.||style==4.||style==7.||style==9.)paint=mix(paint,limewash,oldQuarter?.88:.69);
+    if(oldQuarter)trim=vec3(.961,.935,.818);
+  }
+  vec3 color=paint;
+  float dist=length(cameraPosition-P);
+  float close=1.-smoothstep(150.,800.,dist);
+  vec3 reflections=vec3(0.);
+  float glassAmount=0.;
+  if(kind<4.){
+    if(length(direction)<.001)norm=vec3(0.,1.,0.);
+    else{
+      // The prepared rings are consistently wound, including courtyards.
+      norm=normalize(vec3(direction.y,0.,-direction.x));
+    }
+  }
+  float shadow=occult(P,norm);
+  float glow=0.;
+  if(kind>4.){
+    color=kind>7.5?vec3(.22,.42,.49):kind>6.5?vec3(.16):kind>5.5?vec3(.94,.94,.88):vec3(.60,.605,.585);
+  }else if(abs(norm.y)>.72){
+    bool clay=(h<13.||oldQuarter)&&v<.53&&kind<1.5;
+    bool metal=!clay&&(kind>1.5||v>.85);
+    vec2 roofGrid=(materialSeed<.5?P.xz:P.zx);
+    vec3 roof=mix(vec3(.50,.48,.45),vec3(.911,.898,.829),materialSeed);
+    if(clay)roof=mix(vec3(.508,.261,.175),vec3(.833,.534,.366),materialSeed);
+    if(metal)roof=mix(vec3(.406,.465,.498),vec3(.81,.818,.81),materialSeed);
+    float dirt=texture2D(noiseTex,P.xz*.034).a;
+    color=roof*(.816+.346*dirt);
+    if(close>0.){
+      vec2 uv=roofGrid*(clay?.293:.19);
+      vec3 grain=clay?texture2D(terracotta,uv).rgb:texture2D(wall,uv).rgb;
+      float runoff=texture2D(noiseTex,roofGrid*vec2(.21,.062)).b;
+      vec2 st=roofGrid*vec2(metal?2.3:.292,.24);
+      vec2 line=abs(fract(st)-.5);
+      vec2 aa=max(fwidth(st),vec2(.002));
+      vec2 seam=(1.-smoothstep(vec2(.008),.026+aa,line))*(1.-smoothstep(vec2(.03),vec2(.54),aa));
+      float ridge=clay?1.:1.-max(seam.x,seam.y)*(metal?.278:.126);
+      vec3 tex=clay?.638+.92*grain:.763+.624*grain;
+      color*=mix(vec3(1.),tex*(.871+runoff*.21)*ridge,close);
+      if(weather.y>.001){
+        float wet=weather.y*close*smoothstep(.16,.71,dirt*.69+runoff*.31);
+        color*=1.-.28*wet;
+        vec3 roofRay=normalize(P-cameraPosition);
+        float sheen=pow(clamp(1.+roofRay.y,.0,1.),3.);
+        reflections=skySample(reflect(roofRay,norm))*(.092+.41*sheen);
+        glassAmount=wet*(clay?.46:.94);
+      }
+    }
+  }else{
+    vec2 tangent=normalize(direction);
+    float x=dot(P.xz,tangent);
+    bool curtainWall=h>20.&&(style==1.||style==5.||style==9.);
+    float spacing=curtainWall?1.82:2.32+fract(v*38.)*1.36;
+    float floorHt=h/max(1.,floor(h/3.12+.5));
+    bool store=dim.y<floorHt&&h>2.4;
+    vec2 span=vec2(store?2.441:spacing,floorHt);
+    span.y=max(.65,span.y);
+    vec2 q=vec2(x,dim.y)/span;
+    float aa=clamp(max(length(dFdx(q)),length(dFdy(q)))*.635,.003,1.);
+    vec2 m=abs(fract(q)-.5);
+    vec2 rect=1.-smoothstep(vec2(.28,.24)-aa*.5,vec2(.28,.24)+aa*.5,m);
+    float win=mix(rect.x*rect.y,.32,aa);
+    float strip=1.-smoothstep(.056,.09+aa*.15,m.y);
+    if(curtainWall)win=mix(win,1.-smoothstep(.32,.46,m.y),.91);
+    float room=hash(floor(q)+floor(v*441.));
+    vec3 glass=mix(vec3(.134,.205,.234),vec3(.535,.601,.614),room*.64+v*.3);
+    win*=smoothstep(-.08,.08,dim.y);
+    color=mix(paint,glass,win);
+    color*=.935+.065*strip;
+    color*=.62+.38*smoothstep(-1.,min(12.,h*.87),dim.y);
+    glow=win*step(store?.34:.69,room)*(1.-day);
+    if(close>0.){
+      vec2 wallUV=vec2(x,P.y)*.3;
+      vec3 surface=texture2D(wall,wallUV).rgb*1.9;
+      if(style==0.&&h<18.)surface=texture2D(brick,wallUV*.7).rgb*1.57;
+      if(style==2.||style==8.||style==10.)surface=texture2D(tiles,wallUV).rgb*3.4;
+      vec3 plaster=paint*(.38+surface*.62);
+      float age=texture2D(noiseTex,wallUV*vec2(.13,.023)).b;
+      plaster*=.87+age*.21;
+      if(style==4.||style==7.)plaster=mix(plaster,trim,.8*smoothstep(.39,.408+aa*.3,m.x));
+      if(style==2.||style==8.||style==3.)plaster=mix(plaster,trim,.87*smoothstep(.394,.433+aa*.2,m.y));
+      if(curtainWall)plaster=trim*.71;
+      // Mildew streaks below sills and chalky bands at the top of the wall.
+      float spill=texture2D(noiseTex,wallUV*vec2(1.62,.111)).a;
+      plaster*=1.-(.18+.21*weather.y)*smoothstep(.473,.868,spill)*(1.-smoothstep(.0,.77,fract(q.y)));
+      plaster*=1.-weather.y*(.047+.196*spill*(1.-smoothstep(0.,2.88,dim.y)));
+      plaster*=1.-.15*(1.-smoothstep(.0,.418,h-dim.y));
+      if(oldQuarter&&!store)plaster=mix(plaster,trim,.89*smoothstep(.389,.42+aa,m.y));
+      vec2 size=store?vec2(.445,.42):vec2(.32+.074*v,.273+.08*v);
+      if(!store){
+        if(curtainWall)size=vec2(.496,.431);
+        else if(style==0.||style==4.)size=vec2(.258,.335);
+        else if(style==6.||style==8.)size=vec2(.464,.246);
+        else if(style==7.)size=vec2(.33,.397);
+      }
+      if(oldQuarter&&!store)size=vec2(.238,.354);
+      vec2 coords=fract(q);
+      float arch=0.;
+      if(oldQuarter&&style>4.)arch=max(0.,coords.y-.612)*.725;
+      float frameEdge=max(length(vec2(m.x,arch))-size.x,m.y-size.y);
+      float border=1.-smoothstep(-aa,aa,frameEdge);
+      float pane=1.-smoothstep(-aa,aa,frameEdge+.035);
+      float crossbar=1.-smoothstep(.007,.016+aa,min(m.x,abs(coords.y-.717)));
+      if(curtainWall)crossbar=0.;
+      float recess=.45+.55*smoothstep(0.,.174,size.y+.5-coords.y);
+      float reveal=(1.-border)*smoothstep(-.045,.003,-frameEdge);
+      plaster*=1.-.28*reveal;
+      vec3 frame=mix(vec3(.824,.814,.766),vec3(.112,.129,.14),step(.45,v));
+      if(oldQuarter)frame=mix(vec3(.24,.11,.066),vec3(.063,.276,.237),step(.51,v));
+      vec3 ray=normalize(P-cameraPosition);
+      float facing=max(.001,-dot(ray,norm));
+      vec3 tint=mix(vec3(.042,.095,.117),vec3(.176,.241,.246),room);
+      float detail=1.-smoothstep(41.,159.,dist);
+      float drape=0.;
+      if(detail>0.&&pane>.001){
+        vec3 localRay=vec3(dot(ray.xz,tangent),ray.y,facing);
+        vec3 roomColor=insetRoom(coords,span,localRay,room,store,aa);
+        tint=mix(tint,roomColor*vec3(.864,.955,.987),detail);
+        if(!store){
+          float variation=fract(room*27.39);
+          float curtain=step(.49,room)*smoothstep(.046+variation*.203,.125+variation*.237,m.x);
+          float folds=.71+.181*cos(q.x*66.)+.078*cos(q.x*142.);
+          if(variation>.71){
+            curtain=smoothstep(room*.81,room*.81+.013,coords.y);
+            folds=.772+.12*cos(q.y*132.);
+          }
+          drape=curtain*detail;
+          tint=mix(tint,mix(vec3(.743,.674,.523),vec3(.643,.736,.759),variation)*folds,drape);
+        }
+      }
+      float edge=step(.937,coords.y);
+      plaster*=.923+.077*edge;
+      plaster*=.856+.144*smoothstep(.0,.166,coords.y);
+      if(curtainWall)tint=mix(tint,vec3(.039,.117,.166),.451);
+      if(store)tint+=vec3(.143,.081,.026)*step(.421,room);
+      vec3 wallColor=mix(plaster,frame,border);
+      float opening=pane*(1.-crossbar);
+      glassAmount=opening*close;
+      wallColor=mix(wallColor,tint*recess,opening);
+      float lamplit=step(store?.34:.69,room);
+      glow=mix(glow,opening*lamplit*(1.-day)*(.145+tint.r*1.82)*mix(1.,.59,drape),close);
+      if(h<4.&&dim.y>h-.5){
+        wallColor=mix(vec3(.9,.86,.798),vec3(.133,.344,.37),step(.25,v));
+        glassAmount=0.;
+        glow=0.;
+      }
+      if(dim.y<.06){
+        vec2 baseUV=vec2(x,P.y)*.74;
+        float joint=step(.97,fract(P.y*2.64));
+        wallColor=mix(vec3(.235,.218,.192),vec3(.63,.614,.564),texture2D(wall,baseUV).g);
+        wallColor*=1.-.16*joint;
+        glassAmount=0.;
+        glow=0.;
+      }
+      color=mix(color,wallColor*mix(.59,1.,smoothstep(.0,1.72,dim.y)),close);
+      vec3 refl=reflect(ray,norm);
+      float grazing=pow(max(0.,1.-facing),3.);
+      reflections=skySample(refl)*mix(.119,.53,smoothstep(-.12,.256,refl.y));
+      reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
+      reflections+=vec3(.76,.64,.521)*pow(max(dot(sunDir,refl),0.),65.)*shadow*(1.-weather.x);
+      vec3 fibres=texture2D(wall_n,wallUV).rgb-.5;
+      norm=normalize(norm+fibres*.35*close*(1.-glassAmount));
+    }
+  }
+  color=lit(color,norm,shadow)+vec3(.085,.081,.065)*day*smoothstep(.0,12.,h);
+  color+=reflections*day*glassAmount;
+  color+=glow*mix(vec3(1.34,.845,.465),vec3(.848,.984,1.122),step(.72,materialSeed));
+  gl_FragColor=vec4(aerial(color),1.);
+}`
+export const ocean =
+  atmosphere +
+  /*glsl*/ `
+uniform sampler2D mirror;
+uniform sampler2D shore;
+uniform mat4 mirrorVP;
+uniform float clock;
+void main(){
+  vec3 ray=normalize(P-cameraPosition);
+  float dist=length(P-cameraPosition);
+  vec2 uv=P.xz/vec2(80000.,48000.)+.5;
+  float depth=texture2D(shore,vec2(uv.x,1.-uv.y)).r;
+  if(any(lessThan(uv,vec2(.0)))||any(greaterThan(uv,vec2(1.))))depth=1.;
+  vec2 t=clock*vec2(.006,.004);
+  vec4 n=texture2D(noiseTex,P.xz*vec2(.0013,.0024)+t*.43);
+  vec4 n2=texture2D(noiseTex,P.xz*vec2(.005,.009)-t.yx);
+  vec4 n3=texture2D(noiseTex,P.xz*vec2(.010,.026)+t*2.);
+  vec2 ripples=(n.ga-.5)*.34+(n2.ba-.5)*.64+(n3.rg-.5)*.67;
+  vec3 normal=normalize(vec3(ripples.x*.13,1.,ripples.y*.16));
+  vec3 r=reflect(ray,normal);
+  float fresnel=pow(clamp(1.+dot(ray,normal),0.,1.),4.);
+  vec4 projected=mirrorVP*vec4(P,1.);
+  vec2 coord=projected.xy/projected.w*.5+.5;
+  vec3 reflected=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
+  float shelf=1.-smoothstep(.0,.43,depth+.04*(n.r-.5));
+  // Smaller protected ripples and a greener attenuation in the inner bay.
+  float openSea=smoothstep(3400.,5200.,P.z)*smoothstep(24400.,28200.,P.x)+smoothstep(7000.,8400.,P.z);
+  openSea=clamp(openSea,0.,1.);
+  vec3 deep=mix(vec3(.032,.237,.282),vec3(.016,.214,.353),openSea);
+  vec3 shallows=mix(vec3(.107,.474,.438),vec3(.064,.587,.567),openSea);
+  vec3 base=mix(deep,shallows,shelf);
+  base=mix(base,vec3(.148,.254,.291),weather.x*.67);
+  base+=vec3(.031,.102,.118)*((n.r-.5)+ripples.r*.74)*(1.-smoothstep(6500.,22500.,dist));
+  float sun=max(dot(r,sunDir),0.);
+  vec3 lights=vec3(1.,.89,.63)*day*(.10*pow(sun,21.)+1.4*pow(sun,340.)+1.6*pow(sun,1100.));
+  float shadow=occult(P,vec3(.0,1.,.0));
+  float foam=(1.-smoothstep(.025,.086,depth))*smoothstep(.29,.68,n2.a+n3.a*.20);
+  float wave=depth*39.+clock*1.13+(n2.g-.5)*2.12;
+  float breaker=smoothstep(.81,.995,sin(wave))*(1.-smoothstep(.06,.29,depth));
+  foam+=breaker*openSea*smoothstep(.125,.73,n3.b)*.84;
+  float speck=pow(clamp(.35+n3.a*.62+abs(ripples.y)*.54,0.,1.),11.);
+  lights+=vec3(.4,.64,.72)*speck*1.3*day;
+  base=mix(base,vec3(.836,.948,.901),foam*.9*(1.-smoothstep(6500.,19500.,dist)));
+  base*=mix(.68,1.,shadow)*(.25+.75*day);
+  vec3 col=mix(base,reflected,.145+.65*fresnel);
+  col+=lights*shadow*(1.-weather.x*.94)*(1.-smoothstep(4800.,21000.,dist));
+  gl_FragColor=vec4(aerial(col),1.);
+}`
+
+// Seamless micro-normal and self-occlusion texture for forest and treetops.
+// It changes only the shading of existing vegetation.
+export function leafMap() {
+  const w = 512
+  const heights = new Float32Array(w * w)
+  let seed = 1605
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  function lobe(cx: number, cy: number, r: number, h: number) {
+    for (let j = -Math.ceil(r); j <= r; j++)
+      for (let i = -Math.ceil(r); i <= r; i++) {
+        if (i * i + j * j > r * r) continue
+        const idx = ((Math.round(cy + j) + w) & 511) * w + ((Math.round(cx + i) + w) & 511)
+        heights[idx] = Math.max(heights[idx], h + Math.sqrt(r * r - i * i - j * j) + random() * 0.95)
+      }
+  }
+  for (let i = 0; i < 2048; i++) {
+    const x = random() * w,
+      y = random() * w,
+      r = 4 + random() * 7,
+      h = random() * 11
+    lobe(x, y, r, h)
+    for (let j = 0; j < 12; j++) {
+      const angle = random() * 6.28,
+        d = random() * r
+      lobe(x + Math.cos(angle) * d, y + Math.sin(angle) * d, 1 + r * 0.34, h + r - d * 0.62 + random() * 2)
+    }
+  }
+  const data = new Uint8Array(w * w * 4)
+  for (let j = 0; j < w; j++)
+    for (let i = 0; i < w; i++) {
+      const idx = j * w + i
+      const x = heights[j * w + ((i - 1) & 511)] - heights[j * w + ((i + 1) & 511)]
+      const z = heights[((j - 1) & 511) * w + i] - heights[((j + 1) & 511) * w + i]
+      const d = Math.hypot(x, z, 2.5)
+      data.set([128 + (x * 127) / d, 128 + (z * 127) / d, Math.min(255, heights[idx] * 10), 255], idx * 4)
+    }
+  const tex = new T.DataTexture(data, w, w)
+  tex.magFilter = T.LinearFilter
+  tex.minFilter = T.LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.wrapS = tex.wrapT = T.RepeatWrapping
+  tex.needsUpdate = true
+  return tex
+}

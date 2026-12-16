@@ -1,0 +1,72 @@
+import type { Batch } from './mesh'
+type Geometry = {
+  p: Float32Array
+  rgb: Uint8Array
+  uv: Float32Array
+  fx: Float32Array
+  ix: Uint32Array
+}
+type Range = { first: number; count: number; box: number[] }
+export type Packets = Geometry & { ranges: Range[] }
+
+// Run in the streaming worker. Bin each triangle once and compute exact bounds
+// (even for long walls spanning cells). No per-triangle arrays or Three objects.
+export function packets(source: Batch | Geometry, span: number): Packets {
+  const g: Geometry =
+    source.p instanceof Float32Array
+      ? (source as Geometry)
+      : {
+          p: new Float32Array(source.p),
+          rgb: new Uint8Array(source.rgb),
+          fx: new Float32Array(source.fx),
+          uv: new Float32Array(source.uv),
+          ix: new Uint32Array(source.ix),
+        }
+  const { p, ix } = g
+  const bins = new Map<number, number>(),
+    ranges: Range[] = []
+  const cells = new Uint16Array(ix.length / 3)
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = 3 * ix[i]
+    const key = Math.floor(p[a] / span) + 20000 * Math.floor(p[a + 2] / span)
+    let slot = bins.get(key)
+    if (slot === undefined) {
+      slot = ranges.length
+      bins.set(key, slot)
+      ranges.push({
+        first: 0,
+        count: 0,
+        box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
+      })
+    }
+    cells[i / 3] = slot
+    const range = ranges[slot],
+      box = range.box
+    range.count += 3
+    for (let j = i; j < i + 3; j++) {
+      const k = ix[j] * 3
+      for (let l = 0; l < 3; l++) {
+        box[l] = Math.min(box[l], p[k + l])
+        box[l + 3] = Math.max(box[l + 3], p[k + l])
+      }
+    }
+  }
+  let n = 0
+  for (const range of ranges) {
+    range.first = n
+    n += range.count
+    range.count = 0
+  }
+  const sorted = new Uint32Array(n)
+  for (let i = 0; i < n; i += 3) {
+    const r = ranges[cells[i / 3]],
+      k = r.first + r.count
+    sorted[k] = ix[i]
+    sorted[k + 1] = ix[i + 1]
+    sorted[k + 2] = ix[i + 2]
+    r.count += 3
+  }
+  return { p: g.p, rgb: g.rgb, fx: g.fx, uv: g.uv, ix: sorted, ranges }
+}
+
+export const buffers = (g: Packets) => [g.p.buffer, g.rgb.buffer, g.fx.buffer, g.uv.buffer, g.ix.buffer]

@@ -1,0 +1,374 @@
+import * as T from 'three'
+import { Avenue } from './avenue'
+import { coupe } from './vehicle'
+import type { Pilot, View } from './navigation'
+import { bound } from './roads'
+
+export class Ground {
+  mode: '' | 'walk' | 'drive' = ''
+  pos = new T.Vector3()
+  yaw = 0
+  pitch = 0
+  look = 0
+  speed = 0
+  steer = 0
+  brake = false
+  lastGround = NaN
+  street = ''
+  streetText = () => {}
+  onMode = () => {}
+  keys = new Set<string>()
+  revision = 0
+  chase = 7.35
+  hood = new URLSearchParams(location.search).get('camera') === 'hood'
+  private ridePitch = 0
+  private rideRoll = 0
+  toggleCamera() {
+    this.hood = !this.hood
+    this.pitch = this.look = 0
+    this.cameraRange = this.chase
+    this.avenue.city.changed = true
+  }
+  car: ReturnType<typeof coupe>
+  constructor(
+    public p: Pilot,
+    public avenue: Avenue,
+  ) {
+    this.car = coupe(0xf38321, avenue.material, true)
+    this.car.group.visible = false
+    avenue.city.root.add(this.car.group)
+  }
+  get driving() {
+    return this.mode === 'drive'
+  }
+  parkedYaw = 0
+  slip = 0
+  private insideCar(x: number, z: number) {
+    if (!this.car.group.visible || this.driving) return false
+    const pos = this.car.group.position,
+      dx = x - pos.x,
+      dz = z - pos.z
+    const c = Math.cos(this.parkedYaw),
+      s = Math.sin(this.parkedYaw)
+    return Math.abs(dx * c + dz * s) < 1.23 && Math.abs(dx * s - dz * c) < 2.58
+  }
+  get nearby() {
+    return this.car.group.visible && this.pos.distanceTo(this.car.group.position) < 5.5
+  }
+  async enter(mode: 'walk' | 'drive', target?: View) {
+    const v = { ...(target || this.p.view) }
+    const inStart = !target && !this.mode
+    const returnToCar = !target && this.mode === 'walk' && this.nearby
+    const current = this.pos.clone()
+    const previous = this.mode
+
+    const rev = ++this.revision
+    this.p.cancel()
+    this.entering = true
+    this.slip = this.engine = this.trail = this.dive = this.lean = this.wheelAngle = 0
+    this.brake = false
+    this.gear = 1
+    this.mode = mode
+    this.speed = 0
+    this.pitch = 0
+    this.look = 0
+    this.steer = 0
+    this.keys.clear()
+    this.p.move.set(0, 0, 0)
+    const parking = !target && previous === 'drive' && !this.driving
+    this.car.group.visible = this.driving || parking
+    this.avenue.traffic.parked = parking ? this.car.group : undefined
+    if (!target && previous && previous !== mode) {
+      this.pos.copy(current)
+      if (mode === 'walk') {
+        this.parkedYaw = this.yaw
+        for (const d of [-1.85, 1.85, -2.6, 2.6]) {
+          const x = current.x + Math.cos(this.yaw) * d,
+            z = current.z + Math.sin(this.yaw) * d
+          if (!this.avenue.blocked(x, z, 0.36) && !this.avenue.traffic.blocked(x, z, 0.36)) {
+            this.pos.set(x, current.y, z)
+            break
+          }
+        }
+        if (this.pos.equals(current))
+          this.pos.set(current.x + Math.cos(this.yaw) * 2, current.y, current.z + Math.sin(this.yaw) * 2)
+      } else if (returnToCar) {
+        this.pos.copy(this.car.group.position)
+        this.yaw = this.parkedYaw
+      } else {
+        const found = await this.avenue.roads.nearest(current.x, current.z)
+        if (rev !== this.revision) return
+        if (found) {
+          this.pos.set(found.x, 0, found.z)
+          this.yaw = found.bearing
+        }
+      }
+    } else if (inStart || (!target && previous === mode)) {
+      this.spawn()
+    } else {
+      const found = await this.avenue.roads.nearest(v.x, v.z, mode === 'walk')
+      if (rev !== this.revision) return
+      if (found) {
+        this.pos.set(found.x, 0, found.z)
+        this.yaw = found.bearing
+      } else this.spawn()
+    }
+    this.entering = false
+    this.wasReady = false
+    this.lastGround = NaN
+    this.onMode()
+    if (!parking && !returnToCar) this.avenue.reset()
+    this.avenue.city.changed = true
+  }
+  spawn() {
+    if (this.driving) this.pos.set(26352.1, 0, 5360.49)
+    else this.pos.set(26377.0, 0, 5358.4)
+    this.yaw = this.driving ? 0.949 : 1.16
+  }
+  drag(dx: number, dy: number) {
+    this.look += dx * 0.004
+    this.pitch = bound(this.pitch + dy * 0.003, this.driving ? -0.28 : -1.28, this.driving ? 0.89 : 1.22)
+    if (!this.driving) {
+      this.yaw += this.look
+      this.look = 0
+    }
+  }
+  wheelAngle = 0
+  rolling = 0
+  lean = 0
+  dive = 0
+  trail = 0
+  cameraRange = 7.35
+  engine = 0
+  gear = 1
+  wasReady = false
+  private entering = false
+  private moving(dt: number, pedal: number, side: number, braking: boolean) {
+    // Rear-axle bicycle steering with a bounded lateral acceleration. Sub-step
+    // the contact tests independently of display refresh and GPU scheduling.
+    const substeps = Math.max(1, Math.ceil(dt * 96))
+    const h = dt / substeps,
+      block = this.avenue
+    this.brake = braking || pedal * this.speed < -0.15
+    for (let i = 0; i < substeps; i++) {
+      const s = Math.sin(this.yaw),
+        c = Math.cos(this.yaw)
+      const x = this.pos.x,
+        z = this.pos.z
+      const v = this.speed,
+        abs = Math.abs(v)
+      const on = block.locate(x, z, true, this.pos.y)
+      const traction = on.off < 0.05 ? 1 : on.off < 1.6 ? 0.68 : 0.48
+      const grip = traction * (1 - block.city.shared.weather.value.y * 0.14)
+      const opposed = pedal * v < 0
+      this.engine += (Math.abs(pedal) - this.engine) * (1 - Math.exp(-h * 11))
+      const power = pedal < 0 ? 4.1 : 9.35 / (1 + 0.0007 * v * v)
+      const thrust = braking
+        ? 0
+        : Math.sign(pedal) * (opposed ? 14.5 * Math.abs(pedal) : power * this.engine) * grip
+      const air = 0.00175 * v * v + (pedal ? 0.46 : 1.16) + (1 - traction) * abs * 1.35
+      const drift = braking && v > 5 ? Math.abs(side) * Math.min(1, (v - 5) / 6) : 0
+      const resistance = (air + (braking ? (16 - 9 * drift) * grip : 0)) * h
+      const drive = v + thrust * h
+      this.speed = bound(drive - Math.sign(drive) * Math.min(Math.abs(drive), resistance), -9.5, 46)
+      if ((opposed || braking) && v * this.speed < 0) this.speed = 0
+      this.gear =
+        this.speed < -0.05
+          ? -1
+          : 1 + Number(abs > 10) + Number(abs > 18.7) + Number(abs > 26.9) + Number(abs > 37)
+      this.steer += (side - this.steer) * (1 - Math.exp(-h * (side ? 9 : 14)))
+      const steeringLimit = Math.min(0.577, Math.atan((2.856 * (13.6 * grip)) / Math.max(1, v * v)))
+      this.wheelAngle = this.steer * steeringLimit
+      const yawRate = (this.speed * Math.tan(this.wheelAngle)) / 2.856 + drift * this.steer * 1.16
+      // Rear slip lags chassis rotation on handbrake turns. Release restores traction.
+      this.slip += (-this.steer * drift * 0.64 - this.slip) * (1 - Math.exp(-h * (drift ? 7 : 4.3) * grip))
+      const turn = yawRate * h
+      const yaw = this.yaw + turn
+      const distance = this.speed * h
+      const steerYaw = this.yaw + turn * 0.5 + this.slip
+      const nx = x + Math.sin(steerYaw) * distance + 1.37 * (Math.sin(yaw) - s)
+      const nz = z - Math.cos(steerYaw) * distance - 1.37 * (Math.cos(yaw) - c)
+      this.dive += (bound((this.speed - v) / h, -12, 10) * 0.002 - this.dive) * (1 - Math.exp(-h * 8.7))
+      this.lean += (yawRate * this.speed * 0.0048 - this.lean) * (1 - Math.exp(-h * 7))
+      this.trail += (yawRate * 0.124 - this.trail) * (1 - Math.exp(-h * 4.65))
+      if (Math.abs(distance) < 0.000001) continue
+      const next = block.locate(nx, nz, true, this.pos.y)
+      const collision = [-1.35, 0, 1.35].some((d) => {
+        const u = nx + Math.sin(yaw) * d,
+          w = nz - Math.cos(yaw) * d
+        return block.blocked(u, w, 0.921) || block.traffic.blocked(u, w, 0.91)
+      })
+      if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
+        this.speed = 0
+        this.engine = this.slip = 0
+        this.brake = true
+        this.dive = -0.032
+        break
+      }
+      this.yaw = yaw
+      this.pos.set(nx, next.ground, nz)
+      this.rolling += distance / 0.36
+    }
+  }
+  update(dt: number, now: number) {
+    if (this.entering) return
+    const p = this.p,
+      car = this.driving
+    const key = (a: string, b?: string) =>
+      Number(p.padKeys.has(a) || p.pressed.has(a) || (!!b && p.pressed.has(b)) || this.keys.has(a))
+    const forward = bound(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + p.move.z, -1, 1)
+    const side = bound(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + p.move.x, -1, 1)
+    const block = this.avenue
+    if (block.ready && !this.wasReady) {
+      // A spawn may have moved from the door of a car onto a planted curb.
+      const px = this.pos.x,
+        pz = this.pos.z
+      const safe = (x: number, z: number) =>
+        car
+          ? [-1.35, 0, 1.35].every(
+              (k) => !block.blocked(x + Math.sin(this.yaw) * k, z - Math.cos(this.yaw) * k, 0.95),
+            )
+          : !block.blocked(x, z, 0.35) && !this.insideCar(x, z)
+      if (!safe(px, pz)) {
+        search: for (let d = 1; d <= 25; d++)
+          for (const dir of [1, -1])
+            for (const ang of [0, Math.PI / 2]) {
+              const x = px + dir * d * Math.sin(this.yaw + ang),
+                z = pz - dir * d * Math.cos(this.yaw + ang)
+              const surface = block.locate(x, z, car)
+              if (surface.ground > 0.2 && (!car || surface.off < -0.94) && safe(x, z)) {
+                this.pos.set(x, surface.ground, z)
+                break search
+              }
+            }
+      }
+      this.lastGround = NaN
+      this.ridePitch = this.rideRoll = 0
+      this.pos.y = block.locate(this.pos.x, this.pos.z, car).ground
+      this.wasReady = true
+    }
+    if (car) {
+      if (block.ready) this.moving(dt, forward, side, !!key('Space'))
+      if (!p.pointers.size && Math.abs(this.speed) > 1) {
+        this.look *= Math.exp(-dt * 3)
+        this.pitch *= Math.exp(-dt * 2)
+      }
+    } else if (block.ready) {
+      const a = this.yaw,
+        dist = ((key('ShiftLeft', 'ShiftRight') ? 6.25 : 2.65) * dt) / Math.max(1, Math.hypot(side, forward))
+      const dx = (Math.sin(a) * forward + Math.cos(a) * side) * dist,
+        dz = (-Math.cos(a) * forward + Math.sin(a) * side) * dist
+      const step = (vx: number, vz: number) => {
+        const x = this.pos.x + vx,
+          z = this.pos.z + vz
+        const surface = block.locate(x, z, false, this.pos.y)
+        if (
+          surface.ground < 0.06 ||
+          Math.abs(surface.ground - this.pos.y) > 0.86 ||
+          this.insideCar(x, z) ||
+          block.blocked(x, z, 0.28) ||
+          block.traffic.blocked(x, z, 0.28)
+        )
+          return false
+        this.pos.x = x
+        this.pos.z = z
+        return true
+      }
+      // Walk along a wall when a diagonal step would penetrate it.
+      if ((dx || dz) && !step(dx, dz)) {
+        if (!step(dx, 0)) step(0, dz)
+      }
+    }
+    const a = this.yaw,
+      s = Math.sin(a),
+      c = Math.cos(a)
+    const { x, z } = this.pos
+    const road = block.locate(x, z, car, this.lastGround)
+    const ground = Math.max(0.2, road.ground)
+    const step =
+      Number.isNaN(this.lastGround) ||
+      Math.abs(this.lastGround - ground) > 2 ||
+      Math.abs(this.lastGround - ground) < 0.002
+        ? 1
+        : 1 - Math.exp(-dt * (car ? 44 : 23))
+    this.pos.y = Number.isNaN(this.lastGround) ? ground : T.MathUtils.lerp(this.lastGround, ground, step)
+    this.lastGround = this.pos.y
+    this.street = road.name || 'Rio de Janeiro'
+    const camera = p.camera
+    if (car) {
+      const carRoot = this.car.group
+      carRoot.position.copy(this.pos)
+      const front = block.locate(x + s * 1.3, z - c * 1.3, true, ground).ground
+      const rear = block.locate(x - s * 1.3, z + c * 1.3, true, ground).ground
+      const left = block.locate(x - c * 0.865, z - s * 0.865, true, ground).ground,
+        right = block.locate(x + c * 0.865, z + s * 0.865, true, ground).ground
+      const grade = bound(Math.atan2(front - rear, 2.6), -0.31, 0.31)
+      const roll = bound(Math.atan2(right - left, 1.73), -0.164, 0.164)
+      this.ridePitch += (grade - this.ridePitch) * (1 - Math.exp(-dt * 9.2))
+      this.rideRoll += (roll - this.rideRoll) * (1 - Math.exp(-dt * 13.2))
+      carRoot.rotation.set(grade + this.dive, -a, this.rideRoll + this.lean, 'YXZ')
+      carRoot.position.y = ground + 0.012
+      for (const wheel of this.car.wheels) {
+        wheel.rotation.order = 'YXZ'
+        wheel.rotation.x = -this.rolling
+        if (wheel.position.z < 0) wheel.rotation.y = -this.wheelAngle
+      }
+      if (this.hood && !key('KeyQ')) {
+        const yaw = a + this.look
+        camera.position.set(x + s * 0.94, this.pos.y + 1.209 + 0.94 * grade, z - c * 0.94)
+        camera.rotation.set(
+          this.ridePitch + this.dive * 0.37 - 0.103 - this.pitch,
+          -yaw,
+          this.rideRoll * 0.38 + this.lean * 0.29,
+          'YXZ',
+        )
+      } else {
+        const yaw = a + this.look - this.trail + this.slip * 0.4 + Math.PI * key('KeyQ')
+        let range = this.chase + Math.abs(this.speed) * 0.044
+        for (let t = 2.48; t < range; t += 0.42) {
+          if (
+            block.buildingAt(x - Math.sin(yaw) * t, z + Math.cos(yaw) * t, 0.29, undefined, ground + 1.35)
+          ) {
+            range = t - 0.38
+            break
+          }
+        }
+        this.cameraRange = Math.min(
+          range,
+          this.cameraRange + (range - this.cameraRange) * (1 - Math.exp(-dt * 7)),
+        )
+        const raised = bound((this.chase - this.cameraRange) * 0.13, 0, 0.75)
+        const angle = 0.246 + this.pitch + raised - this.ridePitch * 0.52
+        const h = this.cameraRange * Math.sin(angle)
+        const span = this.cameraRange * Math.cos(angle)
+        const eye = camera.position.set(
+          x - Math.sin(yaw) * span,
+          this.pos.y + 0.95 + h,
+          z + Math.cos(yaw) * span,
+        )
+        eye.y = Math.max(eye.y, block.city.ground(eye.x, eye.z) + 1.02)
+        camera.lookAt(
+          x + Math.sin(yaw) * 3.8,
+          this.pos.y + 1.042 + this.ridePitch * 3.4,
+          z - Math.cos(yaw) * 3.8,
+        )
+      }
+    } else {
+      const bob = forward || side ? 0.037 * Math.sin(now * 0.011) : 0
+      camera.position.set(x, this.pos.y + 1.73 + bob, z)
+      camera.rotation.set(-this.pitch, -a, 0, 'YXZ')
+    }
+    const v = p.view
+    v.x = x
+    v.y = this.pos.y
+    v.z = z
+    v.bearing = T.MathUtils.radToDeg(a + this.look)
+    v.tilt = car ? 11 : T.MathUtils.radToDeg(this.pitch)
+    v.distance = car ? 15 : 8
+    camera.fov = (innerWidth < innerHeight ? 77 : 65) + (car ? bound(this.speed * 0.24, 0, 8) : 0)
+    camera.near = car && !this.hood ? 0.47 : 0.21
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    this.streetText()
+  }
+}

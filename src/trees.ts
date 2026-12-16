@@ -1,0 +1,467 @@
+import { indexInstances } from './instances'
+import * as T from 'three'
+import { Batch, type XYZ } from './mesh'
+import { rng } from './roads'
+import { read, file } from './data'
+import type { City } from './city'
+import { atmosphere } from './shaders'
+import { treeMaterials } from './foliage'
+
+const tau = 2 * Math.PI
+type Joint = [number, number, number, number]
+
+// Continuous tapered rings follow the centerline. Transport the section along
+// each bend to prevent the visible joints of stacked cylindrical segments.
+function limb(b: Batch, path: Joint[], sides: number, paint: number, palm = false) {
+  let d = 0
+  const tangent = new T.Vector3(),
+    u = new T.Vector3(1, 0, 0),
+    v = new T.Vector3()
+  for (let j = 0; j < path.length; j++) {
+    const [x, y, z, r] = path[j]
+    const p = path[j ? j - 1 : 0],
+      q = path[Math.min(j + 1, path.length - 1)]
+    tangent.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize()
+    if (Math.abs(tangent.dot(u)) > 0.997) u.set(0, 0, 1)
+    v.crossVectors(tangent, u).normalize()
+    u.crossVectors(v, tangent).normalize()
+    d += Math.hypot(x - p[0], y - p[1], z - p[2])
+    for (let k = 0; k <= sides; k++) {
+      const t = k / sides,
+        a = tau * t,
+        w = r * (1 + 0.045 * Math.sin(4 * a + 0.4 * d) + 0.027 * Math.cos(3 * a))
+      const l = w * Math.cos(a),
+        m = w * Math.sin(a)
+      b.point(
+        x + u.x * l + v.x * m,
+        y + u.y * l + v.y * m,
+        z + u.z * l + v.z * m,
+        paint,
+        0,
+        t,
+        d,
+        palm ? 0 : -1,
+      )
+      if (j && k) {
+        const c = b.p.length / 3 - 1,
+          a = c - sides - 1
+        b.ix.push(a - 1, a, c, c, c - 1, a - 1)
+      }
+    }
+  }
+}
+// Bromeliads nest in a selection of low, mature branch forks. The outer
+// leaves curve down while the narrow, brighter inner rosette points up.
+function bromeliad(b: Batch, joint: Joint, seed: number) {
+  const r = rng(523079 * seed + 557)
+  const [x, y, z, rad] = joint
+  const ph = r() * tau
+  const ox = x + Math.cos(ph) * rad * 0.95,
+    oz = z + Math.sin(ph) * rad * 0.95
+  for (let j = 0; j < 14; j++) {
+    const a = ph + j * 2.4,
+      dx = Math.cos(a),
+      dz = Math.sin(a)
+    const reach = (0.24 + r() * 0.24) * (j < 4 ? 0.31 : 1)
+    const h = r() * 0.29 + 0.43
+    const fall = j < 4 ? 0.21 : 0.29 + 0.43 * r()
+    const tone = j < 4 ? 0xcb6436 : j % 2 === 0 ? 0x718e39 : 0x446d38
+    for (let k = 0; k < 5; k++) {
+      const t = k * 0.25
+      const spread = 0.007 + 0.044 * Math.sin(2.76 * t + 0.38)
+      const rise = h * t - fall * t * t
+      for (const side of [-1, 1]) {
+        b.point(
+          ox + dx * reach * t - dz * side * spread,
+          y + rise,
+          oz + dz * reach * t + dx * side * spread,
+          tone,
+          4,
+          0.5 + side * 0.5,
+          t,
+          t * 0.34,
+        )
+      }
+      if (k > 0) {
+        const n = b.p.length / 3
+        b.ix.push(n - 4, n - 3, n - 2, n - 2, n - 3, n - 1)
+      }
+    }
+  }
+}
+function leafPoint(
+  b: Batch,
+  pt: XYZ,
+  slot: number,
+  u: number,
+  v: number,
+  pigment: number,
+  wind: number,
+  kind = 1,
+) {
+  b.point(...pt, pigment, kind, ((slot % 2) + u) * 0.5, (Math.floor(slot / 2) + v) * 0.5, wind)
+}
+function finish(b: Batch) {
+  const geo = b.geo()
+  geo.computeVertexNormals()
+  geo.computeBoundingBox()
+  geo.computeBoundingSphere()
+  return geo
+}
+function palm(seed: number, lod: boolean) {
+  const b = new Batch()
+  const r = rng(Math.imul(seed, 1561097))
+  const kind = seed % 5
+  const height = [7.8, 9.2, 7.12, 8.38, 10.4][kind],
+    lean = [0.57, 1.26, 0.83, 1.71, 0.29][kind]
+  const size = [0.95, 0.88, 0.93, 0.84, 1.05][kind]
+  const bark = [0xb6a28b, 0xa69987, 0xc4ad90, 0xb5a080, 0xb7b3a0][kind]
+  const path: Joint[] = []
+  for (const [t, width] of [
+    [-0.057, 0.328],
+    [0.013, 0.287],
+    [0.071, 0.225],
+    [0.28, 0.198],
+    [0.53, 0.177],
+    [0.75, 0.161],
+    [0.93, 0.149],
+    [0.979, 0.179],
+    [1.012, 0.142],
+  ]) {
+    path.push([lean * t * t * (1.73 - 0.73 * t), height * t, 0.26 * Math.sin(t * 3.2) * t, width * size])
+  }
+  limb(b, path, lod ? 6 : 13, bark, true)
+  const top = path[path.length - 1]
+  const count = [19, 18, 21, 17, 23][kind]
+  for (let l = 0; l < count; l++) {
+    const age = l / (count - 1)
+    const a = l * 2.4 + r() * 0.21,
+      dx = Math.cos(a),
+      dz = Math.sin(a)
+    const reach = (2.55 + 0.97 * r() + 1.14 * Math.sin(age * 3.36)) * (kind === 4 ? 0.93 : 1)
+    const arc = 3.5 + r() * 0.84,
+      fall = 1.02 + age * 5.42 + r() * 0.38
+    const twist = r() * 0.75 - 0.375
+    const width = 0.58 + r() * 0.27
+    const shade =
+      age > 0.878
+        ? kind === 1 || l % 2 === 1
+          ? 0x918046
+          : 0x3e5a24
+        : [0x577d2a, 0x85a543, 0x519035, 0x6d972d, 0x407730, 0x41652a][l % 6]
+    const segments = lod ? 4 : 8
+    for (let j = 0; j <= segments; j++) {
+      const t = j / segments
+      const midY = top[1] - 0.31 * age + arc * t - fall * t * t
+      const bend = 0.18 * Math.sin(t * 3.75) * twist
+      for (const side of [-1, 0, 1]) {
+        const w = width * side
+        const pt: XYZ = [
+          top[0] + dx * reach * t - dz * (w + bend),
+          midY + w * twist * t - 0.38 * Math.abs(w) * (0.34 + t),
+          top[2] + dz * reach * t + dx * (w + bend),
+        ]
+        leafPoint(b, pt, 3, side * 0.5 + 0.5, t, shade, t)
+        if (j && side !== -1) {
+          const k = b.p.length / 3 - 1
+          b.ix.push(k - 4, k - 3, k, k, k - 1, k - 4)
+        }
+      }
+    }
+  }
+  if (!lod)
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4,
+        dx = Math.cos(a),
+        dz = Math.sin(a),
+        h = top[1] - 0.36 - r() * 0.19
+      const x = top[0] + dx * 0.225,
+        z = top[2] + dz * 0.225
+      const skin = i % 2 ? 0xb39343 : 0x87983c
+      limb(
+        b,
+        [
+          [x, h - 0.167, z, 0.013],
+          [x, h - 0.13, z, 0.086],
+          [x, h, z, 0.143],
+          [x, h + 0.132, z, 0.077],
+          [x, h + 0.166, z, 0.01],
+        ],
+        7,
+        skin,
+      )
+    }
+  return finish(b)
+}
+
+// The profiles vary crown height, spread, branch habit and foliage colors.
+// Flowering pink and yellow ipê are illustrative accents, not survey attributes.
+const species = [
+  { spread: 1.19, height: 0.88, bark: 0x8a7e6d, shadow: 0x285133, sun: 0x75a242, spray: 0 },
+  { spread: 0.81, height: 1.22, bark: 0x908571, shadow: 0x325326, sun: 0x95ac42, spray: 0 },
+  { spread: 1.14, height: 0.94, bark: 0x746051, shadow: 0x2a5c30, sun: 0x87b24b, spray: 1 },
+  { spread: 0.94, height: 1.08, bark: 0x9a8572, shadow: 0x305531, sun: 0x829839, spray: 1 },
+  { spread: 0.82, height: 0.93, bark: 0xa18f78, shadow: 0x396028, sun: 0x84a438, spray: 2 },
+  { spread: 0.98, height: 1.07, bark: 0x826c59, shadow: 0x295335, sun: 0x648939, spray: 2 },
+  { spread: 1.01, height: 1.02, bark: 0x807765, shadow: 0x254525, sun: 0x639439, spray: 0 },
+]
+function crown(seed: number, lod: boolean) {
+  const b = new Batch()
+  const info = species[seed % species.length]
+  const r = rng(Math.imul(seed + 97, 1327081))
+  const { spread, height, bark } = info
+  const leanX = r() * 0.48 - 0.24,
+    leanZ = r() * 0.35 - 0.18
+  const trunkY = 2.35 * height
+  const trunk: Joint[] = [
+    [0, -0.62, 0, 0.325],
+    [0, 0.067, 0, 0.293],
+    [leanX * 0.13, 0.63, leanZ * 0.09, 0.219],
+    [leanX * 0.58, trunkY * 0.73, leanZ * 0.33, 0.195],
+    [leanX, trunkY, leanZ, 0.184],
+    [leanX * 1.3, trunkY + 0.63, leanZ - 0.081, 0.149],
+    [leanX + 0.22, trunkY + 1.24, leanZ - 0.145, 0.064],
+  ]
+  limb(b, trunk, lod ? 6 : 11, bark)
+  if (!lod) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i * tau) / 5 + 0.28 * r(),
+        dx = Math.cos(a),
+        dz = Math.sin(a)
+      const radius = 0.39 + 0.106 * r()
+      limb(
+        b,
+        [
+          [dx * radius, -0.04, dz * radius, 0.051],
+          [dx * 0.243, 0.115, dz * 0.243, 0.098],
+          [dx * 0.11, 0.54, dz * 0.11, 0.103],
+        ],
+        5,
+        bark,
+      )
+    }
+  }
+  if (!lod && (seed === 0 || seed === 6)) bromeliad(b, trunk[4], seed)
+  const broad = spread > 1.1
+  const arms = 5 + (seed % 2)
+  for (let i = 0; i < arms; i++) {
+    // Geometry streams are independent of level of detail. Losing a small
+    // twig at distance never changes the parent branch or crown silhouette.
+    const random = rng(seed * 7847321 + i * 8349117)
+    const a = i * 2.399 + random() * 0.56,
+      dx = Math.cos(a),
+      dz = Math.sin(a)
+    const fork = trunk[4 + (i % 3)]
+    const dist = (1.36 + random() * 1.42) * spread
+    const tipY = (5.31 + random() * 1.18 + (i > arms - 3 ? 1.63 : 0)) * height
+    const tip: Joint = [fork[0] + dx * dist, tipY, fork[2] + dz * dist, 0.033]
+    const elbow: Joint = [
+      fork[0] + dx * dist * 0.47 + 0.211 * dz,
+      fork[1] + (tipY - fork[1]) * (broad ? 0.36 : 0.49),
+      fork[2] + dz * dist * 0.42 - dx * 0.211,
+      0.087,
+    ]
+    const shoulder: Joint = [fork[0] + dx * 0.316, fork[1] + 0.38, fork[2] + dz * 0.316, 0.108]
+    limb(b, [[fork[0], fork[1] - 0.13, fork[2], 0.119], shoulder, elbow, tip], lod ? 4 : 6, bark)
+    for (let j = 0; j < 3; j++) {
+      const az = a + j * 2.043 - 1.43
+      const radius = (0.71 + random() * 0.51) * spread
+      const tx = j === 0 ? tip[0] : tip[0] * 0.85 + Math.cos(az) * radius
+      const tz = j === 0 ? tip[2] : tip[2] * 0.85 + Math.sin(az) * radius
+      const ty = j === 0 ? tip[1] : tip[1] - 0.73 + random() * 1.13
+      if (j !== 0) {
+        const twig: Joint = [tx, ty, tz, 0.018]
+        limb(b, [[elbow[0], elbow[1], elbow[2], 0.056], twig], lod ? 3 : 5, bark)
+      }
+      const needles = rng(i * 8757 + j * 93887 + seed * 288991)
+      const n = lod ? 6 : 19
+      for (let k = 0; k < n; k++) {
+        const t = k * 2.4 + needles() * 1.21
+        const cx = Math.cos(t),
+          cz = Math.sin(t)
+        const inclination = needles() * 2.26 - 0.726
+        const length = (1.36 + needles() * 0.693) * (lod ? 1.31 : 1) * Math.sqrt(spread)
+        const reach = Math.cos(inclination) * length,
+          up = Math.sin(inclination) * length * (broad ? 0.76 : 1)
+        const w = length * (0.36 + 0.21 * needles())
+        const pitch = (0.41 - needles()) * 0.69
+        const slot = info.spray === 2 ? (needles() < 0.44 ? 2 : 0) : info.spray
+        const start: XYZ = [tx - cx * 0.073, ty - 0.14, tz - cz * 0.073]
+        const end: XYZ = [tx + reach * cx, ty + up, tz + reach * cz]
+        const offset = (v: XYZ, s: number): XYZ => [v[0] - cz * w * s, v[1] + pitch * s, v[2] + cx * w * s]
+        const paint = inclination + needles() * 0.41 > 0.41 ? info.sun : info.shadow
+        const first = b.p.length / 3
+        for (const v of [0, 1])
+          for (const u of [0, 1]) {
+            leafPoint(
+              b,
+              offset(v ? end : start, 2 * u - 1),
+              slot,
+              u,
+              v,
+              paint,
+              0.08 + 0.91 * v,
+              seed % species.length === 4 ? 3 : 2,
+            )
+          }
+        b.ix.push(first, first + 1, first + 2, first + 2, first + 1, first + 3)
+      }
+    }
+  }
+  return finish(b)
+}
+export type Tree = [number, number, number, number, boolean]
+export class Nursery {
+  cache = new Map<number, T.BufferGeometry>()
+  mat: T.ShaderMaterial
+  shadow: T.ShaderMaterial
+  constructor(material: T.Material) {
+    const { mat, shadow } = treeMaterials((material as T.ShaderMaterial).uniforms)
+    this.mat = mat
+    this.shadow = shadow
+  }
+  plant(list: Tree[], x: number, z: number, group: T.Group) {
+    const batches = new Map<number, Tree[]>()
+    for (const tree of list) {
+      const [px, , pz, , p] = tree
+      const distance = Math.hypot(px - x, pz - z)
+      if (distance > (p ? 310 : 166)) continue
+      const seed = Math.abs(Math.imul(Math.round(px * 10), 173827) ^ Math.imul(Math.round(pz * 10), 518427))
+      const style = p ? seed % 5 : [0, 1, 6, 3, 2, 1, 0, 2, 3, 4, 6, 5, 2, 6, 0, 1, 3][seed % 17]
+      const key = (p ? 100 : 0) + (distance > (p ? 72 : 67) ? 10 : 0) + style
+      if (!batches.has(key)) batches.set(key, [])
+      batches.get(key)!.push(tree)
+    }
+    const matrix = new T.Matrix4(),
+      scale = new T.Vector3(),
+      color = new T.Color()
+    for (const [key, trees] of batches) {
+      if (!this.cache.has(key)) this.cache.set(key, (key >= 100 ? palm : crown)(key % 10, key % 100 >= 10))
+      const mesh = new T.InstancedMesh(this.cache.get(key)!, this.mat, trees.length)
+      for (let i = 0; i < trees.length; i++) {
+        const [px, y, pz, size] = trees[i]
+        const r = rng(Math.imul(Math.round(px * 10), 177871) ^ Math.imul(Math.round(pz * 10), 177827))
+        const w = size * (0.88 + r() * 0.21)
+        matrix
+          .makeRotationY(tau * r())
+          .scale(scale.set(w, size, w * (0.89 + r() * 0.22)))
+          .setPosition(px, y, pz)
+        mesh.setMatrixAt(i, matrix)
+        mesh.setColorAt(i, color.setRGB(0.87 + r() * 0.22, 0.89 + r() * 0.18, 0.85 + r() * 0.27))
+      }
+      indexInstances(mesh, 0.15)
+      group.add(mesh)
+    }
+  }
+}
+// Regional crown positions are sampled only from vegetated satellite cells.
+export class Forest {
+  mask = new Map<number, Uint8Array>()
+  chunks = new Map<number, T.Group>()
+  waiting = new Set<number>()
+  valid = new Set<number>()
+  group = new T.Group()
+  geo = new T.IcosahedronGeometry(1, 0)
+  material: T.ShaderMaterial
+  constructor(public city: City) {
+    city.root.add(this.group)
+    fetch('/data/trees.json')
+      .then((r) => r.json())
+      .then((a) => (this.valid = new Set(a)))
+    this.material = new T.ShaderMaterial({
+      uniforms: city.shared,
+      vertexShader: `
+      varying vec3 N,P,dim;
+      uniform vec3 cut;
+      void main(){
+        vec3 scale=vec3(instanceMatrix[0][0],instanceMatrix[1][1],instanceMatrix[2][2]);
+        N=position/scale;
+        P=(instanceMatrix*vec4(position,1.)).xyz;
+        dim=vec3(scale.y,position.y,fract(scale.y*7.198+scale.x*.371));
+        gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+        if(cut.z>0.&&distance(instanceMatrix[3].xz,cut.xy)<162.)gl_Position=vec4(2.,2.,2.,1.);
+      }`,
+      fragmentShader:
+        atmosphere +
+        `
+      uniform sampler2D leaves;
+      void main(){
+        vec4 n=texture2D(noiseTex,P.xz*.056+P.y*.023);
+        vec3 tufts=texture2D(leaves,P.xz*.017+vec2(.008,-.011)*P.y).rgb;
+        vec3 norm=normalize(normalize(N)+(n.agb-.5)*1.07+vec3(tufts.r-.5,.1,tufts.g-.5)*.86);
+        vec3 base=mix(vec3(.056,.159,.072),vec3(.341,.493,.19),n.g*.61+dim.z*.29);
+        base*=.52+.263*dim.y+(n.a-.5)*.63+tufts.b*.53;
+        base=mix(base,base*vec3(.89,1.04,1.15),smoothstep(51.,695.,P.y));
+        gl_FragColor=vec4(aerial(lit(base,norm,occult(P,norm))),1.);
+      }`,
+    })
+  }
+  update(cx: number, cz: number, alt: number) {
+    if (!this.group.visible) return
+    for (const [id, m] of this.chunks) {
+      const c = this.city.cells.get(id)!
+      if (c.distance > 3450 || !c.visible) {
+        this.group.remove(m)
+        m.children.forEach((obj) => (obj as T.InstancedMesh).dispose())
+        this.chunks.delete(id)
+        this.mask.delete(id)
+      }
+    }
+    for (const c of this.city.active.slice(0, 12)) {
+      if (
+        !c.data ||
+        c.distance > 3000 ||
+        !this.valid.has(c.id) ||
+        this.chunks.has(c.id) ||
+        this.waiting.has(c.id)
+      )
+        continue
+      const id = c.id
+      this.waiting.add(id)
+      read(file('trees', id))
+        .then((data) => {
+          if (!c.data || !c.visible) return
+          const bits = new Uint8Array(data)
+          this.mask.set(id, bits)
+          const batches = new Map<number, T.Matrix4[]>()
+          for (let i = 0; i < bits.length; i++) {
+            if (!bits[i]) continue
+            // Use one crown cluster per 20 m area at distance.
+            const far = Math.hypot(c.x + (i % 200) * 10 - cx, c.z + Math.floor(i / 200) * 10 - cz) > 485
+            if (far && (i % 2 || Math.floor(i / 200) % 2)) continue
+            // Match the same satellite cell's detailed tree regardless of
+            // the order of previous camera positions or prior skipped cells.
+            const r = rng(Math.imul(id + 8, 628937) ^ Math.imul(i, 8157817))
+            const x = c.x + (i % 200) * 10 + 1 + r() * 8,
+              z = c.z + Math.floor(i / 200) * 10 + 1 + r() * 8
+            const height = r()
+            if (r() < 0.34) continue
+            const y = this.city.ground(x, z)
+            if (y < 0.6) continue
+            const h = 2.8 + height * 3.6
+            const key = Math.floor((i % 200) / 50) + Math.floor(i / 10000) * 4
+            if (!batches.has(key)) batches.set(key, [])
+            batches
+              .get(key)!
+              .push(
+                new T.Matrix4()
+                  .makeScale(h * (far ? 1.58 : 1.12), h * 1.04, h * (far ? 1.62 : 1))
+                  .setPosition(x, y + h * 0.5, z),
+              )
+          }
+          const group = new T.Group()
+          for (const matrices of batches.values()) {
+            const mesh = new T.InstancedMesh(this.geo, this.material, matrices.length)
+            matrices.forEach((a, i) => mesh.setMatrixAt(i, a))
+            mesh.computeBoundingBox()
+            mesh.userData.bounds = mesh.boundingBox
+            group.add(mesh)
+          }
+          this.group.add(group)
+          this.chunks.set(id, group)
+          this.city.changed = true
+        })
+        .finally(() => this.waiting.delete(id))
+    }
+  }
+}

@@ -1,0 +1,248 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+registerHooks({
+  resolve(id, context, next) {
+    if (id.startsWith('.') && context.parentURL?.includes('/src/') && !id.endsWith('.ts'))
+      return next(id + '.ts', context)
+    return next(id, context)
+  },
+})
+const { pave } = await import('../src/paving.ts')
+const { gradeAt, roadIndex, locate } = await import('../src/surface.ts')
+const { soften } = await import('../src/roads.ts')
+const flat = { x: -30, z: -30, n: 13, values: new Float32Array(169).fill(4.5) }
+const line = (id, x, z, dx, dz, tier = 3) => ({
+  road: { id, width: 8, lanes: 2, one: false, kind: 0, name: '', points: [], tier },
+  a: x,
+  b: z,
+  length: 40,
+  dx,
+  dz,
+  start: 0,
+  end: 0,
+  heights: [],
+  offset: 0,
+})
+const area = ({ p, fx, ix }, type) => {
+  let sum = 0
+  for (let i = 0; i < ix.length; i += 3) {
+    if (fx[ix[i] * 2] !== type) continue
+    const a = ix[i] * 3,
+      b = ix[i + 1] * 3,
+      c = ix[i + 2] * 3
+    sum += Math.abs((p[b] - p[a]) * (p[c + 2] - p[a + 2]) - (p[b + 2] - p[a + 2]) * (p[c] - p[a])) * 0.5
+  }
+  return sum
+}
+test('A crossing has one planar asphalt surface, no duplicate overdraw', () => {
+  const x = line(1, -20, 0, 1, 0),
+    z = line(2, 0, -20, 0, 1)
+  const mesh = pave([x, z, { ...x }], [[0, 7, 1]], flat)
+  assert.ok(Math.abs(area(mesh, 10) - (2 * 40 * 8 - 8 * 8)) < 0.001)
+  assert.equal(mesh.crossings.length, 1)
+  assert.ok(mesh.ix.every((i) => i < mesh.p.length / 3))
+  assert.ok(mesh.p.every(Number.isFinite))
+})
+test('Parallel service lane stays intact even where sidewalk extents overlap', () => {
+  const a = line(3, -20, 0, 1, 0),
+    b = line(4, -20, 9, 1, 0)
+  const mesh = pave([a, b], [], flat)
+  assert.ok(Math.abs(area(mesh, 10) - 640) < 0.001)
+})
+test('Road triangle heights and suspension contact share the same piecewise grade', () => {
+  const grid = { ...flat, values: flat.values.map((v, i) => v + Math.sin(i * 121.133) * 0.54) }
+  const roads = [line(1, -20, 0, 1, 0), line(2, 0, -20, 0, 1)],
+    index = roadIndex(roads)
+  const { p, fx } = pave(roads, [], grid)
+  for (let i = 0; i < p.length; i += 3) {
+    if (fx[(i / 3) * 2] !== 10) continue
+    const x = p[i],
+      y = p[i + 1],
+      z = p[i + 2]
+    assert.ok(Math.abs(gradeAt(grid, x, z) - y) < 0.0001)
+    assert.ok(Math.abs(locate(grid, index, x, z, true).ground - y) < 0.0001)
+  }
+})
+test('Smoothing preserves endpoints and retains square turns at junctions', () => {
+  const pts = [1, 1, 7, 1, 7, 8]
+  assert.deepEqual(soften(pts), pts)
+  const bend = soften([0, 0, 10, 0, 19, 4])
+  assert.deepEqual(bend.slice(0, 2), [0, 0])
+  assert.deepEqual(bend.slice(-2), [19, 4])
+  assert.ok(bend.length > 6)
+})
+
+const { lanePoint, chainage, connect, nodeKey } = await import('../src/roads.ts')
+const { pointOn } = await import('../src/junctions.ts')
+test('A shared survey node stays fixed and a split boulevard has coincident lane edges and dash phase', () => {
+  const v = [-40, 0, 0, 0, 35, 9]
+  assert.deepEqual(soften(v, new Set([nodeKey(0, 0)])), v)
+  const x = line(101, -40, 0, 1, 0),
+    y = line(102, 0, 0, Math.cos(0.53), Math.sin(0.53))
+  connect([x, y])
+  for (const side of [-5.7, -4, -1.5, 0, 2, 4, 5.7]) {
+    const a = lanePoint(x, 40, side),
+      b = lanePoint(y, 0, side)
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9)
+    const d = chainage(x, a[0] - x.a, side) + x.phase
+    const e = chainage(y, b[0] * y.dx + b[1] * y.dz, side) + y.phase
+    assert.ok(Math.abs(d - e) < 1e-8)
+  }
+})
+test('Four-way junctions have four tangent ramps of asphalt and unobstructed contact through each corner', () => {
+  const arms = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ].map(([u, v], i) => line(200 + i, 0, 0, u, v))
+  const mesh = pave(arms, [], flat)
+  const corners = arms.flatMap((s) => s.corners ?? [])
+  assert.equal(corners.length, 4)
+  const index = roadIndex(arms)
+  for (const c of corners) {
+    const [x, z] = pointOn(c, 0.5, -0.14)
+    assert.ok(locate(flat, index, x, z, true).off < 0)
+    assert.equal(locate(flat, index, x, z, true).ground, 4.5)
+    const [u, v] = pointOn(c, 0.5, 0.19)
+    assert.ok(Math.abs(locate(flat, index, u, v, false).ground - 4.635) < 1e-5)
+  }
+  const theoretical = 80 * 8 * 2 - 64 + corners.reduce((sum, c) => sum + c.radius ** 2 * (1 - Math.PI / 4), 0)
+  assert.ok(Math.abs(area(mesh, 10) - theoretical) < 0.32)
+  assert.ok(Math.abs(area(mesh, 10) + area(mesh, 13) + area(mesh, 15) - (80 * 11.38 * 2 - 11.38 ** 2)) < 0.01)
+})
+test('Crossing ramps agree with physics and no triangles paint a phantom zebra between two crossings', () => {
+  const s = line(3, -20, 0, 1, 0)
+  const { p, rgb, ix, fx } = pave(
+    [s],
+    [
+      [-8, 0, 1],
+      [8, 0, 1],
+    ],
+    flat,
+  )
+  const index = roadIndex([s])
+  assert.equal(locate(flat, index, -8, 4.11, false).ground, 4.5)
+  assert.ok(locate(flat, index, -8, 5.51, false).ground > 4.63)
+  assert.ok(locate(flat, index, -2, 4.11, false).ground > 4.63)
+  for (let i = 0; i < ix.length; i += 3) {
+    if (fx[ix[i] * 2] !== 10) continue
+    const ids = ix.slice(i, i + 3)
+    if (!ids.every((k) => Math.abs(p[k * 3]) < 6)) continue
+    const d = Array.from(ids, (k) => rgb[k * 3 + 2] - 127.5)
+    assert.ok(Math.min(...d) > 0 || Math.max(...d) < 0)
+  }
+})
+
+test('Ambient traffic crosses compatible way splits in both directions and queues for a red signal', async () => {
+  const { Traffic } = await import('../src/traffic.ts')
+  const T = await import('three')
+  const clock = { value: 19 }
+  const avenue = {
+    city: { root: new T.Group() },
+    locate: () => ({ ground: 0 }),
+    blocked: () => false,
+    material: { uniforms: { signalClock: clock } },
+  }
+  const traffic = new Traffic(avenue, {
+    templates: Array.from({ length: 5 }, () => new T.BoxGeometry()),
+    material: new T.MeshBasicMaterial(),
+  })
+  const a = line(5, -40, 0, 1, 0),
+    b = line(6, 0, 0, 1, 0)
+  b.signals = [{ d: 0, axis: 0 }]
+  traffic.seed([a, b], 10, 10)
+  assert.equal(traffic.sample([a], 42, 2).s, b)
+  assert.equal(traffic.sample([b], -2, -2).s, a)
+  traffic.agents = [
+    {
+      id: 5,
+      s: a,
+      lane: 2,
+      direction: 1,
+      distance: 26,
+      speed: 7,
+      limit: 8,
+      style: 1,
+      x: -14,
+      z: 2,
+      y: 0,
+      yaw: Math.PI / 2,
+    },
+  ]
+  const car = traffic.agents[0]
+  for (let i = 0; i < 150; i++) traffic.update(0.04, 0, 100)
+  assert.equal(car.speed, 0)
+  assert.ok(car.x < -3 && car.x > -12)
+  clock.value = 0
+  for (let i = 0; i < 100; i++) traffic.update(0.04, 0, 100)
+  assert.ok(car.id === 6 && car.x > 0)
+  b.road.one = true
+  traffic.seed([a, b], 10, 10)
+  assert.equal(traffic.sample([a], 42, 2), undefined)
+})
+
+test('Game lane lookup returns the same cross-section as the rendered road', async () => {
+  const { laneFrame } = await import('../src/roads.ts')
+  const a = line(9, 0, 0, 1, 0)
+  a.start = 0.18
+  a.end = -0.08
+  const [x, z] = lanePoint(a, 18, 2)
+  const frame = laneFrame(a, x, z)
+  assert.equal(frame.laneIndex, 1)
+  assert.deepEqual(
+    frame.lanes.map((l) => l.direction),
+    [-1, 1],
+  )
+  assert.ok(Math.abs(frame.lanes[1].x - x) < 0.0001)
+  assert.equal(frame.lanes[1].z, z)
+  a.road.one = true
+  a.road.lanes = 3
+  assert.deepEqual(
+    laneFrame(a, x, z).lanes.map((l) => l.direction),
+    [1, 1, 1],
+  )
+})
+
+test('GPU culling restores hidden instances and colors before the next reflection or shadow pass', async () => {
+  const { InstanceVisibility, indexInstances } = await import('../src/instances.ts')
+  const T = await import('three')
+  const g = new T.Group()
+  const m = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 3)
+  g.add(m)
+  for (let i = 0; i < 3; i++) {
+    m.setMatrixAt(i, new T.Matrix4().makeTranslation(i * 10, 0, 0))
+    m.setColorAt(i, new T.Color(i * 0.25, 1, 0))
+  }
+  indexInstances(m)
+  const instances = new InstanceVisibility()
+  const matrices = m.instanceMatrix.array.slice(),
+    colors = m.instanceColor.array.slice()
+  instances.prepare([g], { intersectsBox: (b) => b.min.x > 0 }, { hides: (b) => b.min.x > 15 })
+  assert.equal(m.count, 1)
+  assert.equal(m.instanceMatrix.array[12], 10)
+  assert.equal(m.instanceColor.array[0], 0.25)
+  instances.restore()
+  assert.equal(m.count, 3)
+  assert.deepEqual(m.instanceMatrix.array, matrices)
+  assert.deepEqual(m.instanceColor.array, colors)
+})
+
+test('Worker partitioning covers each source triangle once with conservative bounds', async () => {
+  const { packets } = await import('../src/packets.ts')
+  const mesh = pave([line(1, -20, 0, 1, 0), line(2, 0, -20, 0, 1)], [], flat)
+  const g = packets(mesh, 9)
+  let count = 0
+  for (const { box, first, count: size } of g.ranges) {
+    assert.equal(count, first)
+    count += size
+    for (let i = first; i < count; i++)
+      for (let k = 0; k < 3; k++) {
+        const value = g.p[g.ix[i] * 3 + k]
+        assert.ok(value >= box[k] && value <= box[k + 3])
+      }
+  }
+  assert.equal(count, mesh.ix.length)
+  assert.deepEqual(mesh.ix.slice().sort(), g.ix.slice().sort())
+})

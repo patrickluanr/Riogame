@@ -1,0 +1,779 @@
+import { branding, type Shop } from './lojas'
+import { Bucket } from './surface'
+import { Batch, type XYZ } from './mesh'
+import { closest, along, at, lanePoint, rng, bound, type Fixture } from './roads'
+import {
+  carrinho,
+  bench,
+  bin,
+  lamp,
+  kiosk,
+  parasol,
+  planter,
+  bollard,
+  shelter,
+  streetSign,
+} from './furniture'
+import type { Tree } from './trees'
+import { file, read } from './data'
+import {
+  type Strip,
+  type Grade,
+  cornerDistance,
+  walkWidth,
+  waterfront,
+  promenade,
+  roadHeight,
+} from './surface'
+import { StreetMap, type Footprint } from './streetMap'
+import { packets } from './packets'
+export type CellRef = { id: number; canBuild: boolean; x: number; z: number }
+type Parked = [number, number, number, number, number, number]
+export class Streetscape extends StreetMap {
+  cells = new Map<number, CellRef>()
+  lights: XYZ[] = []
+  terrain!: (x: number, z: number) => number
+  private free(x: number, z: number, r: number, permit?: Strip) {
+    if (this.blocked(x, z, r) || cornerDistance(this.index, x, z) < r + 0.12) return false
+    for (const s of this.index.near(x, z)) {
+      if (s.road.kind || s === permit) continue
+      const d = closest(s, x, z).dist - s.road.width * 0.5
+      if (d < r) return false
+    }
+    return true
+  }
+  private async footprints(id: number) {
+    if (this.parcels.has(id)) return this.parcels.get(id)!
+    const list: Footprint[] = []
+    const c = this.cells.get(id)
+    if (!c?.canBuild) return list
+    const src = new Int16Array(await read(file('buildings', id)))
+    let i = 0
+    while (i < src.length) {
+      const rings = src[i++],
+        y = src[i++] / 10,
+        h = src[i++] / 10
+      i++
+      const holes: number[][] = []
+      for (let r = 0; r < rings; r++) {
+        const n = src[i++],
+          v = []
+        let x = 0,
+          z = 0
+        for (let k = 0; k < n; k++) {
+          const a = src[i++] / 10 + c.x,
+            b = src[i++] / 10 + c.z
+          v.push(a, b)
+          x += a
+          z += b
+        }
+        if (r) {
+          holes.push(v)
+          continue
+        }
+        if (n < 3 || h < 0.5) continue
+        x /= n
+        z /= n
+        let radius = 0
+        for (let j = 0; j < v.length; j += 2) radius = Math.max(radius, Math.hypot(x - v[j], z - v[j + 1]))
+        list.push({ x, z, y, h, radius, v, holes })
+      }
+    }
+    if (this.parcels.size > 7) this.parcels.delete(this.parcels.keys().next().value!)
+    this.parcels.set(id, list)
+    return list
+  }
+  private coverIds: Promise<Set<number>> = fetch('/data/trees.json')
+    .then((r) => r.json())
+    .then((ids) => new Set(ids))
+  private cover = new Map<number, Uint8Array>()
+  private async canopy(x: number, z: number) {
+    const points: [number, number, number][] = []
+    const valid = await this.coverIds
+    for (const cell of this.cells.values()) {
+      if (Math.abs(cell.x + 1000 - x) > 1180 || Math.abs(cell.z + 1000 - z) > 1180 || !valid.has(cell.id))
+        continue
+      if (this.cover.size > 9) this.cover.delete(this.cover.keys().next().value!)
+      if (!this.cover.has(cell.id))
+        this.cover.set(cell.id, new Uint8Array(await read(file('trees', cell.id))))
+      const pixels = this.cover.get(cell.id)!
+      for (
+        let j = Math.max(0, Math.floor((z - 175 - cell.z) / 10));
+        j < Math.min(200, (z + 175 - cell.z) / 10);
+        j++
+      ) {
+        for (
+          let i = Math.max(0, Math.floor((x - 175 - cell.x) / 10));
+          i < Math.min(200, (x + 175 - cell.x) / 10);
+          i++
+        ) {
+          const k = j * 200 + i
+          if (!pixels[k]) continue
+          const gen = rng(Math.imul(cell.id + 8, 628937) ^ Math.imul(k, 8157817))
+          const a = cell.x + i * 10 + 1 + gen() * 8,
+            b = cell.z + j * 10 + 1 + gen() * 8
+          if ((a - x) ** 2 + (b - z) ** 2 < 166 ** 2) points.push([a, b, 0.79 + gen() * 0.62])
+        }
+      }
+    }
+    return points
+  }
+  private parcels = new Map<number, Footprint[]>()
+
+  private shopIndex?: Promise<Bucket<Shop>>
+  private async loadShops() {
+    const grid = new Bucket<Shop>(32)
+    const rows: Shop[] = JSON.parse(new TextDecoder().decode(await read('/data/lojas.bin')))
+    for (const row of rows) {
+      const [x, z] = row
+      grid.add(row, x - 23, z - 23, x + 23, z + 23)
+    }
+    return grid
+  }
+  async prepare(cells: CellRef[], x: number, z: number) {
+    this.cells = new Map(cells.map((c) => [c.id, c]))
+    const [canopy, buildings, shops] = await Promise.all([
+      this.canopy(x, z),
+      Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
+      (this.shopIndex ??= this.loadShops()),
+    ])
+    return {
+      canopy,
+      shops,
+      obstacles: buildings.flatMap((list) =>
+        list.filter((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.radius + 353) ** 2),
+      ),
+    }
+  }
+  build(
+    x: number,
+    z: number,
+    segments: Strip[],
+    items: Fixture[],
+    g: Grade,
+    geo: { crossings: (readonly [number, number])[] },
+    { canopy, obstacles, shops }: Awaited<ReturnType<Streetscape['prepare']>>,
+  ) {
+    this.bind(segments, g, obstacles)
+    const parked: Parked[] = []
+    const signs: string[] = []
+    const sign = (s: Strip, u: number, h: number, v: number) => {
+      if (!s.road.name) return
+      let slot = signs.indexOf(s.road.name)
+      if (slot < 0 && signs.length < 32) slot = signs.push(s.road.name) - 1
+      if (slot >= 0) streetSign(props, u, h, v, along(s), slot)
+    }
+    const props = new Batch(),
+      balconies = new Batch()
+    const trees: Tree[] = []
+    this.lights = []
+    const light = (props: Batch, x: number, y: number, z: number, heading: number) => {
+      lamp(props, x, y, z, heading)
+      this.lights.push([x + Math.cos(heading) * 3.22, y + 8.89, z + Math.sin(heading) * 3.22])
+    }
+    const ground = (a: number, b: number) => this.terrain(a, b)
+    const height = (s: Strip, a: number, b: number) => roadHeight(g, s, a, b, closest(s, a, b).t)
+    const crossing = (a: number, b: number, r: number) =>
+      geo.crossings.some(([u, v]) => (u - a) ** 2 + (v - b) ** 2 < r * r)
+    const streetTree = (a: number, b: number, h: number, size: number, palm: boolean) => {
+      trees.push([a, h, b, size, palm])
+      this.register(a, b, 0.235 * size)
+      if (Math.hypot(a - x, b - z) < 126) {
+        const tone = palm ? 0x665540 : 0x57452d
+        props.bar([a, h - 0.045, b], [a, h + 0.022, b], 0.56 * size, tone, 5)
+        props.bar([a, h - 0.048, b], [a, h + 0.01, b], 0.618 * size, 0xb3aaa0, 15)
+      }
+    }
+    // Map fixtures have priority. Snap signal poles and bus shelters to the
+    // correct side of the lane instead of placing them at the centerline.
+    for (const [u, v, kind] of items) {
+      if (kind === 1 || Math.hypot(x - u, z - v) > 218) continue
+      if (kind === 4) {
+        if (this.free(u, v, 1.85)) streetTree(u, v, this.locate(u, v, false).ground, 0.81, false)
+        continue
+      }
+      let best = 14,
+        s: Strip | undefined,
+        d = 0,
+        side = 1
+      for (const line of this.index.near(u, v)) {
+        if (line.road.tier < 1 || line.road.kind) continue
+        const t = closest(line, u, v)
+        if (t.dist - line.road.tier * 0.3 < best) {
+          s = line
+          d = t.t * line.length
+          best = t.dist - s.road.tier * 0.3
+          side = t.lateral > 0 ? 1 : -1
+        }
+      }
+      if (!s) continue
+      const w = s.road.width / 2,
+        angle = along(s)
+      for (const shift of kind === 2 ? [0, -3.4, -6.6, -9.7, 5.4] : [0, 4, -4]) {
+        const [px, pz] = at(s, d + shift, side * (w + (kind === 2 ? 0.57 : 1.31)))
+        if (!this.free(px, pz, kind === 2 ? 0.44 : 1.68, s)) continue
+        const h = height(s, px, pz) + 0.135
+        if (kind === 2) {
+          const axis = Number(Math.abs(s.dx) > Math.abs(s.dz))
+          lamp(props, px, h, pz, angle + (side > 0 ? Math.PI : 0), true, axis, -side)
+          if (!s.signals) s.signals = []
+          s.signals.push({ d: d + s.offset, axis })
+          sign(s, px, h, pz)
+          this.register(px, pz, 0.17)
+        } else {
+          shelter(props, px, h, pz, angle, side)
+          for (const k of [-1.37, 1.37]) this.register(px + s.dx * k, pz + s.dz * k, 0.32)
+        }
+        break
+      }
+    }
+    for (const s of segments) {
+      const r = s.road,
+        w = r.width / 2,
+        heading = along(s),
+        sidewalk = walkWidth(s)
+      const furnish = (step: number, offset: number, callback: (d: number, i: number) => void) => {
+        const first = Math.ceil((s.offset - offset) / step)
+        for (let i = first; i * step + offset < s.offset + s.length; i++) {
+          const d = i * step + offset - s.offset
+          if (Math.hypot(s.a + s.dx * d - x, s.b + s.dz * d - z) < 294) callback(d, i)
+        }
+      }
+      if (r.kind === 1 && r.tier > 0 && r.width > 3.6) {
+        // Railings are anchored to the deck. Keep them out of the 2D
+        // obstacle grid, or they would block streets passing underneath.
+        const count = Math.ceil(s.length / 4)
+        for (const side of [-1, 1]) {
+          const rail = (t: number, level: number): XYZ => {
+            const [u, v] = lanePoint(s, s.length * t, side * (w - 0.11))
+            return [u, roadHeight(g, s, u, v, t) + level, v]
+          }
+          for (let j = 0; j < count; j++) {
+            const t = j / count,
+              to = (j + 1) / count
+            const [u, , v] = rail((t + to) * 0.5, 0)
+            if (
+              this.index
+                .near(u, v)
+                .some(
+                  (q) =>
+                    q.road.kind === 1 &&
+                    q.road.id !== r.id &&
+                    closest(q, u, v).dist < q.road.width * 0.5 + 0.1,
+                )
+            )
+              continue
+            props.bar(rail(t, 0.68), rail(to, 0.68), 0.107, 0xadb2b1, 3, false)
+            props.bar(rail(t, 0.33), rail(to, 0.33), 0.082, 0x858981, 3, false)
+            props.bar(rail(t, -0.08), rail(t, 0.756), 0.13, 0x989894, 3, false)
+            if (Math.floor((s.offset + s.length * t) / 4) % 3 === 0) {
+              props.box(...rail(t, 0.75), 0.16, 0.092, 0.15, 0xf8ac48, -heading, 4)
+            }
+          }
+        }
+      }
+      if (sidewalk) {
+        const beach = waterfront(s)
+        furnish(beach ? 29 : 39, 6, (d, i) => {
+          const side = r.one ? 1 : i % 2 ? 1 : -1
+          const [px, pz] = at(s, d, side * (w + 0.55))
+          if (this.free(px, pz, 0.47, s) && this.open(px, pz, 2.1) && !crossing(px, pz, w + 1.1)) {
+            light(props, px, height(s, px, pz) + 0.135, pz, heading + (side > 0 ? Math.PI : 0))
+            if (i % 3 === 0 || crossing(px, pz, w + 11)) sign(s, px, height(s, px, pz) + 0.135, pz)
+            this.register(px, pz, 0.14)
+          }
+        })
+        furnish(beach ? 14.2 : 20, 3.25, (d, i) => {
+          const side = beach || i % 2 === 0 ? 1 : -1
+          const [px, pz] = at(s, d, side * (w + 1.02))
+          if (
+            this.free(px, pz, 0.68, s) &&
+            this.open(px, pz, 2.3) &&
+            !this.buildingAt(px, pz, 1.34) &&
+            !crossing(px, pz, w + 1.26)
+          ) {
+            streetTree(px, pz, height(s, px, pz) + 0.135, 0.74 + Math.abs(Math.sin(i * 23.21)) * 0.44, beach)
+          }
+        })
+        if (beach || r.tier < 4)
+          furnish(beach ? 8.2 : 23, 4, (d, i) => {
+            const side = beach ? -1 : i % 2 === 0 ? 1 : -1
+            const dist = w + (beach ? 1.32 : 2.95)
+            const [px, pz] = at(s, d, side * dist)
+            if (Math.hypot(x - px, z - pz) > 168 || crossing(px, pz, w + 5)) return
+            const direction = side === -1 && !r.one ? -1 : 1
+            const canPark = [-1.45, 0, 1.45].every((t) => this.free(px + s.dx * t, pz + s.dz * t, 1.025, s))
+            if (!canPark) return
+            const y = beach ? height(s, px, pz) : ground(px, pz)
+            if (y < 0.51) return
+            const level = (k: number) =>
+              beach ? height(s, px + k * s.dx, pz + k * s.dz) : ground(px + k * s.dx, pz + k * s.dz)
+            const tilt = Math.atan2(level(1.42) - level(-1.42), 2.84)
+            if (Math.abs(tilt) > 0.16) return
+            parked.push([
+              px,
+              y + 0.025,
+              pz,
+              heading + (direction < 0 ? Math.PI : 0),
+              direction * tilt,
+              Math.abs(Math.imul(r.id, 8039) ^ Math.imul(i + 731, 87277)),
+            ])
+            for (const step of [-1.3, 0, 1.3]) this.register(px + s.dx * step, pz + s.dz * step, 0.96)
+          })
+        furnish(beach ? 31 : 49, 17, (d, i) => {
+          const side = r.one ? 1 : i % 2 ? -1 : 1
+          const [px, pz] = at(s, d, side * (w + 0.63))
+          if (
+            Math.hypot(px - x, pz - z) > 100 ||
+            !this.free(px, pz, 0.59, s) ||
+            !this.open(px, pz, 1.32) ||
+            crossing(px, pz, w + 2)
+          )
+            return
+          const h = height(s, px, pz) + 0.135
+          if (i % 3 === 0) planter(props, px, h, pz, heading)
+          else if (i % 3 === 1) bin(props, px, h, pz)
+          else bollard(props, px, h, pz)
+          this.register(px, pz, i % 3 === 0 ? 0.46 : 0.21)
+        })
+      }
+      if (promenade(s)) {
+        furnish(14.7, 5.7, (d, i) => {
+          const [px, pz] = at(s, d, 2.85)
+          if (!this.free(px, pz, 0.82, s) || !this.open(px, pz, 2.3)) return
+          const h = height(s, px, pz)
+          if (i % 5 === 2) {
+            light(props, px, h, pz, heading + Math.PI)
+            this.register(px, pz, 0.17)
+          } else streetTree(px, pz, h, 0.84 + 0.36 * Math.abs(Math.sin(i * 17.69)), true)
+        })
+        furnish(42, 10, (d, i) => {
+          const [px, pz] = at(s, d, -2.54)
+          if (!this.free(px, pz, 1.32, s)) return
+          const h = height(s, px, pz)
+          bench(props, px, h, pz, heading - Math.PI / 2)
+          this.register(px, pz, 0.62)
+          const a = px + s.dx * 1.7,
+            b = pz + s.dz * 1.7
+          if (this.free(a, b, 0.43, s)) {
+            bin(props, a, height(s, a, b), b)
+            this.register(a, b, 0.26)
+          }
+        })
+        furnish(61, 17, (d, i) => {
+          const [u, v] = at(s, d, -3.75)
+          const h = ground(u, v)
+          if (h > 0.8 && this.free(u, v, 1.26, s) && Math.hypot(x - u, z - v) < 185) {
+            carrinho(props, u, h, v, heading + Math.PI / 2, i % 2 === 0)
+            this.register(u, v, 0.81)
+          }
+        })
+        furnish(16.6, 3, (d, i) => {
+          const [px, pz] = at(s, d, -3.04)
+          if (this.free(px, pz, 2.18, s))
+            streetTree(px, pz, height(s, px, pz), 0.74 + 0.39 * Math.abs(Math.sin(i * 15)), true)
+        })
+        furnish(119, 30, (d, i) => {
+          const [px, pz] = at(s, d, -7.3)
+          if (!this.free(px, pz, 3.1, s)) return
+          kiosk(props, px, ground(px, pz), pz, heading + Math.PI / 2, i % 2 ? 0x168188 : 0x426d38)
+          this.register(px, pz, 2.45)
+        })
+        furnish(9.6, 1, (d, i) => {
+          const gen = rng(i * 903 + 44)
+          for (let j = 0; j < 3; j++) {
+            const [px, pz] = at(s, d + gen() * 6, -13 - j * 7 - gen() * 5)
+            const h = ground(px, pz)
+            if (h > 1.4 && Math.hypot(px - x, pz - z) < 170 && this.free(px, pz, 1.38)) {
+              parasol(props, px, h, pz, [0x1876b3, 0xeb472a, 0xf5a615, 0x3f975d][Math.floor(gen() * 4)])
+              this.register(px, pz, 0.72)
+            }
+          }
+        })
+      }
+    }
+    for (const [px, pz, size] of canopy) {
+      const h = ground(px, pz)
+      if (h < 0.86 || !this.free(px, pz, 2.28) || !this.open(px, pz, 3.4)) continue
+      // Reject overhangs at building and lane edges.
+      trees.push([px, h - 0.06, pz, size, false])
+      this.register(px, pz, 0.22 * size)
+    }
+    const names: Shop[] = []
+    this.addFacades(balconies, x, z, shops, names)
+
+    return {
+      trees,
+      parked,
+      signs,
+      names,
+      lights: this.lights,
+      fixed: this.fixed,
+      obstacles,
+      props: packets(props, 76),
+      facades: packets(balconies, 48),
+    }
+  }
+  private addFacades(b: Batch, x: number, z: number, shops: Bucket<Shop>, names: Shop[]) {
+    const prism = [
+      0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 4, 5, 6, 4, 6, 7, 0, 3, 2, 0, 2,
+      1,
+    ]
+    // Keep rooftop equipment on a single, measured roof tier, including on
+    // buildings with courtyards. Reject the center when it falls in a recess.
+    const fits = (f: Footprint, clearance: number) => {
+      if (this.buildingAt(f.x, f.z, 0) !== f) return false
+      for (const ring of [f.v, ...f.holes]) {
+        for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+          const u = ring[j] - f.x,
+            v = ring[j + 1] - f.z,
+            a = ring[i] - ring[j],
+            c = ring[i + 1] - ring[j + 1]
+          const t = bound(-(u * a + v * c) / (a * a + c * c + 0.0001), 0, 1)
+          if ((u + t * a) ** 2 + (v + t * c) ** 2 < clearance * clearance) return false
+        }
+      }
+      return true
+    }
+    const roofDetail = (f: Footprint, seed: number) => {
+      if (f.h < 3.85 || f.radius < 4.1) return
+      const choice = seed % 19
+      const x = f.x,
+        y = f.y + f.h,
+        z = f.z
+      if (choice < 4 && f.h < 32 && fits(f, 1.28)) {
+        // Water cisterns, common on Rio's lower rooftops.
+        const blue = [0x396b94, 0x295881, 0x5d8385, 0x5c6268][choice]
+        b.box(x, y + 0.087, z, 1.64, 0.19, 1.64, 0x9c988e, 0, 24)
+        b.bar([x, y + 0.173, z], [x, y + 1.21, z], 0.688, blue)
+        for (const lift of [0.37, 0.68, 0.95])
+          b.bar([x, y + lift, z], [x, y + lift + 0.048, z], 0.702, 0x28486b)
+        b.bar([x, y + 1.198, z], [x, y + 1.31, z], 0.747, 0x324551)
+        b.box(x - 0.71, y + 0.542, z, 0.064, 0.93, 0.065, 0xaaa99f)
+      } else if (choice < 8 && f.h >= 6 && fits(f, 2.67)) {
+        // A slightly inclined, north-facing solar rack.
+        b.box(x, y + 0.136, z, 3.81, 0.294, 1.27, 0x444c4d)
+        b.box(x, y + 0.413, z, 4.35, 0.115, 2.12, 0xb8b9b0, 0, 3, -0.241)
+        for (let k = -2; k <= 2; k++) {
+          const left = x + k * 0.855 - 0.408,
+            right = left + 0.816
+          b.quad(
+            [left, y + 0.242, z - 0.983],
+            [right, y + 0.242, z - 0.983],
+            [right, y + 0.725, z + 0.983],
+            [left, y + 0.725, z + 0.983],
+            0x20374b,
+            2,
+          )
+        }
+      } else if (choice < 15 && f.h > 11 && fits(f, 2.41)) {
+        b.box(x, y + 0.134, z, 3.71, 0.28, 2.53, 0x74736b)
+        for (const a of [-0.89, 0.89]) {
+          b.box(x + a, y + 0.683, z, 1.53, 0.95, 2.036, 0xb6b8ac, 0, 24)
+          b.box(x + a, y + 1.189, z, 1.27, 0.095, 1.48, 0x373f40)
+          for (let k = -2; k <= 2; k++)
+            b.quad(
+              [x + a - 0.644, y + 1.25, z + k * 0.28],
+              [x + a + 0.644, y + 1.25, z + k * 0.28],
+              [x + a + 0.644, y + 1.246, z + k * 0.28 + 0.053],
+              [x + a - 0.644, y + 1.246, z + k * 0.28 + 0.053],
+              0x9ca1a3,
+              3,
+            )
+        }
+      }
+    }
+    const coating = [0x859992, 0xf8ebd0, 0xe5ddcd, 0xe6e2d8, 0x9f8b79, 0xb8cfcd, 0xeadbc8, 0xf1f0eb]
+    const accents = [0x176a65, 0x315273, 0xac4828, 0xc37e22, 0x3a6442, 0x1b3b47, 0x9d2f39, 0x3b4856, 0x706053]
+    const rail = [0x62787c, 0x325357, 0x445366, 0x8b9384, 0x446a69, 0x655f54]
+    for (const f of this.obstacles) {
+      const range = Math.hypot(x - f.x, z - f.z)
+      if (range > f.radius + 260 || f.radius < 3.1 || f.h < 2.37) continue
+      const v = f.v
+      // Derive the seed independently for each elevation and edge so detail
+      // does not change when the viewer moves from one stream center to another.
+      const seed = Math.abs(
+        Math.imul(Math.round(v[0] * 10), 198491317) ^
+          Math.imul(Math.round(v[1] * 10), 6542989) ^
+          Math.imul(Math.round(f.h * 10), 16061),
+      )
+      if (range < (f.h > 22 ? 259 : 172)) roofDetail(f, seed)
+      if (range > f.radius + 133) continue
+      const floor = f.h / Math.max(1, Math.round(f.h / 3.12))
+      const baseColor = coating[seed % coating.length]
+      const trim = accents[Math.floor(seed / 71) % accents.length]
+      const historic = (f.x - 27176) ** 2 + (f.z + 1393) ** 2 < 2450 ** 2 && f.h < 19
+      const coastal = f.z > 4300 && f.x > 19000 && f.x < 28400
+      const style = seed % 11
+      const balcony = f.h > 8.6 && style < (coastal ? 7 : 4)
+      const bars = style === 0 || style === 3 || historic
+      const railTone = rail[Math.floor(seed / 19) % rail.length]
+      for (let i = 0; i < v.length; i += 2) {
+        const j = (i + 2) % v.length,
+          x1 = v[i],
+          z1 = v[i + 1],
+          x2 = v[j],
+          z2 = v[j + 1]
+        const len = Math.hypot(x2 - x1, z2 - z1)
+        if (len < 4.38) continue
+        const c = (x2 + x1) * 0.5,
+          d = (z2 + z1) * 0.5
+        const distance = Math.hypot(c - x, d - z)
+        if (distance > 139) continue
+        const ux = (x2 - x1) / len,
+          uz = (z2 - z1) / len
+        const rng0 = rng(seed ^ Math.imul(i + 7, 5647103))
+        const base = this.buildingAt(c + uz * 0.14, d - ux * 0.14, 0.035, f)
+        const exposed = base ? base.h + base.y - f.y : 0
+        if (exposed >= f.h - 0.68) continue
+        const reach = Math.min(len * 0.435, 10)
+        const roomForProjection =
+          !this.buildingAt(c + uz * 1.15, d - ux * 1.15, 0.18, f, f.y + exposed + 0.6) &&
+          !this.buildingAt(
+            c + ux * reach + uz * 1.15,
+            d + uz * reach - ux * 1.15,
+            0.18,
+            f,
+            f.y + exposed + 0.6,
+          ) &&
+          !this.buildingAt(
+            c - ux * reach + uz * 1.15,
+            d - uz * reach - ux * 1.15,
+            0.18,
+            f,
+            f.y + exposed + 0.6,
+          )
+        const street =
+          exposed < 0.66 && roomForProjection && len > 5.45
+            ? this.locate(c + uz * 1.2, d - ux * 1.2, false)
+            : undefined
+        const axis = street?.nearest
+        const curb = axis && closest(axis, c, d)
+        const facesStreet =
+          axis &&
+          curb &&
+          Math.abs(axis.dx * ux + axis.dz * uz) > 0.69 &&
+          (curb.x - c) * uz - (curb.z - d) * ux > 0
+        const door = bound(this.terrain(c + uz * 0.45, d - ux * 0.45) - f.y, -2.25, 1.38)
+        const streetFront = street && street.off < 14 && street.off > 0.41 && facesStreet
+        // Only attach mapped names to a nearby street-facing wall on the same
+        // side of the road. An OSM point may lie inside the shop or by its door.
+        let local: Shop | undefined
+        let score = 14
+        if (streetFront && f.h > 3.14 && names.length < 48) {
+          for (const row of shops.near(c, d)) {
+            const dx = row[0] - c,
+              dz = row[1] - d
+            const depth = dx * uz - dz * ux,
+              offset = Math.abs(dx * ux + dz * uz)
+            if (
+              depth > Math.min(street.off + 1, 3.6) ||
+              offset > Math.min(10, len * 0.5) + 2 ||
+              names.includes(row)
+            )
+              continue
+            const cost = Math.abs(depth) + 0.48 * offset
+            if (cost < score) {
+              score = cost
+              local = row
+            }
+          }
+        }
+        const residential = f.h < 10 && !historic && (!axis || axis.road.tier < 3)
+        const shop = streetFront && f.h > 3.14 && (rng0() < (residential ? 0.12 : 0.68) || local)
+        const accent = local ? branding(local)[0] : trim
+        const pier = historic ? 0xf0e5cb : baseColor
+        const pt = (u: number, out: number, h: number): XYZ => [
+          c + ux * u + uz * out,
+          f.y + h,
+          d + uz * u - ux * out,
+        ]
+        function wallBox(
+          u: number,
+          out: number,
+          h: number,
+          sx: number,
+          sy: number,
+          depth: number,
+          color: number,
+          type = 0,
+        ) {
+          // These opaque details use derivative normals and world-space
+          // texturing, so all six faces can reuse the same eight vertices.
+          const k = b.p.length / 3
+          const centerX = c + ux * u + uz * out,
+            centerZ = d + uz * u - ux * out
+          const ax = ux * sx * 0.5,
+            az = uz * sx * 0.5,
+            bx = uz * depth * 0.5,
+            bz = -ux * depth * 0.5
+          for (let j = 0; j < 2; j++) {
+            const y = f.y + h + (j - 0.5) * sy
+            b.point(centerX - ax - bx, y, centerZ - az - bz, color, type)
+            b.point(centerX + ax - bx, y, centerZ + az - bz, color, type)
+            b.point(centerX + ax + bx, y, centerZ + az + bz, color, type)
+            b.point(centerX - ax + bx, y, centerZ - az + bz, color, type)
+          }
+          for (let j = 0; j < prism.length; j++) b.ix.push(k + prism[j])
+        }
+        function skin(
+          u: number,
+          out: number,
+          h: number,
+          width: number,
+          height: number,
+          color: number,
+          type = 0,
+          sub = 0,
+        ) {
+          const l = u - width * 0.5,
+            r = u + width * 0.5,
+            y0 = h - height * 0.5,
+            y1 = h + height * 0.5
+          b.quad(pt(r, out, y0), pt(l, out, y0), pt(l, out, y1), pt(r, out, y1), color, type, 1, 1, sub)
+        }
+        wallBox(0, 0.026, f.h + 0.1, len - 0.12, 0.225, 0.181, pier)
+        if (historic || style === 6 || style === 8)
+          wallBox(0, 0.104, f.h - 0.181, len - 0.045, 0.171, 0.32, pier, 23)
+        if (streetFront && f.h > 3.14) {
+          const top = Math.min(f.h - 0.26, Math.max(3.17, door + 2.78))
+          const ht = top - door
+          const width = Math.min(len - 0.22, 19.8)
+          const shade = rng0()
+          const canopy = shop && shade < 0.34 && width < 16
+          const fascia = shop ? accent : style < 4 ? 0x758b82 : pier
+          if (canopy) {
+            // Individual canvas stripes have folded hems. No coincident boxes.
+            const n = Math.ceil(width / 0.471)
+            for (let k = 0; k < n; k++) {
+              const l = (k * width) / n - width / 2,
+                r = l + width / n,
+                tone = k % 2 ? accent : 0xfff2d9
+              b.quad(
+                pt(l, 0.014, top + 0.528),
+                pt(r, 0.014, top + 0.528),
+                pt(r, 1.37, top - 0.046),
+                pt(l, 1.37, top - 0.046),
+                tone,
+                5,
+              )
+              skin((l + r) * 0.5, 1.37, top - 0.162, r - l, 0.232, tone, 5)
+            }
+          } else {
+            const depth = shop ? 1.29 : 0.67
+            wallBox(0, depth * 0.475, top, width, 0.166, depth, fascia)
+            wallBox(0, depth - 0.031, top - 0.092, width - 0.052, 0.213, 0.085, 0x2e3639)
+            if (shade > 0.67 && shop) {
+              for (let u = -width * 0.41; u < width * 0.46; u += 2.52)
+                skin(u, 1.31, top - 0.061, 0.67, 0.053, 0xffdcad, 4)
+            }
+          }
+          if (shop) {
+            const w = Math.min(7.4, width * 0.86),
+              out = canopy ? 0.098 : 1.26
+            const h = canopy ? top - 0.478 : top + 0.166
+            wallBox(0, out, h, w, 0.68, 0.131, fascia)
+            const category = Math.floor(rng0() * 16)
+            if (local) skin(0, out + 0.078, h, w - 0.094, 0.614, accent, 37, names.push(local) - 1)
+            else skin(0, out + 0.078, h, w - 0.094, 0.614, trim, 28, category)
+            // Split display panes, a low tiled plinth and metal kick plates.
+            for (const side of [-1, 1]) {
+              const span = (width - 2.45) * 0.5
+              const u = side * (1.16 + span * 0.5)
+              wallBox(u, 0.093, door + 0.21, span, 0.42, 0.14, accent, 23)
+              wallBox(u, 0.095, door + ht * 0.71, span, 0.063, 0.145, 0x434642, 3)
+              wallBox(u, 0.096, door + ht * 0.5, 0.045, ht * 0.94, 0.146, 0x373d3c, 3)
+            }
+          } else if (residential) {
+            // Glazed ceramic surround, sliding steel grille, and a letter slot.
+            const tone = [0xb5dfdc, 0x7faac0, 0xf2d3b3, 0x97b5a1, 0xd1cbac][seed % 5]
+            for (const sign of [-1, 1]) {
+              const u = sign * (width * 0.25 + 0.5)
+              wallBox(u, 0.052, door + 1.21, width * 0.5 - 1.06, 2.42, 0.095, tone, 38)
+              wallBox(u, 0.109, door + 2.45, width * 0.5 - 1, 0.096, 0.164, 0xebe5d7)
+            }
+            for (let k = -5; k <= 5; k++)
+              wallBox(k * 0.154, 0.21, door + 1.12, 0.031, 2.1, 0.031, railTone, 3)
+            for (const k of [0.16, 1.85, 2.16]) wallBox(0, 0.214, door + k, 1.68, 0.044, 0.044, railTone, 3)
+            wallBox(1.35, 0.146, door + 1.31, 0.42, 0.31, 0.088, 0x42494b, 3)
+            wallBox(1.35, 0.197, door + 1.34, 0.29, 0.041, 0.012, 0x161717)
+          }
+          // Slim extrusions over the parallax glazing leave display windows visible.
+          const glazing = shop ? 1.126 : 0.872
+          for (const k of [-glazing, 0, glazing])
+            wallBox(k, 0.076, door + ht * 0.47, 0.072, ht * 0.94, 0.176, 0x374045, 3)
+          for (const k of [-0.146, 0.146]) wallBox(k, 0.177, door + 1.06, 0.035, 0.46, 0.067, 0xccc6b4, 3)
+          wallBox(0, 0.087, door + 0.075, 2 * glazing + 0.14, 0.168, 0.213, 0x7e7d76, 24)
+          for (const t of [-1, 1]) {
+            const u = t * (width * 0.5 - 0.183)
+            wallBox(u, 0.142, door + ht * 0.5, 0.26, ht, 0.344, pier, 23)
+            if (historic) wallBox(u, 0.184, top - 0.34, 0.408, 0.251, 0.401, 0xede8d2)
+          }
+          if (width > 8 && shop && rng0() < 0.33) {
+            const u = -width * 0.308
+            wallBox(
+              u,
+              0.099,
+              door + ht * 0.426,
+              Math.min(width * 0.259, 3.58),
+              0.827 * ht,
+              0.125,
+              0x8d918d,
+              29,
+            )
+          }
+        }
+        const w = Math.min(len - 0.48, 19)
+        if (style === 10 && f.h > 13 && len > 8) {
+          const n = Math.min(14, Math.ceil(w / 1.69))
+          const low = Math.max(4.03, exposed + 0.17)
+          const high = f.h - 0.27
+          for (let k = 0; k < n; k++)
+            wallBox(((k + 0.5) / n - 0.5) * w, 0.156, (high + low) / 2, 0.136, high - low, 0.429, pier)
+        }
+        for (let h = floor * Math.max(2, Math.ceil((exposed + 0.52) / floor)); h < f.h - 0.15; h += floor) {
+          if (balcony && roomForProjection) {
+            const depth = bars ? 0.701 : 1.11
+            wallBox(0, depth * 0.482, h, w, 0.164, depth + 0.08, baseColor)
+            if (bars) {
+              skin(0, depth, h + 0.49, w, 0.056, 0x333a3a, 3)
+              for (let k = -0.5 * w; k < 0.5 * w; k += 0.522)
+                skin(k, depth + 0.011, h + 0.528, 0.038, 0.93, 0x303738, 3)
+            } else {
+              skin(0, depth, h + 0.516, w, 0.864, railTone, 2)
+              for (let k = -0.5 * w; k < 0.5 * w; k += 2.41)
+                skin(k, depth + 0.021, h + 0.541, 0.056, 0.932, 0xb8bebd, 3)
+              for (const sign of [-1, 1]) {
+                const u = sign * 0.5 * w
+                b.quad(
+                  pt(u, 0.02, h + 0.082),
+                  pt(u, depth, h + 0.082),
+                  pt(u, depth, h + 0.96),
+                  pt(u, 0.02, h + 0.96),
+                  railTone,
+                  2,
+                )
+              }
+            }
+            wallBox(0, depth, h + 0.986, w, 0.066, 0.076, bars ? 0x303536 : 0xece5d8, 3)
+            if (rng0() < 0.352 && distance < 95 && w > 4.24) {
+              const u = w * (rng0() > 0.5 ? 0.314 : -0.314)
+              wallBox(u, depth - 0.243, h + 0.268, 1.13, 0.355, 0.324, 0xb47652)
+              for (const k of [-0.344, 0, 0.344]) {
+                const size = 0.271 + rng0() * 0.259
+                skin(u + k, depth - 0.201, h + 0.44 + size * 0.47, 0.582, size, k ? 0x4a6c36 : 0x758445, 26)
+              }
+            }
+          } else if (style !== 10) {
+            wallBox(0, 0.05, h, len - 0.078, 0.102, 0.135, pier)
+            if (rng0() > 0.696 && roomForProjection && distance < 98 && len > 5.9) {
+              const u = len * 0.266
+              wallBox(u, 0.219, h - 0.555, 0.868, 0.535, 0.418, 0xc3c1aa, 24)
+              skin(u - 0.088, 0.444, h - 0.555, 0.514, 0.388, 0x555957, 29)
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,160 @@
+import { file, elevation } from './data'
+import { type Segment, type Road, Roads, at, zone, bound } from './roads'
+import { type Grade, type Strip, gradeAt } from './surface'
+import { pave } from './paving'
+import { Streetscape, type CellRef } from './streetscape'
+import { packets, buffers } from './packets'
+
+const cache = new Map<number, Int16Array>()
+const land = fetch('/data/region.json').then((r) => r.json())
+// Keep the sampling lattice fixed in projected meters. A 4x4 patch at a
+// remote bridge end uses exactly the same filter as the street-height grid.
+async function prepare(x: number, z: number, n = 195) {
+  const extent = (n - 1) * 5,
+    margin = Math.floor((n - 1) / 2) * 5,
+    left = Math.floor(x / 5) * 5 - margin,
+    top = Math.floor(z / 5) * 5 - margin
+  const region = await land
+  const cells = new Set([
+    zone(left, top),
+    zone(left + extent, top),
+    zone(left, top + extent),
+    zone(left + extent, top + extent),
+  ])
+  await Promise.all(
+    [...cells].map(async (k) => {
+      if (!region[k]) return
+      const current = cache.get(k)
+      if (current) {
+        cache.delete(k)
+        cache.set(k, current)
+        return
+      }
+      const values = await elevation(file('land', k), 401)
+      cache.set(k, values)
+    }),
+  )
+  const raw = new Float32Array(n * n)
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const u = left + i * 5,
+        v = top + j * 5
+      const h = cache.get(zone(u, v))
+      if (h)
+        raw[i + j * n] = 0.25 * Math.max(0, h[((u + 40000) % 2000) / 5 + (((v + 24000) % 2000) / 5) * 401])
+    }
+  const grade: Grade = { x: left, z: top, n, values: raw.slice() }
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i
+      const average =
+        (raw[k] * 4 +
+          2 * (raw[k + 1] + raw[k - 1] + raw[k - n] + raw[k + n]) +
+          raw[k - n - 1] +
+          raw[k - n + 1] +
+          raw[k + n - 1] +
+          raw[k + n + 1]) /
+        16
+      grade.values[k] = Math.max(0.08, bound(average, raw[k] - 0.8, raw[k] + 0.8) + 0.222)
+    }
+  return grade
+}
+type Profile = { total: number; start: number; end: number }
+async function deckProfiles(local: Segment[], g: Grade) {
+  const paths = new Set<Road>(),
+    anchors = new Map<string, number>()
+  for (const s of local) if (s.road.kind === 1) paths.add(s.road)
+  async function height(x: number, z: number) {
+    if (x >= g.x + 5 && z >= g.z + 5 && x < g.x + 5 * (g.n - 2) && z < g.z + 5 * (g.n - 2))
+      return gradeAt(g, x, z)
+    const id = x + ',' + z
+    let value = anchors.get(id)
+    if (value === undefined) {
+      value = gradeAt(await prepare(x, z, 4), x, z)
+      anchors.set(id, value)
+    }
+    return value
+  }
+  const profiles = new Map<number, Profile>()
+  for (const r of paths) {
+    const v = r.points
+    let total = 0
+    for (let j = 2; j < v.length; j += 2) total += Math.hypot(v[j] - v[j - 2], v[j + 1] - v[j - 1])
+    const start = await height(v[0], v[1]),
+      end = await height(v[v.length - 2], v[v.length - 1])
+    profiles.set(r.id, { total, start, end })
+  }
+  return profiles
+}
+const deck = (s: Segment, profile?: Profile) => {
+  const n = Math.max(1, Math.ceil(s.length / 5)),
+    heights = []
+  if (profile) {
+    const { total, start, end } = profile
+    const bay = s.a > 23500 && s.a < 35500 && s.b < -4620 && s.b > -6230 && s.road.tier >= 5
+    for (let i = 0; i <= n; i++) {
+      const t = bound((s.offset + (s.length * i) / n) / total, 0, 1),
+        x = at(s, (s.length * i) / n, 0)[0]
+      heights.push(
+        bay
+          ? 22.33 + 51 * Math.max(0, 1 - Math.abs(x - 29600) / 2230)
+          : start + (end - start) * t + Math.min(6, total * 0.031) * Math.sin(Math.PI * t),
+      )
+    }
+  }
+  return { ...s, heights }
+}
+
+const streets = new Streetscape(),
+  roads = new Roads()
+streets.terrain = (x, z) => {
+  const values = cache.get(zone(x, z))
+  if (!values) return 0
+  const u = ((x + 40000) % 2000) / 5,
+    v = ((z + 24000) % 2000) / 5
+  const i = Math.floor(u),
+    j = Math.floor(v),
+    k = i + 401 * j,
+    dx = u - i,
+    dz = v - j
+  return Math.max(
+    0,
+    0.25 *
+      ((values[k] * (1 - dx) + values[k + 1] * dx) * (1 - dz) +
+        (values[k + 401] * (1 - dx) + values[k + 402] * dx) * dz),
+  )
+}
+async function build(x: number, z: number, cells: CellRef[]) {
+  const [g, local, map] = await Promise.all([
+    prepare(x, z),
+    roads.local(x, z, 384),
+    streets.prepare(cells, x, z),
+  ])
+  const bridges = await deckProfiles(local.segments, g)
+  const segments: Strip[] = local.segments
+    .filter((s) => s.road.kind >= 0)
+    .map((s) => deck(s, bridges.get(s.road.id)))
+  const pavement = pave(segments, local.items, g)
+  const geo = packets(pavement, 104)
+  const scene = streets.build(x, z, segments, local.items, g, pavement, map)
+  // A full area of raised DTM posts cannot contain near sea-level water.
+  const coastal = g.values.some((h) => h < 0.25)
+  while (cache.size > 16) cache.delete(cache.keys().next().value!)
+  return { g, segments, geo, scene, coastal }
+}
+export type RoadTile = Awaited<ReturnType<typeof build>>
+self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
+  try {
+    const tile = await build(data.x, data.z, data.cells)
+    self.postMessage(tile, {
+      transfer: [
+        ...buffers(tile.geo),
+        ...buffers(tile.scene.props),
+        ...buffers(tile.scene.facades),
+        tile.g.values.buffer,
+      ],
+    })
+  } catch (e) {
+    self.postMessage({ error: String(e) })
+  }
+}

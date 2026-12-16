@@ -1,0 +1,437 @@
+import { branding, type Shop } from './lojas'
+import * as T from 'three'
+import { atmosphere } from './shaders'
+const vertex = /*glsl*/ `
+attribute vec3 tint;
+attribute vec2 fx;
+varying vec3 P,N,dim;
+varying vec2 st,tag;
+varying vec3 paint,local;
+void main(){
+  vec4 world=vec4(position,1.);
+  #ifdef USE_INSTANCING
+    world=instanceMatrix*world;
+  #endif
+  world=modelMatrix*world;
+  P=world.xyz;
+  local=(viewMatrix*world).xyz;
+  paint=tint;
+  #ifdef USE_INSTANCING_COLOR
+    if(fx.x==1.)paint*=instanceColor;
+  #endif
+  st=fx.x==1.?vec2(0.):uv; tag=fx;
+  #ifdef USE_INSTANCING_COLOR
+    if(fx.x==1. && instanceColor.r>.86 && instanceColor.g>.59 && instanceColor.g<.8 && instanceColor.b<.18)
+       st=vec2(position.y,abs(position.x));
+    else if(fx.x==1.)st=vec2(0.);
+  #endif
+  gl_Position=projectionMatrix*vec4(local,1.);
+}`
+const fragment =
+  atmosphere +
+  /*glsl*/ `
+varying vec3 paint,local;
+varying vec2 tag,st;
+uniform sampler2D shopAtlas;
+uniform sampler2D localShops;
+uniform sampler2D asphalt;
+uniform sampler2D asphalt_n;
+uniform sampler2D paving;
+uniform sampler2D paving_n;
+uniform sampler2D bark;
+uniform sampler2D tiles;
+uniform sampler2D streetAtlas;
+uniform float signalClock;
+uniform vec4 autoBody;
+uniform float braking;
+uniform sampler2D wetMirror;
+uniform mat4 wetVP;
+uniform float wetPlane;
+uniform float clock;
+float stripe(float dist,float radius,float aa){return 1.-smoothstep(max(0.,radius-aa),radius+aa,abs(dist));}
+void main(){
+  vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
+  float k=tag.x;
+  vec3 col=paint;
+  float d=length(local);
+  float spec=0.;
+  float enamel=0.;
+  float emit=0.;
+  float ao=1.;
+  #ifdef PAVEMENT
+  {
+    float aa=clamp(length(fwidth(st)),.006,.44)*.46;
+    if(k<12.5){
+      vec2 p=P.xz*.168;
+      vec3 textureColor=texture2D(asphalt,p).rgb;
+      vec3 bump=texture2D(asphalt_n,p).rgb;
+
+      vec4 tar=texture2D(noiseTex,P.xz*.071);
+      col=textureColor*paint*(.85+.26*texture2D(noiseTex,P.xz*.029).b);
+      norm=normalize(norm+vec3(bump.r-.5,0.,bump.g-.5)*.75);
+      float w=abs(tag.y);
+      float span=max(1.,floor(k==12.?1.:paint.r*10.+.5));
+      float mid=st.x;
+      float x=mid+w*.5;
+      float lane=fract(x*span/w);
+      float margin=w*.5-abs(mid);
+      float laneWidth=w/span;
+      col*=1.-.15*smoothstep(.88,.975,cos(lane*12.566));
+      float edge=stripe(margin-.21,.066,aa);
+      float dashed=stripe(min(lane,1.-lane)*laneWidth,.065,aa)*step(2.,span)*step(.48,margin)*step(.48,fract(st.y/5.8));
+      float center=stripe(abs(mid)-.111,.054,aa)*step(tag.y,-.01)*step(2.,span);
+      float aging=smoothstep(.182,.59,textureColor.r);
+      if(k<11.5){
+        float gray=textureColor.g*.64*(.775+.32*texture2D(noiseTex,P.xz*.037).g);
+        col=vec3(gray*.964,gray,gray*1.06)*(1.-.149*pow(abs(cos(lane*6.28)),8.));
+        float repair=smoothstep(.7,.83,tar.g)*smoothstep(.29,.73,tar.b);
+        col*=1.-.235*repair;
+        float joint=abs(fract(st.y*.045+.17*tar.r+.018*tar.b)-.5);
+        col*=1.-.19*(1.-smoothstep(.002,.005+aa*.07,joint))*smoothstep(.12,.78,tar.a);
+        float mark=smoothstep(.28,.89,paint.g);
+        if(k>10.5){
+          mark=0.;
+          col=vec3(.27,.285,.293)*(.36+1.37*textureColor.g);
+          col=mix(col,vec3(.81,.80,.72),stripe(mod(st.y,8.2)-.15,.055,aa)*.86);
+        }
+        float crossOffset=(paint.b-.5)*20.;
+        float bar=stripe(fract((mid+w*.5)*1.14)-.5,.245,aa)*stripe(crossOffset,1.47,aa);
+        float approach=tag.y>0.||mid>=0.?1.:-1.;
+        float stopLine=stripe(crossOffset*approach+2.86,.174,aa);
+        if(tag.y<0.)stopLine*=smoothstep(.03,.27,abs(mid));
+        float band=max(bar,stopLine)*smoothstep(.09,.43,margin);
+        mark*=smoothstep(1.61,2.2,abs(crossOffset));
+        // Edge reflectors, recessed inspection covers and worn through arrows.
+        // Painted into the road shader to avoid z-fighting or decal draw calls.
+        float centerLane=(lane-.5)*laneWidth;
+        float arrowY=mod(st.y+13.,74.)-37.;
+        float head=stripe(abs(centerLane)-(.65-arrowY)*.48,.13,aa)*stripe(arrowY-.12,.6,aa);
+        float stem=stripe(centerLane,.127,aa)*stripe(arrowY+1.01,1.72,aa);
+        float arrow=max(head,stem)*step(2.,span)*step(.01,tag.y)*step(1.12,margin)*smoothstep(3.8,7.,abs(crossOffset));
+        float wear=.68+.32*smoothstep(.18,.58,texture2D(noiseTex,p*.42).a);
+        col*=.935+.114*texture2D(noiseTex,P.xz*.041).r;
+        col=mix(col,vec3(.98,.94,.82),max(band,mark*max(arrow,max(dashed,edge)))*wear*(.64+.34*aging));
+        col=mix(col,vec3(.99,.71,.12),mark*center*(.73+.23*aging));
+        if(d<52.&&k<10.5){
+          vec2 metal=vec2(x-.67*laneWidth,mod(st.y+11.,53.)-27.);
+          float radius=length(metal);
+          float hatch=stripe(radius,.371,aa);
+          float grain=.16+.09*step(.5,fract((metal.x+metal.y)*21.))*step(.44,fract((metal.y-metal.x)*21.));
+          grain+=stripe(radius-.297,.012,aa)*.2-stripe(radius-.34,.013,aa)*.13;
+          col=mix(col,vec3(grain,grain*.982,grain*.945),hatch*mark);
+          float stud=stripe(margin-.375,.054,aa)*stripe(mod(st.y,11.6)-2.3,.096,aa)*mark;
+          col=mix(col,vec3(.956,.899,.716),stud);
+          spec+=hatch*.43+stud*.66;
+        }
+        // Recessed drain grates and metal edge channels in the asphalt.
+        float longitudinal=mod(st.y,22.);
+        float grate=stripe(margin-.297,.174,aa)*stripe(longitudinal-6.,.407,aa);
+        float slots=step(.51,fract(longitudinal*14.));
+        col=mix(col,mix(vec3(.039),vec3(.23,.238,.226),slots),grate*.92);
+        col*=.79+.21*smoothstep(.05,.375,margin);
+      }else{
+        col=vec3(.631,.197,.135)*(.66+textureColor.g)*(.86+.23*tar.b);
+        // Bicycle stencil repeats along separately mapped cycleways.
+        vec2 bike=vec2(st.x,mod(st.y,37.)-18.5);
+        float tyre=stripe(length(vec2(abs(bike.x)-.433,bike.y))-.205,.034,aa);
+        float frame=stripe(abs(bike.x)-(.395-bike.y*.57),.03,aa)*stripe(bike.y-.163,.164,aa);
+        float saddle=stripe(bike.y-.325,.033,aa)*stripe(bike.x,.24,aa);
+        col=mix(col,vec3(.97,.91,.84),max(tyre,max(frame,saddle))*.92);
+        col=mix(col,vec3(.98,.88,.68),max(edge,stripe(mid,.047,aa)*step(.54,fract(st.y/3.))));
+      }
+      ao=k>10.5&&k<11.5?.9:.69+.31*smoothstep(0.,.73,margin);
+      spec+=.065;
+    }else{
+      vec2 uv=P.xz*.32;
+      vec3 pavement=texture2D(paving,uv).rgb;
+      vec2 bump=texture2D(paving_n,uv).rg-.5;
+      norm=normalize(norm+vec3(bump.x,0.,bump.y)*.92);
+      col=pavement*vec3(paint.rg,k<13.5?1.:paint.b)*1.32;
+      if(k<13.5&&paint.b<.99){
+        vec2 foot=vec2(abs(st.x)-abs(tag.y)*.5,(paint.b-.5)*20.);
+        float tactile=stripe(foot.x-.55,.263,aa)*stripe(foot.y,1.06,aa);
+        vec2 dotUV=fract(foot*14.4)-.5;
+        float relief=stripe(length(dotUV),.17,aa*9.)*(1.-smoothstep(4.,14.,d));
+        col=mix(col,vec3(.887,.585,.145)*(.75+.45*pavement.r+.19*relief),tactile);
+      }
+      if(k>13.5&&k<14.5){
+        // Portuguese limestone and basalt wave paving along Rio's seafront.
+        float phase=st.x+.52*sin(st.y*1.38+st.x*.18);
+        float white=smoothstep(-aa-.04,aa+.04,sin(phase*3.15));
+        vec2 grid=vec2(phase,st.y)*13.2;
+        float joints=.65+.35*smoothstep(0.,.07,min(abs(fract(grid.x)-.5),abs(fract(grid.y)-.5)));
+        float stone=.78+.35*fract(sin(dot(floor(grid),vec2(.019,1.623)))*124.65);
+        col=mix(vec3(.187,.203,.202),vec3(.783,.743,.712),white)*mix(stone*joints,1.,smoothstep(3.,17.,d))*(.63+.68*pavement.g);
+      }
+      if(k>14.5){
+        float seam=1.-smoothstep(.002,.014+aa,abs(fract(st.y*.91)-.5));
+        col=vec3(.67,.64,.585)*(.68+.53*pavement.r)*(1.-.29*seam);
+      }
+    }
+    if(autoBody.w>0.){
+      vec2 facing=vec2(sin(autoBody.z),-cos(autoBody.z));
+      vec2 rel=P.xz-autoBody.xy;
+      vec2 box=vec2(dot(facing,rel),dot(vec2(-facing.y,facing.x),rel));
+      float bodyDist=length(max(abs(box)-vec2(1.83,.724),vec2(0.)));
+      ao*=.26+.74*smoothstep(.0,.85,bodyDist);
+    }
+  }
+  #else
+  if(k>14.5&&k<15.5){
+    col=vec3(.67,.64,.585)*(.7+.5*texture2D(paving,P.xz*.32).r);
+  }else if(k>30.5&&k<36.5){
+    float phase=mod(signalClock+floor((k-31.)/3.)*18.,36.);
+    float activeLens=phase<14.5?2.:phase<17.?1.:0.;
+    float on=1.-step(.38,abs(mod(k-31.,3.)-activeLens));
+    col*=.175+on*1.28;
+    emit=on*2.35;
+    spec=.38;
+  }else if(k>29.5&&k<30.5){
+    vec2 uv=(vec2(mod(tag.y,2.),15.-floor(tag.y*.5))+st)/vec2(2.,16.);
+    float ink=texture2D(streetAtlas,uv).r;
+    col=mix(vec3(.054,.232,.458),vec3(1.,1.,.946),ink);
+    emit=.23+ink*.61;
+    spec=.26;
+  }else if(k>20.5&&k<21.5){
+    col*=texture2D(bark,vec2(st.x,P.y*.23)).rgb*1.75;
+    col*=.91+.09*sin(P.y*43.);
+  }else if(k>21.5&&k<22.5){
+    col*=.6+.56*texture2D(noiseTex,P.xz*.42+P.y*.08).g;
+    norm=normalize(mix(norm,vec3(0.,1.,0.),.47));
+  }else if(k>22.5&&k<23.5){
+    vec2 grid=vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y);
+    col*=.6+texture2D(tiles,grid*.47).rgb*1.86;
+  }else if(k>23.5&&k<24.5){
+    col*=.63+texture2D(paving,P.xz*.33+P.y*.07).rgb*.52;
+  }else if(k>24.5&&k<25.5){
+    float blob=length((st-.5)*2.);
+    if(blob>1.)discard;
+    col=vec3(.031,.038,.047)+.055*vec3(blob);
+  }else if(k>4.5&&k<5.5){
+    col*=.5+.64*texture2D(noiseTex,P.xz*.37).r;
+  }else if(k>37.5&&k<38.5){
+    vec2 tile=fract(vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y)*5.);
+    vec2 p=abs(tile-.5);
+    float pattern=1.-smoothstep(.045,.07,abs(length(.5-p)-.41));
+    col=mix(paint*.95,paint*vec3(.19,.42,.62),pattern);
+    col=mix(col,vec3(.78),smoothstep(.482,.50,max(p.x,p.y)));
+    enamel=.36;spec=.32;
+  }else if(k>36.5&&k<37.5){
+    vec2 uv=(vec2(mod(tag.y,2.),23.-floor(tag.y*.5))+clamp(st,.009,.991))/vec2(2.,24.);
+    col=texture2D(localShops,uv).rgb;
+    emit=.29;
+  }else if(k>27.5&&k<28.5){
+    vec2 uv=vec2(st.x,(st.y+tag.y)/16.);
+    vec3 sign=texture2D(shopAtlas,uv).rgb;
+    col=mix(paint*.62,vec3(1.,.974,.84),sign.r);
+    emit=.17+.52*sign.r;
+  }else if(k>28.5&&k<29.5){
+    float band=fract(P.y*12.);
+    col*=.59+.29*band+.12*smoothstep(.0,.3,band);
+    spec=.28;
+  }else if(k>26.5&&k<27.5){emit=.68+braking*2.95;col*=.68+braking*.85;}
+  else if(k>.5&&k<1.5){
+      if(st.y>.76)col=mix(col,vec3(.045,.156,.395),1.-smoothstep(.046,.061,abs(st.x-.78)));
+    spec=.85;enamel=.24;
+  }
+  else if(k>1.5&&k<2.5){spec=.7;enamel=.74;}
+  else if(k>2.5&&k<3.5){spec=.53;enamel=.20;}
+  else if(k>3.5&&k<4.5){emit=1.9;}
+  #endif
+  vec3 dir=normalize(P-cameraPosition);
+  vec3 ref=reflect(dir,norm);
+  float shadow=occult(P,norm);
+  vec3 result=lit(col,norm,shadow)*ao;
+  #ifndef PAVEMENT
+  if(enamel>0.){
+    float grazing=pow(1.-abs(dot(dir,norm)),2.);
+    vec3 skyValue=skySample(ref);
+    float skyline=smoothstep(-.18,.25,ref.y);
+    vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
+    if(k<1.5){
+      vec3 clearcoat=mix(vec3(.051,.081,.11),skyValue,smoothstep(-.06,.04,ref.y));
+      result+=clearcoat*(.054+.14*grazing)*day;
+      result*=.97+.08*texture2D(noiseTex,P.xz*2.4).b;
+    }
+    result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
+    if(k>1.5&&k<2.5)result*=.76;
+    result+=pow(max(dot(ref,sunDir),0.),24.)*(1.-weather.x)*day*vec3(.33,.279,.214);
+  }
+  #else
+  if(norm.y>.4){
+    vec2 roadUV=P.xz;
+    vec3 lux=radialLight(P);
+    float wet=weather.y;
+    float dusk=afterDark();
+    result+=dusk*lampColor(lux)*.147;
+    if(wet>.01){
+      vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
+      float textureMask=texture2D(noiseTex,roadUV*.245).b;
+      float standing=smoothstep(.42,.642,puddle.x*.64+puddle.y*.2+.16*textureMask);
+      float align=smoothstep(.002,.66,abs(dot(-dir,norm)));
+      float fresnel=((1.-align)*.29+.082+standing*.29)*(.68+.32*standing);
+      vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49);
+      float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
+      if(weight>.001){
+        vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
+        vec2 proj=q.xy/q.w*.5+.5;
+        vec2 rough=norm.xz*(.168-.132*standing)+.012*(puddle-.5)*(1.-standing);
+        float edge=max(abs(proj.x-.5),abs(proj.y-.5));
+        vec3 geometry=texture2D(wetMirror,clamp(proj+rough,vec2(.002),vec2(.998))).rgb;
+        reflection=mix(reflection,geometry,weight*(1.-smoothstep(.4,.49,edge)));
+      }
+      result*=1.-.34*wet;
+      result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
+      result+=wet*lampColor(lux)*(.08+standing*.21)*dusk;
+      if(weather.z>.1){
+        vec2 u=P.xz*2.3;
+        float phase=fract(texture2D(noiseTex,floor(u)/512.).b*91.+clock*2.);
+        float fall=length(fract(u)-.5)-phase*.45;
+        float ripple=(1.-smoothstep(.005,.047,abs(fall)))*(1.-phase)*standing*(1.-smoothstep(4.,21.,d));
+        result+=ripple*.21;
+      }
+    }
+  }
+  #endif
+  result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.852,.614)*pow(max(dot(ref,sunDir),0.),k<9.?115.:21.);
+  result+=emit*col*(1.-.69*day);
+  gl_FragColor=vec4(aerial(result),1.);
+}`
+export function physical(uniforms: Record<string, T.IUniform>, pavement = false) {
+  return new T.ShaderMaterial({
+    defines: pavement ? { PAVEMENT: 1 } : {},
+    uniforms,
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    side: T.DoubleSide,
+  })
+}
+export function surfaces(onLoaded: () => void) {
+  const result: Record<string, T.IUniform> = {}
+  // Generic Portuguese storefront categories, with no claim about occupants.
+  const atlas = document.createElement('canvas')
+  atlas.width = 1024
+  atlas.height = 2048
+  const c = atlas.getContext('2d')!
+  c.fillStyle = 'black'
+  c.fillRect(0, 0, 1024, 2048)
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.fillStyle = 'white'
+  const names = [
+    'P A D A R I A',
+    'FARMÁCIA +',
+    'BOTECO',
+    'L I V R A R I A',
+    'SUCOS  &  AÇAÍ',
+    'CAFÉ',
+    'LANCHONETE',
+    'MERCADO',
+    'FLORES',
+    'C O C O   G E L A D O',
+    'QUITANDA',
+    'PIZZARIA',
+    'G E L A T O',
+    'ÓTICA',
+    'RESTAURANTE',
+    'BARBEARIA',
+  ]
+  names.forEach((name, i) => {
+    c.font = i % 5 === 0 ? 'italic 700 94px Georgia' : 'bold 86px Arial'
+    const y = 2048 - (i + 0.5) * 128
+    c.fillText(name, 512, y + 5, 878)
+    c.fillRect(18, y - 44, 4, 88)
+    c.fillRect(1002, y - 44, 4, 88)
+  })
+  const signs = new T.CanvasTexture(atlas)
+  signs.anisotropy = 8
+  result.shopAtlas = { value: signs }
+  const local = document.createElement('canvas')
+  local.width = 1536
+  local.height = 1536
+  const tex = new T.CanvasTexture(local)
+  tex.anisotropy = 8
+  result.localShops = { value: tex }
+  const labels = document.createElement('canvas')
+  labels.width = 1024
+  labels.height = 1536
+  const streetAtlas = new T.CanvasTexture(labels)
+  streetAtlas.anisotropy = 8
+  result.streetAtlas = { value: streetAtlas }
+  result.signalClock = { value: 0 }
+  const loader = new T.TextureLoader()
+  for (const name of [
+    'sky',
+    'asphalt',
+    'asphalt_n',
+    'sand',
+    'sand_n',
+    'rock',
+    'rock_n',
+    'grass',
+    'wall',
+    'wall_n',
+    'paving',
+    'paving_n',
+    'bark',
+    'terracotta',
+    'marble',
+    'brick',
+  ]) {
+    const texture = loader.load('/materials/' + name + '.jpg', onLoaded)
+    texture.wrapS = texture.wrapT = T.RepeatWrapping
+    texture.anisotropy = name === 'sky' ? 1 : 4
+    result[name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')] = {
+      value: texture,
+    }
+  }
+  return result
+}
+
+export function writeSigns(texture: T.CanvasTexture, names: string[]) {
+  const ctx = texture.image.getContext('2d') as CanvasRenderingContext2D
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, 1024, 1536)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 59px Arial, sans-serif'
+  ctx.strokeStyle = ctx.fillStyle = '#fff'
+  ctx.lineWidth = 3
+  names.forEach((n, i) => {
+    const x = (i % 2) * 512,
+      y = Math.floor(i / 2) * 96
+    ctx.strokeRect(x + 9, y + 8, 494, 80)
+    ctx.fillText(n.replace(/^Avenida /, 'Av. ').replace(/^Rua /, 'R. '), x + 256, y + 51, 456)
+  })
+  texture.needsUpdate = true
+}
+
+export function writeShops(texture: T.CanvasTexture, shops: Shop[]) {
+  if (!shops.length) return
+  const c = texture.image.getContext('2d') as CanvasRenderingContext2D
+  const hex = (v: number) => '#' + v.toString(16).padStart(6, '0')
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  shops.forEach((shop, i) => {
+    const [bg, fg] = branding(shop)
+    const x = (i % 2) * 768,
+      y = Math.floor(i / 2) * 64
+    const [, , name, kind] = shop
+    c.fillStyle = hex(bg)
+    c.fillRect(x, y, 768, 64)
+    c.fillStyle = hex(fg)
+    const serif = ['cafe', 'bakery', 'clothes', 'jewelry', 'beauty'].includes(kind)
+    c.font = serif ? 'italic bold 51px Georgia' : 'bold 50px Arial'
+    c.fillText(name, x + 384, y + 35, 636)
+    if (kind === 'pharmacy') {
+      for (const u of [38, 730]) {
+        c.fillRect(x + u - 6, y + 12, 12, 40)
+        c.fillRect(x + u - 20, y + 26, 40, 12)
+      }
+    } else if (serif) {
+      c.fillRect(x + 24, y + 8, 720, 1)
+      c.fillRect(x + 24, y + 55, 720, 1)
+    }
+  })
+  texture.needsUpdate = true
+}

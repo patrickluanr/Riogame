@@ -1,0 +1,349 @@
+import { buildCorners, pointOn } from './junctions'
+import { at, bound, closest, cap, chainage, type Fixture } from './roads'
+import {
+  type Strip,
+  type Grade,
+  roadHeight,
+  nearestCrossing,
+  cornerDistance,
+  curbHeight,
+  walkWidth,
+  promenade,
+  waterfront,
+  roadIndex,
+  Bucket,
+} from './surface'
+import { Batch } from './mesh'
+
+type V = readonly [number, number]
+type Polygon = V[]
+type Patch = {
+  s: Strip
+  shape: Polygon
+  material: number
+  top: number
+  order: number
+  limit: number[]
+  corner?: boolean
+}
+const dot = (p: V, x: number, z: number) => p[0] * x + p[1] * z
+// Sutherland-Hodgman clipping with both sides retained. All patch pieces stay convex.
+function split(poly: Polygon, x: number, z: number, c: number) {
+  const inside: Polygon = [],
+    outside: Polygon = []
+  let p = poly[poly.length - 1],
+    a = dot(p, x, z) - c
+  for (const q of poly) {
+    const b = dot(q, x, z) - c
+    if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+      const m = a / (a - b)
+      const r: V = [p[0] + (q[0] - p[0]) * m, p[1] + (q[1] - p[1]) * m]
+      inside.push(r)
+      outside.push(r)
+    }
+    if (b >= 0) inside.push(q)
+    if (b <= 0) outside.push(q)
+    a = b
+    p = q
+  }
+  return [inside, outside]
+}
+function difference(poly: Polygon, clip: Polygon) {
+  const original = poly,
+    kept: Polygon[] = []
+  for (let i = 0; i < clip.length; i++) {
+    const p = clip[i],
+      q = clip[(i + 1) % clip.length]
+    const x = p[1] - q[1],
+      z = q[0] - p[0]
+    if (Math.abs(x) + Math.abs(z) < 0.00001) continue
+    const c = dot(p, x, z)
+    if (poly.every((v) => dot(v, x, z) <= c + 0.000001)) return [original]
+    if (poly.every((v) => dot(v, x, z) >= c - 0.000001)) continue
+    const [inside, outside] = split(poly, x, z, c)
+    if (outside.length >= 3) kept.push(outside)
+    if (inside.length < 3) return kept
+    poly = inside
+  }
+  return kept
+}
+function bounds(poly: Polygon) {
+  let x = Infinity,
+    z = Infinity,
+    u = -Infinity,
+    v = -Infinity
+  for (const [a, b] of poly) {
+    x = Math.min(x, a)
+    z = Math.min(z, b)
+    u = Math.max(u, a)
+    v = Math.max(v, b)
+  }
+  return [x, z, u, v]
+}
+function partition(poly: Polygon, f: (p: Polygon) => void) {
+  // Split only at grade break lines. Unrelated roads never share a depth offset.
+  const [a, b, u, v] = bounds(poly)
+  const slice = (p: Polygon) => {
+    if (p.length < 3) return
+    const [x, z, r, s] = bounds(p)
+    const c = (Math.floor((x + r) * 0.1) + Math.floor((z + s) * 0.1) + 1) * 5
+    if (x + z >= c || r + s <= c) {
+      f(p)
+      return
+    }
+    for (const q of split(p, 1, 1, c)) if (q.length >= 3) f(q)
+  }
+  function rows(p: Polygon) {
+    if (p.length < 3) return
+    for (let z = (Math.floor(b / 5) + 1) * 5; z < v; z += 5) {
+      const [after, before] = split(p, 0, 1, z)
+      slice(before)
+      p = after
+      if (!p.length) return
+    }
+    slice(p)
+  }
+  for (let x = (Math.floor(a / 5) + 1) * 5; x < u; x += 5) {
+    const [after, before] = split(poly, 1, 0, x)
+    rows(before)
+    poly = after
+    if (!poly.length) return
+  }
+  rows(poly)
+}
+function patches(segments: Strip[]) {
+  const patches: Patch[] = []
+  for (const s of segments) {
+    const w = s.road.width / 2,
+      sidewalk = walkWidth(s),
+      half = w + sidewalk
+    for (const c of s.corners ?? []) {
+      const count = Math.ceil(c.sweep / 0.235)
+      const add = (shape: Polygon, material: number, top: number, order: number) =>
+        patches.push({ s, shape, material, top, order, limit: bounds(shape), corner: true })
+      for (let j = 0; j < count; j++) {
+        const a = j / count,
+          b = (j + 1) / count
+        const p = pointOn(c, a),
+          q = pointOn(c, b)
+        add([c.tip, p, q], 10, 0, 11)
+        add([p, pointOn(c, a, 0.18), pointOn(c, b, 0.18), q], 15, 0.135, 17)
+      }
+    }
+    function patch(l: number, r: number, material: number, top: number, order: number) {
+      const shape = [
+        at(s, cap(s, true, l), l),
+        at(s, cap(s, false, l), l),
+        at(s, cap(s, false, r), r),
+        at(s, cap(s, true, r), r),
+      ]
+      patches.push({ s, shape, material, top, order, limit: bounds(shape) })
+    }
+    const type = s.road.tier
+    patch(
+      -w,
+      w,
+      type === -1 ? 12 : type === -2 ? (promenade(s) ? 14 : 13) : 10,
+      0,
+      type >= 0 ? 10 - type : type === -1 ? 15 : 16,
+    )
+    if (sidewalk) {
+      for (const side of [-1, 1]) {
+        function strip(start: number, end: number, mat: number) {
+          patch(side < 0 ? -end : start, side < 0 ? -start : end, mat, 0.135, 25 - type)
+        }
+        if (side === -1 && waterfront(s)) {
+          patch(-w - 2.61, -w, 11, 0, 18)
+          patch(-w - 2.83, -w - 2.61, 15, 0.135, 19)
+        } else {
+          strip(w, w + 0.18, 15)
+          strip(w + 0.18, half, waterfront(s) ? 14 : 13)
+        }
+      }
+    }
+  }
+  return patches.sort((a, b) => a.order - b.order || a.s.road.id - b.s.road.id || a.s.offset - b.s.offset)
+}
+export function pave(segments: Strip[], items: Fixture[], grid: Grade) {
+  buildCorners(segments)
+  for (const s of segments) delete s.crossings
+  const batch = new Batch(),
+    used = new Bucket<Patch>(40),
+    index = roadIndex(segments.filter((s) => s.road.tier >= 0))
+
+  const recorded: V[] = []
+  for (const [x, z, kind] of items) {
+    if (kind !== 1 || recorded.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 12)) continue
+    let dist = 4,
+      hit: Strip | undefined,
+      station = 0
+    for (const s of index.near(x, z)) {
+      const p = closest(s, x, z)
+      if (s.road.tier > 0 && p.dist < dist) {
+        dist = p.dist
+        hit = s
+        station = p.t * s.length
+      }
+    }
+    if (!hit) continue
+    recorded.push([x, z])
+    for (const s of index.near(x, z)) {
+      if (s.road.id !== hit.road.id || closest(s, x, z).dist > 7) continue
+      if (!s.crossings) s.crossings = []
+      s.crossings.push(station + hit.offset - s.offset)
+    }
+  }
+  for (const patch of patches(segments)) {
+    const { s, material, top, shape } = patch,
+      r = s.road
+    const [a, b, u, v] = patch.limit
+    let pieces = [shape]
+    const candidates = new Set<Patch>()
+    for (let i = Math.floor(a / 40); i <= Math.floor(u / 40); i++)
+      for (let j = Math.floor(b / 40); j <= Math.floor(v / 40); j++)
+        for (const p of used.near(i * 40, j * 40)) candidates.add(p)
+    for (const q of candidates) {
+      const [x, z, c, d] = q.limit
+      if (x >= u || c <= a || z >= v || d <= b || q.s.road.kind !== r.kind) continue
+      pieces = pieces.flatMap((p) => difference(p, q.shape))
+      if (!pieces.length) break
+    }
+    used.add(patch, a, b, u, v)
+    const nearby =
+      material === 10 && !patch.corner
+        ? index
+            .near((a + u) / 2, (b + v) / 2)
+            .filter(
+              (t) =>
+                t.road.id !== r.id && t.road.kind === r.kind && Math.abs(t.dx * s.dx + t.dz * s.dz) < 0.92,
+            )
+        : []
+    const lines = !patch.corner ? s.crossings : undefined
+    const lane = Math.round(r.lanes * 25.5) << 16
+    const value = r.one ? r.width : -r.width
+    const station = (x: number, z: number) => (x - s.a) * s.dx + (z - s.b) * s.dz
+    const across = (x: number, z: number) => (z - s.b) * s.dx - (x - s.a) * s.dz
+    const y = (x: number, z: number) => {
+      const d = station(x, z),
+        l = across(x, z)
+      const step = top && lines ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5) : top
+      return roadHeight(grid, s, x, z, d / s.length) + step
+    }
+    // Split exactly at both ramp shoulders and wherever the nearest crossing
+    // changes. A signed distance must never interpolate across that jump.
+    if (lines && r.tier > 0) {
+      lines.sort((a, b) => a - b)
+      const cuts: number[] = []
+      for (let j = 0; j < lines.length; j++) {
+        const k = lines[j]
+        if (j) cuts.push((lines[j - 1] + k) * 0.5)
+        if (top) cuts.push(k - 1.94, k - 1.12, k + 1.12, k + 1.94)
+      }
+      for (const d of cuts)
+        if (d > 0.01 && d < s.length - 0.01)
+          pieces = pieces.flatMap((p) => {
+            const c = dot([s.a, s.b], s.dx, s.dz) + d
+            if (
+              p.every((q) => dot(q, s.dx, s.dz) >= c - 1e-6) ||
+              p.every((q) => dot(q, s.dx, s.dz) <= c + 1e-6)
+            )
+              return [p]
+            return split(p, s.dx, s.dz, c).filter((v) => v.length >= 3)
+          })
+    }
+    const zebra = (d: number, center: number) => Math.round(bound(0.5 + (d - center) / 20, 0, 1) * 255)
+    const paint = (x: number, z: number, d: number, center: number) => {
+      if (patch.corner) return lane
+      let coverage = 1
+      for (const other of nearby) {
+        const px = s.a + d * s.dx,
+          pz = s.b + d * s.dz
+        coverage = Math.min(
+          coverage,
+          bound((closest(other, px, pz).dist - other.road.width * 0.5 - 1.85) * 0.48, 0, 1),
+        )
+      }
+      const cross = lines ? zebra(d, center) : 0
+      return lane + (Math.round(coverage * 255) << 8) + cross
+    }
+    const face = (p: Polygon) => {
+      const base = batch.p.length / 3
+      const mid = lines ? p.reduce((t, [x, z]) => t + station(x, z), 0) / p.length : 0
+      const center = lines ? mid - nearestCrossing(s, mid) : 0
+      for (const [x, z] of p) {
+        const l = (z - s.b) * s.dx - (x - s.a) * s.dz,
+          d = patch.corner ? station(x, z) : chainage(s, station(x, z), l)
+        batch.point(
+          x,
+          y(x, z),
+          z,
+          material === 10
+            ? paint(x, z, d, center)
+            : lines && material === 13
+              ? 0xffff00 + zebra(d, center)
+              : 0xffffff,
+          material,
+          l,
+          d + s.offset + (s.phase ?? 0),
+          value,
+        )
+      }
+      for (let i = 2; i < p.length; i++) batch.ix.push(base, base + i - 1, base + i)
+    }
+    for (const p of pieces) {
+      partition(p, face)
+      // Only exposed boundaries receive a retaining face. Skip longitudinal
+      // seams and clipped edges shared with pavement at exactly this height.
+      for (let i = 0; i < p.length; i++) {
+        const [x, z] = p[i],
+          [c, d] = p[(i + 1) % p.length]
+        const dx = c - x,
+          dz = d - z,
+          len = Math.hypot(dx, dz)
+        if (len < 0.05) continue
+        const px = (x + c) / 2 + (dz * 0.026) / len,
+          pz = (z + d) / 2 - (dx * 0.026) / len
+        let out = -2
+        for (const q of index.near(px, pz)) {
+          if (q.road.kind !== r.kind) continue
+          const off = closest(q, px, pz).dist - q.road.width * 0.5
+          if (off < 0) {
+            out = 0
+            break
+          }
+          if (off < walkWidth(q)) out = 0.135
+        }
+        if (!r.kind && cornerDistance(index, px, pz) <= 0) out = 0
+        const diff = out - (top + (r.tier < 0 ? 0.115 : 0))
+        if (diff >= -0.005) continue
+        const n = Math.ceil(len / 2)
+        for (let j = 0; j < n; j++) {
+          const x0 = x + (dx * j) / n,
+            z0 = z + (dz * j) / n,
+            x1 = x + (dx * (j + 1)) / n,
+            z1 = z + (dz * (j + 1)) / n,
+            h0 = y(x0, z0),
+            h1 = y(x1, z1)
+          const bottom = (x: number, z: number, h: number) =>
+            out === 0 && top && lines ? roadHeight(grid, s, x, z, station(x, z) / s.length) : h + diff
+          batch.quad(
+            [x0, h0, z0],
+            [x1, h1, z1],
+            [x1, bottom(x1, z1, h1), z1],
+            [x0, bottom(x0, z0, h0), z0],
+            0xc0bdb1,
+            15,
+          )
+        }
+      }
+    }
+  }
+  return {
+    p: new Float32Array(batch.p),
+    fx: new Float32Array(batch.fx),
+    uv: new Float32Array(batch.uv),
+    rgb: new Uint8Array(batch.rgb),
+    ix: new Uint32Array(batch.ix),
+    crossings: recorded,
+  }
+}
