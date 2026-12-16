@@ -9,6 +9,7 @@ export interface Road {
   kind: number
   layer?: number
   speedLimit?: number
+  portals?: [number, number]
   joinStart?: boolean
   joinEnd?: boolean
   points: number[]

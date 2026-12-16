@@ -47,7 +47,7 @@ export function roadbed(g: Grade, segments: Segment[]) {
       g.values[k] = h[k] + delta * 0.21
     }
   }
-  fitSlopes(g, segments)
+  fitSlopes(g, segments, raw)
   // Lock approaches to the globally sampled deck endpoints, even when
   // the opposite portal lies outside the active stream window.
   const seen = new Set<number>()
@@ -59,14 +59,21 @@ export function roadbed(g: Grade, segments: Segment[]) {
       if (at === 0 ? road.joinStart : road.joinEnd) continue
       const x = v[at],
         z = v[at + 1],
-        height = gradeAt(raw, x, z)
+        height = road.portals?.[at === 0 ? 0 : 1] ?? gradeAt(raw, x, z)
       const u = Math.floor((x - g.x) / 5),
         w = Math.floor((z - g.z) / 5)
       for (let j = Math.max(1, w - 5); j <= Math.min(g.n - 2, w + 5); j++)
         for (let i = Math.max(1, u - 5); i <= Math.min(g.n - 2, u + 5); i++) {
           const d = Math.hypot(g.x + 5 * i - x, g.z + 5 * j - z),
             k = j * g.n + i
-          const blend = bound((road.width * 0.5 + 14 - d) / 10, 0, 1)
+          // Only flatten the carriageway entering the structure. The former
+          // wide radius also raised adjacent streets under a nearby viaduct.
+          const onAnchor = (i === u || i === u + 1) && (j === w || j === w + 1)
+          const tunnel = road.kind < 0
+          const falloff = onAnchor
+            ? 0
+            : bound((d - 5.05) / Math.max(tunnel ? 8.6 : 4.5, road.width * 0.58), 0, 1)
+          const blend = 1 - falloff * falloff * (3 - 2 * falloff)
           g.values[k] += (height - g.values[k]) * blend
         }
     }
@@ -77,9 +84,11 @@ export function roadbed(g: Grade, segments: Segment[]) {
 // Project each road cross-section onto the same triangle basis used by
 // gradeAt. Neighbouring streets compete on one continuous surface, avoiding
 // cracks that result from levelling each ribbon independently.
-function fitSlopes(g: Grade, segments: Segment[]) {
+function fitSlopes(g: Grade, segments: Segment[], raw: Grade) {
   const h = g.values,
     n = g.n
+  const samples: number[] = [],
+    reference: number[] = []
   const indices: number[] = [],
     weights: number[] = [],
     limits: number[] = []
@@ -114,12 +123,39 @@ function fitSlopes(g: Grade, segments: Segment[]) {
         x = s.a + d * s.dx,
         z = s.b + d * s.dz
       const span = Math.min(s.road.width * 0.48, 6)
-      add(x, z, -span * s.dz, span * s.dx, span * 0.045)
-      if (span > 3.4) add(x, z, -1.6 * s.dz, 1.6 * s.dx, 0.067)
+      // Anchor the lane axis to the measured vertical profile. Give some
+      // freedom for the 25 cm quantization and the superelevation of bends.
+      if (x > g.x + 5 && z > g.z + 5 && x < g.x + (n - 2) * 5 && z < g.z + (n - 2) * 5) {
+        samples.push(x, z)
+        reference.push(gradeAt(raw, x, z))
+      }
+      add(x, z, -span * s.dz, span * s.dx, span * 0.036)
+      if (span > 2.5) add(x, z, -1.6 * s.dz, 1.6 * s.dx, 0.067)
       if (s.length > 4) add(x, z, s.dx * 2.3, s.dz * 2.3, s.road.tier >= 4 ? 0.51 : 0.83)
     }
   }
-  for (let step = 0; step < 12; step++) {
+  // Distribute center height error on the same barycentric basis as
+  // gradeAt. Limit the influence of one DEM outlier on the adjacent lane.
+  for (let step = 0; step < 19; step++) {
+    if (step < 9)
+      for (let i = 0; i < reference.length; i++) {
+        const x = samples[2 * i],
+          z = samples[2 * i + 1]
+        const diff = gradeAt(g, x, z) - reference[i]
+        if (Math.abs(diff) < 0.25) continue
+        const correction = bound(diff - bound(diff, -0.44, 0.25), -1.15, 1.4) * 0.245
+        const sx = (x - g.x) / 5,
+          sz = (z - g.z) / 5
+        const a = Math.floor(sx),
+          b = Math.floor(sz)
+        const u = sx - a,
+          v = sz - b,
+          k = a + b * n
+        const diagonal = u + v > 1
+        h[diagonal ? k + n + 1 : k] -= Math.abs(1 - u - v) * correction
+        h[k + 1] -= (diagonal ? 1 - v : u) * correction
+        h[k + n] -= (diagonal ? 1 - u : v) * correction
+      }
     for (let j = 0; j < limits.length; j++) {
       const i = step % 2 ? limits.length - 1 - j : j
       const first = i * 6
@@ -128,7 +164,7 @@ function fitSlopes(g: Grade, segments: Segment[]) {
       if (Math.abs(delta) <= limits[i]) continue
       const error = (delta - Math.sign(delta) * limits[i]) * 0.39
       for (let k = first; k < first + 6; k++)
-        h[indices[k]] = Math.max(0.21, h[indices[k]] - weights[k] * error)
+        h[indices[k]] = Math.max(0.09, h[indices[k]] - weights[k] * error)
     }
   }
 }

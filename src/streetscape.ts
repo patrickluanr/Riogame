@@ -1,3 +1,4 @@
+import { aperture } from './showroom'
 import {
   type Facility,
   type Court,
@@ -524,7 +525,8 @@ export class Streetscape extends StreetMap {
       this.register(px, pz, 0.22 * size)
     }
     const names: Shop[] = []
-    this.addFacades(balconies, x, z, shops, names)
+    const windows: XYZ[] = []
+    this.addFacades(balconies, x, z, shops, names, windows)
 
     return {
       trees,
@@ -534,13 +536,14 @@ export class Streetscape extends StreetMap {
       signs,
       names,
       lights: this.lights,
+      windows,
       fixed: this.fixed,
       obstacles,
       props: packets(props, 76),
       facades: packets(balconies, 48),
     }
   }
-  private addFacades(b: Batch, x: number, z: number, shops: Bucket<Shop>, names: Shop[]) {
+  private addFacades(b: Batch, x: number, z: number, shops: Bucket<Shop>, names: Shop[], windows: XYZ[]) {
     const prism = [
       0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 4, 5, 6, 4, 6, 7, 0, 3, 2, 0, 2,
       1,
@@ -805,10 +808,25 @@ export class Streetscape extends StreetMap {
             else skin(0, out + 0.078, h, w - 0.094, 0.614, trim, 28, category)
             // Recess a lit shopfront behind the physical window frames. Restrict
             // each projection to a single storefront instead of tiling the photo.
-            const opening = Math.min(ht - 0.25, canopy ? ht - 0.88 : ht - 0.25)
-            const roomWidth = Math.min(width - 0.61, opening * 2.25)
+            const opening = bound(ht - (canopy ? 0.88 : 0.25), 1.28, 3.82)
+            const roomWidth = Math.min(width - 0.72, opening * 2.02)
             const slot = interior(local, category)
-            skin(0, 0.053, door + 0.12 + opening * 0.5, roomWidth, opening, 0xffffff, 39, slot)
+            const cold = slot === 1 || slot === 7 || slot === 16 || slot === 24
+            // Storefront spill on the pavement uses the existing city light map.
+            for (const offset of [-0.31, 0, 0.31]) {
+              const [a, , b] = pt(roomWidth * offset, 1.13, door)
+              windows.push([a, Number(cold), b])
+            }
+            skin(
+              0,
+              0.053,
+              door + 0.12 + opening * 0.5,
+              roomWidth,
+              opening,
+              aperture(roomWidth, opening, seed ^ i),
+              39,
+              slot,
+            )
             for (const sign of [-1, 1]) {
               wallBox(
                 sign * roomWidth * 0.5,
@@ -822,6 +840,14 @@ export class Streetscape extends StreetMap {
               )
             }
             wallBox(0, 0.084, door + 0.12 + opening, roomWidth, 0.082, 0.17, 0x394244, 3)
+            // Solid shop returns cover unrelated facade windows outside the aperture.
+            const panel = (width - roomWidth) * 0.5
+            for (const sign of [-1, 1]) {
+              const u = sign * (roomWidth + panel) * 0.5
+              wallBox(u, 0.025, door + opening * 0.5 + 0.115, panel, opening + 0.19, 0.067, pier, 23)
+              if (panel > 1.04)
+                wallBox(u, 0.068, door + opening * 0.51, panel - 0.27, opening * 0.83, 0.068, accent, 38)
+            }
             // Split display panes, a low tiled plinth and metal kick plates.
             for (const side of [-1, 1]) {
               const span = (width - 2.45) * 0.5
@@ -855,13 +881,13 @@ export class Streetscape extends StreetMap {
             wallBox(u, 0.142, door + ht * 0.5, 0.26, ht, 0.344, pier, 23)
             if (historic) wallBox(u, 0.184, top - 0.34, 0.408, 0.251, 0.401, 0xede8d2)
           }
-          if (width > 8 && shop && rng0() < 0.33) {
-            const u = -width * 0.308
+          if (shop && width > 12 && rng0() < 0.33) {
+            const u = -width * 0.383
             wallBox(
               u,
               0.099,
               door + ht * 0.426,
-              Math.min(width * 0.259, 3.58),
+              Math.min(width * 0.182, 3.58),
               0.827 * ht,
               0.125,
               0x8d918d,

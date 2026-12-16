@@ -1,3 +1,5 @@
+import { ipanemaWalk } from './showroom'
+import { rioSun } from './solar'
 import { pitch, stadium } from './maracana'
 import { maxCourts } from './espacos'
 import { InstanceVisibility } from './instances'
@@ -13,7 +15,7 @@ import { City } from './city'
 import { Pilot } from './navigation'
 import { vertex, sky, ocean, noiseMap, leafMap } from './shaders'
 
-const { clamp, degToRad, smoothstep } = T.MathUtils
+const { clamp, smoothstep } = T.MathUtils
 export class World {
   ticks = new Set<(dt: number) => void>()
   camera = new T.PerspectiveCamera(49, 1, 1, 145000)
@@ -42,6 +44,7 @@ export class World {
     warmth: { value: 0 },
     haze: { value: 1 },
     clock: { value: 0 },
+    skySeconds: { value: 0 },
     noiseTex: { value: noiseMap() },
     leaves: { value: leafMap() },
     showRoads: { value: 1 },
@@ -74,6 +77,7 @@ export class World {
   sea: T.Mesh
   sky: T.Mesh
   time = 15.5
+  readonly surveyDate = new URLSearchParams(location.search).get('date') ?? '2024-08-05'
   dirty = true
   redraw = true
   overlay = () => {}
@@ -167,23 +171,20 @@ export class World {
   }
   setTime(hours: number) {
     this.time = hours
-    // Equinox solar direction for Rio, in local mean solar time.
-    const phi = degToRad(-22.93),
-      angle = degToRad((hours - 12) * 15)
-    const y = Math.cos(angle) * Math.cos(phi)
-    this.uniforms.sunDir.value
-      .set(-Math.sin(angle), Math.max(0.075, y), Math.sin(phi) * Math.cos(angle))
-      .normalize()
-    this.uniforms.day.value = smoothstep(y, -0.18, 0.24)
-    this.uniforms.warmth.value = 1 - smoothstep(y, -0.05, 0.56)
+    const [east, up, south] = rioSun(hours, this.surveyDate)
+    this.uniforms.sunDir.value.set(east, up, south)
+    this.uniforms.day.value = smoothstep(up, -0.135, 0.17)
+    this.uniforms.warmth.value = 1 - smoothstep(up, 0.035, 0.535)
     this.dirty = true
     this.lastShadow = 0
     this.onClimateChange()
   }
   async init() {
     await this.city.init()
-    const onField = new URLSearchParams(location.search).get('start') === 'maracana'
-    if (onField)
+    const start = new URLSearchParams(location.search).get('start')
+    if (start === 'ipanema')
+      await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
+    else if (start === 'maracana')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...pitch }, pitch.angle + Math.PI * 0.5)
     else await this.pilot.ground.enter(location.hash === '#walk' ? 'walk' : 'drive')
     this.city.blocks.add(stadium(this.pilot.ground.avenue.material))
@@ -206,8 +207,16 @@ export class World {
     s.left = s.bottom = -radius
     s.right = s.top = radius
     s.position.copy(target).addScaledVector(this.uniforms.sunDir.value, 8500)
+    s.up.set(0, 0, -1)
     s.lookAt(target)
     s.updateProjectionMatrix()
+    s.updateMatrixWorld()
+    // Snap the shadow projection to whole texels so stone and railing shadows
+    // do not crawl as the 480 metre window moves down the street.
+    const texel = (radius * 2) / this.shadow.width
+    const anchor = new T.Vector3().applyMatrix4(s.matrixWorldInverse)
+    s.translateX(anchor.x - Math.round(anchor.x / texel) * texel)
+    s.translateY(anchor.y - Math.round(anchor.y / texel) * texel)
     s.updateMatrixWorld()
     this.uniforms.sunVP.value.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse)
     this.uniforms.bias.value = clamp((radius * 2) / this.shadow.width, 0.35, 5.5)
@@ -422,7 +431,10 @@ export class World {
         this.lastTraffic = now
       }
       const c = this.city.cells.get(Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000))
-      if (c?.data) void ground.avenue.refresh(x, z)
+      if (c?.data) {
+        const lead = ground.driving && ground.avenue.ready ? clamp(ground.speed * 0.94, -9, 39) : 0
+        void ground.avenue.refresh(x + Math.sin(ground.yaw) * lead, z - Math.cos(ground.yaw) * lead)
+      }
     }
     const change = this.dirty || moved || this.city.changed
     if (change) this.pending = true
@@ -470,12 +482,14 @@ export class World {
       this.lastWet = 0
       this.uniforms.wetPlane.value = -1000
     }
+    if (now * 0.001 - this.uniforms.skySeconds.value > (this.slow ? 0.6 : 0.125)) this.redraw = true
     if (change || this.redraw || now - this.lastFrame > (this.slow ? 400 : 32)) {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001
       this.sky.position.copy(this.camera.position)
       this.renderer.setRenderTarget(null)
       if (change || this.redraw) {
+        this.uniforms.skySeconds.value = now * 0.001
         this.drawCity()
       } else {
         // Retain the full-resolution color and depth buffer for a stationary camera.

@@ -3,13 +3,16 @@ import { parcels } from './data'
 // Vertices for the entire tile are batched. Facade UVs are in metres.
 // Store two vertices per survey point, derive flat normals in the fragment shader.
 const cache = new Map<number, Int16Array>()
-async function build(id: number, threshold: number) {
+async function build(id: number, threshold: number, ceiling = Infinity) {
   const src = cache.get(id) || (await parcels(id))
   if (cache.size > 42) cache.delete(cache.keys().next().value!)
   cache.set(id, src)
   let at = 0
-  const bins = new Map<number, { axes: number[]; points: number[]; indices: number[]; uv: number[] }>()
-  const size = threshold === 0 ? 2500 : threshold === 8 ? 5000 : 23000
+  const bins = new Map<
+    number,
+    { band: number; bounds: number[]; axes: number[]; points: number[]; indices: number[]; uv: number[] }
+  >()
+
   while (at < src.length) {
     const n = src[at++],
       base = src[at++],
@@ -19,22 +22,37 @@ async function build(id: number, threshold: number) {
     // One dedicated stadium shell replaces this surveyed extrusion at every LOD.
     // Keep its ring in the collision survey, including the open pitch.
     if (
-      id === 470 &&
-      n === 3 &&
-      base === 80 &&
-      h === 254 &&
-      src[at] === 372 &&
-      src[at + 1] === 16444 &&
-      src[at + 2] === 8085
+      h >= ceiling * 10 ||
+      (id === 470 &&
+        n === 3 &&
+        base === 80 &&
+        h === 254 &&
+        src[at] === 372 &&
+        src[at + 1] === 16444 &&
+        src[at + 2] === 8085)
     ) {
       for (let i = 0; i < n; i++) at += 1 + 2 * src[at]
       continue
     }
-    const cell = Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
+    // Bands are disjoint in height, so approaching a block appends only
+    // the newly visible roofs. Previously triangulated towers stay resident.
+    const band = h >= 320 ? 32 : h >= 150 ? 15 : h >= 80 ? 8 : 0
+    const size = band === 0 ? 2500 : band === 8 ? 5000 : band === 15 ? 10000 : 23000
+    const cell = band * 2048 + Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
     // Stable parcel styles are independent of LOD, scene position and draw order.
     const style = 3 + ((Math.imul(src[at + 1], 3253) ^ Math.imul(src[at + 2], 13331) ^ (id * 53)) & 1023)
-    if (!bins.has(cell)) bins.set(cell, { axes: [], points: [], indices: [], uv: [] })
-    const { points, indices, uv, axes } = bins.get(cell)!
+    if (!bins.has(cell))
+      bins.set(cell, {
+        band,
+        bounds: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
+        axes: [],
+        points: [],
+        indices: [],
+        uv: [],
+      })
+    const { points, indices, uv, axes, bounds } = bins.get(cell)!
+    bounds[1] = Math.min(bounds[1], base - 32)
+    bounds[4] = Math.max(bounds[4], base + h)
     const start = points.length / 3
     const outline: number[] = [],
       holes: number[] = []
@@ -46,6 +64,10 @@ async function build(id: number, threshold: number) {
         const x = src[at++],
           z = src[at++]
         outline.push(x, z)
+        bounds[0] = Math.min(bounds[0], x)
+        bounds[2] = Math.min(bounds[2], z)
+        bounds[3] = Math.max(bounds[3], x)
+        bounds[5] = Math.max(bounds[5], z)
         const next = p == count - 1 ? first : at
         const sx = src[next],
           sz = src[next + 1]
@@ -63,17 +85,17 @@ async function build(id: number, threshold: number) {
   }
   const transfers: ArrayBuffer[] = []
   const chunks = []
-  for (const { points, indices, uv, axes } of bins.values()) {
+  for (const { points, indices, uv, axes, band, bounds } of bins.values()) {
     const axis = new Int16Array(axes),
       p = new Int16Array(points),
       u = new Int16Array(uv)
     const ix = points.length < 196600 ? new Uint16Array(indices) : new Uint32Array(indices)
-    chunks.push({ axis, p, u, ix })
+    chunks.push({ axis, p, u, ix, band, bounds })
     transfers.push(axis.buffer, p.buffer, u.buffer, ix.buffer)
   }
-  self.postMessage({ id, threshold, chunks }, { transfer: transfers })
+  self.postMessage({ id, threshold, ceiling, chunks }, { transfer: transfers })
 }
 self.onmessage = (event) => {
-  const { id, threshold } = event.data
-  build(id, threshold).catch((e) => self.postMessage({ id, error: String(e) }))
+  const { id, threshold, ceiling } = event.data
+  return build(id, threshold, ceiling).catch((e) => self.postMessage({ id, error: String(e) }))
 }

@@ -1,3 +1,4 @@
+import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
 import { pitch } from './maracana'
 import { read } from './data'
@@ -65,6 +66,7 @@ export function interfaceFor(w: World) {
   let index: Spot[] = []
   const quick: Spot[] = [
     ['Praia de Copacabana', 26352.1, 5360.49],
+    ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
     ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
     ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
     ['Jardim Botânico · Palmeiras', 21995.8, 5275.2, Math.PI * 0.5],

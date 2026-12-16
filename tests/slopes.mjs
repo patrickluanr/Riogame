@@ -30,6 +30,7 @@ test('Three hilly districts keep average crossfall below 16 cm over 3.2 metres',
     let before = 0,
       after = 0,
       n = 0
+    const offsets = []
     const cache = new Map()
     async function height(x, z) {
       const i = Math.floor((x + 40000) / 2000),
@@ -50,6 +51,7 @@ test('Three hilly districts keep average crossfall below 16 cm over 3.2 metres',
         const u = s.a + d * s.dx,
           v = s.b + d * s.dz
         if (Math.hypot(u - x, v - z) > 280) continue
+        offsets.push(gradeAt(tile.g, u, v) - (await height(u, v)))
         const a = [u - 1.6 * s.dz, v + 1.6 * s.dx],
           b = [u + 1.6 * s.dz, v - 1.6 * s.dx]
         const h = Math.abs((await height(...a)) - (await height(...b)))
@@ -59,6 +61,8 @@ test('Three hilly districts keep average crossfall below 16 cm over 3.2 metres',
         n++
       }
     }
+    assert(Math.max(...offsets) < 2.35)
+    assert(offsets.filter((h) => h > 0.8).length < offsets.length * 0.065)
     assert(n > 250)
     assert(after / n < 0.16)
     assert(after < before * 0.4)

@@ -61,7 +61,7 @@ def smooth(i, j):
         )
         / 16
     )
-    return max(h - 0.8, min(h + 0.8, s)) + 0.222
+    return max(h - 0.8, min(h + 0.8, s)) + 0.058
 
 
 def dtm(p):
@@ -147,11 +147,12 @@ for uid, points in paths.items():
         if p in ends:
             continue
         h = ground[p]
-        separation = 6.45 if above_road(p, 1) else 1.35
+        separation = 6.45 if above_road(p, 1) else 0.84
         if h < 0.4:
             separation = max(separation, 3)
         level = max(0, min(3, layers.get(uid, 1) - 1))
-        aim = h + max(separation + level * 5.6, min(6.3, dist[p] * 0.049))
+        rise = min(6.3, dist[p] * 0.049) if h < 0.4 else min(2.55, dist[p] * 0.032)
+        aim = h + max(separation + level * 5.6, rise)
         if r[1] == "Ponte Rio-Niterói" and r[2] >= 5 and 22900 < x < 33000:
             # Smooth navigation span and constant-height causeway.
             t = min(1, abs(x - 29600) / 2250)
@@ -201,7 +202,7 @@ for uid, points in paths.items():
         if (
             since > span
             and dist[p] > 14
-            and h - ground[p] > 3.8
+            and h - ground[p] > 2.22
             and r[2] > 0
             and not (bay and abs(p[0] - 29600) < 155)
             and not above_road(p, 3.7)
@@ -230,3 +231,62 @@ print(
     supports,
     "supports",
 )
+
+# A terrain post at a tunnel mouth can be the crown of a hill. Trace outward
+# along connected surface approaches to estimate pavement height at each portal.
+tunnels = {}
+links = defaultdict(list)
+for uid, r in routes.items():
+    if r[6] != -1:
+        continue
+    coords = list(zip(r[7][::2], r[7][1::2]))
+    p, q = coords[0], coords[-1]
+    d = LineString(coords).length
+    if d < 0.05:
+        continue
+    tunnels[uid] = (p, q)
+    links[p].append((q, d))
+    links[q].append((p, d))
+approach = {}
+for r in routes.values():
+    if r[6] != 0:
+        continue
+    points = list(zip(r[7][::2], r[7][1::2]))
+    for path in (points, points[::-1]):
+        p = path[0]
+        if p not in links:
+            continue
+        line = LineString(path)
+        if line.length < 3:
+            continue
+        y = approach.get(p, dtm(p))
+        for i in [7, 13, 21, 31]:
+            d = min(i, line.length)
+            y = min(y, dtm(line.interpolate(d).coords[0]) + 0.095 * d)
+        approach[p] = max(0.25, y)
+anchors = {
+    p: approach.get(p, max(0.25, dtm(p)))
+    for p in links
+    if len(links[p]) == 1 or p in approach
+}
+# Fill internal OSM way splits by distance from both entrances. Dijkstra
+# limits prevent tall mountain tops being interpreted as tunnel elevations.
+graph = links
+upper = propagate(anchors, 0.072)
+bore = {p: min(max(0.25, dtm(p)), upper[p]) for p in graph}
+bore.update(anchors)
+for _ in range(48):
+    bore = {
+        p: (
+            anchors[p]
+            if p in anchors
+            else sum(bore[q] / d for q, d in items) / sum(1 / d for q, d in items)
+        )
+        for p, items in graph.items()
+    }
+portals = {
+    uid: [round(bore[p], 3), round(bore[q], 3), p in anchors, q in anchors]
+    for uid, (p, q) in tunnels.items()
+}
+(root / "portals.json").write_text(json.dumps(portals, separators=(",", ":")))
+print(len(portals), "tunnel ways", len(anchors), "portals")

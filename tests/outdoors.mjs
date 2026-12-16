@@ -93,3 +93,35 @@ test('Metro entrances clear buildings and imperial palms use mapped locations', 
   assert(palms.length > 10)
   for (const [x, , z] of palms) assert(pts.some((p) => p[0] === x && p[1] === z && p[2] === 'imperial'))
 })
+
+test('Ipanema shopfront walk starts on clear pavement facing a dimensioned window', async () => {
+  const {
+    ipanemaWalk: { x, z, yaw },
+  } = await import('../src/showroom.ts')
+  const scene = await stream(x, z)
+  const s = new StreetMap()
+  s.terrain = () => 5
+  s.bind(tile.segments, tile.g, scene.obstacles, scene.fixed)
+  assert(!s.blocked(x, z, 0.46))
+  assert(s.locate(x, z, false).off > 0)
+  const { p, rgb, fx } = scene.facades
+  let seen = false,
+    num = 0
+  for (let i = 0; i < fx.length; i += 2) {
+    if (fx[i] !== 39) continue
+    const k = (i / 2) * 3
+    const dx = p[k + 3] - p[k],
+      dz = p[k + 5] - p[k + 2]
+    const width = Math.hypot(dx, dz),
+      height = p[k + 7] - p[k + 1]
+    assert(Math.abs(width - rgb[k] / 32) < 0.021)
+    assert(Math.abs(height - rgb[k + 1] / 64) < 0.012)
+    const u = p[k] + dx * 0.5 - x,
+      v = p[k + 2] + dz * 0.5 - z
+    if (Math.hypot(u, v) < 8 && Math.abs(Math.atan2(u, -v) - yaw) < 0.05) seen = true
+    num++
+    i += 6
+  }
+  assert(seen)
+  assert.equal(scene.windows.length, 3 * num)
+})

@@ -86,6 +86,14 @@ export class StreetLight {
       c.fillStyle = grad
       c.fillRect(u - 20, v - 20, 40, 40)
     }
+    for (const [u, cold, v] of a.windows) {
+      const light = c.createRadialGradient(u, v, 0.18, u, v, 4.76)
+      light.addColorStop(0, cold ? '#006900' : '#6e1000')
+      light.addColorStop(0.56, cold ? '#002500' : '#270300')
+      light.addColorStop(1, '#000000')
+      c.fillStyle = light
+      c.fillRect(u - 4.8, v - 4.8, 9.6, 9.6)
+    }
     // Darken contact with walls, parked vehicles, trunks and street furniture.
     c.lineJoin = 'round'
     for (const [u, v, r] of a.fixed) {

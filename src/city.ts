@@ -76,7 +76,7 @@ export class City {
       side: T.FrontSide,
     })
     this.buildingWorker.onmessage = (e) => {
-      const { id, threshold, chunks, error } = e.data
+      const { id, threshold, ceiling, chunks, error } = e.data
       this.cityBusy--
       queueMicrotask(() => this.stream())
       const c = this.cells.get(id)!
@@ -86,18 +86,18 @@ export class City {
         c.canBuild = false
         return
       }
-      if (!c.visible) return
-      this.dropBuildings(c)
-      const m = new T.Group()
-      for (const { axis, p, u, ix } of chunks) {
+      if (!c.visible || ceiling !== c.threshold || c.goal === Infinity) return
+      const m = c.buildings ?? new T.Group()
+      for (const { axis, p, u, ix, band, bounds } of chunks) {
         const g = new T.BufferGeometry()
         g.setAttribute('position', new T.BufferAttribute(p, 3))
         g.setAttribute('axis', new T.BufferAttribute(axis, 2))
         g.setAttribute('metrics', new T.BufferAttribute(u, 3))
         g.setIndex(new T.BufferAttribute(ix, 1))
-        g.computeBoundingSphere()
-        g.computeBoundingBox()
+        g.boundingBox = new T.Box3(new T.Vector3().fromArray(bounds), new T.Vector3().fromArray(bounds, 3))
+        g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
         const chunk = new T.Mesh(g, this.buildingMat)
+        chunk.userData.band = band
         chunk.userData.bounds = g
           .boundingBox!.clone()
           .applyMatrix4(new T.Matrix4().makeScale(0.1, 0.1, 0.1))
@@ -106,7 +106,7 @@ export class City {
       }
       m.position.set(c.x, 0, c.z)
       m.scale.setScalar(0.1)
-      this.blocks.add(m)
+      if (!c.buildings) this.blocks.add(m)
       c.buildings = m
       c.threshold = threshold
       this.changed = true
@@ -211,13 +211,30 @@ export class City {
     )
   }
   active: Cell[] = []
+  private lastScan = new T.Vector3(Infinity, Infinity, Infinity)
+  private lastDirection = new T.Vector3()
+  private lastAspect = 0
   refresh(camera: T.PerspectiveCamera) {
     const pos = camera.position
-    const street = pos.y - this.ground(pos.x, pos.z) < 48
-    const view = new T.Frustum().setFromProjectionMatrix(
-      new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    )
     const looking = camera.getWorldDirection(new T.Vector3())
+    // The render frustum is still updated every frame. Only re-rank the
+    // multi-kilometre streaming cells after meaningful camera motion.
+    if (
+      pos.distanceToSquared(this.lastScan) < 4 &&
+      this.lastDirection.dot(looking) > 0.99991 &&
+      camera.aspect === this.lastAspect
+    )
+      return
+    this.lastScan.copy(pos)
+    this.lastDirection.copy(looking)
+    this.lastAspect = camera.aspect
+    const street = pos.y - this.ground(pos.x, pos.z) < 48
+    // Keep a thin peripheral strip resident between streaming scans. The
+    // render pass still culls to the exact projection on every frame.
+    const padded = camera.projectionMatrix.clone()
+    padded.elements[0] *= 0.92
+    padded.elements[5] *= 0.94
+    const view = new T.Frustum().setFromProjectionMatrix(padded.multiply(camera.matrixWorldInverse))
     const active = []
     this.sequence++
     for (const c of this.cells.values()) {
@@ -229,8 +246,10 @@ export class City {
       c.visible = visible
       c.distance = d
       if (visible) {
-        const dot = new T.Vector3(c.x + 1000 - pos.x, 0, c.z + 1000 - pos.z).normalize().dot(looking)
-        c.priority = d < 64 ? d : d + 1400 * (1 - dot) + (inFrame ? 0 : 3000)
+        const dx = c.x + 1000 - pos.x,
+          dz = c.z + 1000 - pos.z
+        const dot = (dx * looking.x + dz * looking.z) / Math.max(1, Math.hypot(dx, dz))
+        c.priority = d < 640 ? d * 0.65 : d + 1200 * (1 - dot) + (inFrame ? 0 : 2500)
         c.lastSeen = this.sequence
         const stride = d < 7400 ? 1 : d < 14800 ? 2 : 5
         const current = c.base.userData.stride ?? 5
@@ -249,7 +268,41 @@ export class City {
       else {
         if (d > 4150 && c.street) this.dropStreets(c)
         if (d > 6700 && c.data) this.dropLand(c)
-        if ((d > 3600 && c.threshold === 0) || (d > 5500 && c.threshold < 15)) this.dropBuildings(c)
+        if (c.buildings && !c.cityBusy) {
+          // Evict only the lower bands. Hysteresis keeps the skyline intact
+          // during a U-turn or while looking across a tile boundary.
+          const keep = street
+            ? d > 6350
+              ? Infinity
+              : d > 3570
+                ? 32
+                : d > 1920
+                  ? 15
+                  : d > 1120
+                    ? 8
+                    : 0
+            : d > 9450
+              ? Infinity
+              : d > 6110
+                ? 32
+                : d > 3510
+                  ? 15
+                  : d > 1980
+                    ? 8
+                    : 0
+          if (keep === Infinity) this.dropBuildings(c)
+          else if (keep > c.threshold) {
+            const m = c.buildings
+            for (let j = m.children.length - 1; j >= 0; j--) {
+              const o = m.children[j] as T.Mesh
+              if (o.userData.band < keep) {
+                m.remove(o)
+                o.geometry.dispose()
+              }
+            }
+            c.threshold = keep
+          }
+        }
       }
     }
     this.active = active.sort((a, b) => a.priority - b.priority)
@@ -259,7 +312,7 @@ export class City {
       c.precision =
         d < (street ? 1250 : 2500) && i < 8 ? 3 : d < (street ? 3200 : 5500) && i < 22 ? 8 : Infinity
       c.goal =
-        d < (street ? 530 : 1300) && i < 5
+        d < (street ? 690 : 1300) && i < 6
           ? 0
           : d < (street ? 1350 : 2800) && i < 12
             ? 8
@@ -358,7 +411,7 @@ export class City {
       if (this.blocks.visible && c.canBuild && !c.cityBusy && this.cityBusy < 2 && c.threshold > c.goal) {
         c.cityBusy = true
         this.cityBusy++
-        this.buildingWorker.postMessage({ id: c.id, threshold: c.goal })
+        this.buildingWorker.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
       }
     }
   }

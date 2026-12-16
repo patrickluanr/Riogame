@@ -1,3 +1,4 @@
+import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
 import { roadbed } from './roadbed'
 import { file, elevation } from './data'
@@ -57,13 +58,15 @@ async function prepare(x: number, z: number, n = 195) {
           raw[k + n - 1] +
           raw[k + n + 1]) /
         16
-      grade.values[k] = Math.max(0.08, bound(average, raw[k] - 0.8, raw[k] + 0.8) + 0.222)
+      grade.values[k] = Math.max(0.08, bound(average, raw[k] - 0.8, raw[k] + 0.8) + 0.058)
     }
   return grade
 }
+type Portals = Record<number, [number, number, boolean, boolean]>
+const mouths: Promise<Portals> = fetch('/data/portals.json').then((r) => r.json())
 type Profile = { total: number; start: number; end: number } | ReturnType<typeof profile>
 async function deckProfiles(local: Segment[], g: Grade) {
-  const catalog = await decks()
+  const [catalog, tunnels] = await Promise.all([decks(), mouths])
   const paths = new Set<Road>(),
     anchors = new Map<string, number>()
   for (const s of local) if (s.road.kind === 1 || (s.road.kind < 0 && s.road.tier > 0)) paths.add(s.road)
@@ -91,6 +94,14 @@ async function deckProfiles(local: Segment[], g: Grade) {
     const v = r.points
     let total = 0
     for (let j = 2; j < v.length; j += 2) total += Math.hypot(v[j] - v[j - 2], v[j + 1] - v[j - 1])
+    if (r.kind === -1 && tunnels[r.id]) {
+      const [start, end, a, b] = tunnels[r.id]
+      r.joinStart = !a
+      r.joinEnd = !b
+      r.portals = [start, end]
+      profiles.set(r.id, { total, start, end })
+      continue
+    }
     const start = await height(v[0], v[1]),
       end = await height(v[v.length - 2], v[v.length - 1])
     profiles.set(r.id, { total, start, end })
@@ -157,7 +168,8 @@ async function build(x: number, z: number, cells: CellRef[]) {
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)
   while (cache.size > 16) cache.delete(cache.keys().next().value!)
-  return { g, segments, geo, scene, coastal, cuts: pavement.cuts }
+  const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
+  return { g, segments, geo, scene, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
 }
 export type RoadTile = Awaited<ReturnType<typeof build>>
 self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
@@ -170,6 +182,7 @@ self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef
         ...buffers(tile.scene.facades),
         tile.g.values.buffer,
         tile.cuts.buffer,
+        ...(tile.bitmap ? [tile.bitmap] : []),
       ],
     })
   } catch (e) {

@@ -1,3 +1,4 @@
+import { showroom } from './showroom'
 import { branding, type Shop } from './lojas'
 import * as T from 'three'
 import { atmosphere } from './shaders'
@@ -50,6 +51,7 @@ uniform sampler2D wetMirror;
 uniform mat4 wetVP;
 uniform float wetPlane;
 uniform float clock;
+${showroom}
 float stripe(float dist,float radius,float aa){return 1.-smoothstep(max(0.,radius-aa),radius+aa,abs(dist));}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
@@ -60,6 +62,7 @@ void main(){
   float enamel=0.;
   float emit=0.;
   float ao=1.;
+  float roughness=.62;
   #ifdef PAVEMENT
   {
     float aa=clamp(length(fwidth(st)),.006,.44)*.46;
@@ -67,9 +70,15 @@ void main(){
       vec2 p=P.xz*.168;
       vec3 textureColor=texture2D(asphalt,p).rgb;
       vec3 bump=texture2D(asphalt_n,p).rgb;
+      if(d<80.){
+        float fade=1.-smoothstep(26.,80.,d);
+        vec2 secondary=mat2(.8,.6,-.6,.8)*p*2.27;
+        vec3 pebbles=texture2D(asphalt,secondary).rgb;
+        textureColor=mix(textureColor,pebbles,.28*fade);
+        bump.rg+=.32*fade*(texture2D(asphalt_n,secondary).rg-.5);
+      }
 
       vec4 tar=texture2D(noiseTex,P.xz*.071);
-      col=textureColor*paint*(.85+.26*texture2D(noiseTex,P.xz*.029).b);
       norm=normalize(norm+vec3(bump.r-.5,0.,bump.g-.5)*.75);
       float w=abs(tag.y);
       float span=max(1.,floor(k==12.?1.:paint.r*10.+.5));
@@ -78,7 +87,6 @@ void main(){
       float lane=fract(x*span/w);
       float margin=w*.5-abs(mid);
       float laneWidth=w/span;
-      col*=1.-.15*smoothstep(.88,.975,cos(lane*12.566));
       float edge=stripe(margin-.21,.066,aa);
       float dashed=stripe(min(lane,1.-lane)*laneWidth,.065,aa)*step(2.,span)*step(.48,margin)*step(.48,fract(st.y/5.8));
       float center=stripe(abs(mid)-.111,.054,aa)*step(tag.y,-.01)*step(2.,span);
@@ -110,6 +118,11 @@ void main(){
         float head=stripe(abs(centerLane)-(.65-arrowY)*.48,.13,aa)*stripe(arrowY-.12,.6,aa);
         float stem=stripe(centerLane,.127,aa)*stripe(arrowY+1.01,1.72,aa);
         float arrow=max(head,stem)*step(2.,span)*step(.01,tag.y)*step(1.12,margin)*smoothstep(3.8,7.,abs(crossOffset));
+        float track=1.-smoothstep(.105,.35,abs(abs(centerLane)-min(.82,.243*laneWidth)));
+        float aggregate=texture2D(noiseTex,P.xz*.86).b;
+        col*=.965+.104*aggregate-.101*track;
+        col+=vec3(.048,.034,.016)*(1.-smoothstep(.29,.92,margin))*tar.a;
+        roughness=mix(.78,.46,track)-.17*weather.y;
         float wear=.68+.32*smoothstep(.18,.58,texture2D(noiseTex,p*.42).a);
         col*=.935+.114*texture2D(noiseTex,P.xz*.041).r;
         col=mix(col,vec3(.98,.94,.82),max(band,mark*max(arrow,max(dashed,edge)))*wear*(.64+.34*aging));
@@ -161,11 +174,21 @@ void main(){
         float phase=st.x+.52*sin(st.y*1.38+st.x*.18);
         float white=smoothstep(-aa-.04,aa+.04,sin(phase*3.15));
         vec2 grid=vec2(phase,st.y)*13.2;
-        float joints=.65+.35*smoothstep(0.,.07,min(abs(fract(grid.x)-.5),abs(fract(grid.y)-.5)));
+        grid.x+=step(.5,fract(grid.y*.5))*.48;
+        grid+=.13*(bump-.12);
+        vec2 border=abs(fract(grid)-.5);
+        float joints=.68+.32*smoothstep(.001,.057,min(border.x,border.y));
+        roughness=mix(.41,.62,white);
         float stone=.78+.35*fract(sin(dot(floor(grid),vec2(.019,1.623)))*124.65);
         col=mix(vec3(.187,.203,.202),vec3(.783,.743,.712),white)*mix(stone*joints,1.,smoothstep(3.,17.,d))*(.63+.68*pavement.g);
       }
       if(k>14.5){
+        if(abs(norm.y)<.65){
+          vec2 face=vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
+          vec2 joint=abs(fract(face*vec2(.45,.81))-.5);
+          float salt=texture2D(noiseTex,face*vec2(.19,.032)).a;
+          pavement=texture2D(paving,face*.34).rgb*(.74+.42*salt)*(.83+.17*smoothstep(.0,.025,min(joint.x,joint.y)));
+        }
         float seam=1.-smoothstep(.002,.014+aa,abs(fract(st.y*.91)-.5));
         col=vec3(.67,.64,.585)*(.68+.53*pavement.r)*(1.-.29*seam);
       }
@@ -236,20 +259,9 @@ void main(){
     col=mix(paint*.49,mix(paint,vec3(.93,.96,.9),n*.43),shell);
     if(st.x<1.2)col=vec3(.49+.16*step(.26,seat.y));
   }else if(k>38.5&&k<39.5){
-    vec3 ray=normalize(P-cameraPosition);
-    vec2 view=vec2(dot(ray.xz,vec2(norm.z,-norm.x)),ray.y);
-    vec2 tile=vec2(mod(tag.y,4.),3.-mod(floor(tag.y*.25),4.));
-    // Apparent recess behind the mullions. Limit the mip footprint to
-    // prevent neighbouring businesses bleeding through at grazing angles.
-    vec2 windowUV=st*vec2(.80,.79)+vec2(.10,.105)+view*vec2(.071,.068);
-    vec2 coords=(tile+windowUV)*.25;
-    float lod=clamp(log2(max(1.,313.*max(length(dFdx(st)),length(dFdy(st))))),0.,3.);
-    vec3 photo=tag.y<15.5?textureLod(shopRooms,coords,lod).rgb:textureLod(shopSpecialists,coords,lod).rgb;
-    float edge=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
-    col=photo*(.64+.36*smoothstep(0.,.058,edge));
-    spec=.18;
-    enamel=.42;
-    emit=.24;
+    vec3 interior=displayRoom(norm,normalize(P-cameraPosition),st,paint,tag.y,d);
+    gl_FragColor=vec4(aerial(interior),1.);
+    return;
   }else if(k>37.5&&k<38.5){
     vec2 tile=fract(vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y)*5.);
     vec2 p=abs(tile-.5);
@@ -273,11 +285,18 @@ void main(){
   }else if(k>26.5&&k<27.5){emit=.68+braking*2.95;col*=.68+braking*.85;}
   else if(k>.5&&k<1.5){
       if(st.y>.76)col=mix(col,vec3(.045,.156,.395),1.-smoothstep(.046,.061,abs(st.x-.78)));
-    spec=.85;enamel=.24;
+    spec=.89;enamel=.37;roughness=.215;
   }
-  else if(k>1.5&&k<2.5){spec=.7;enamel=.74;}
-  else if(k>2.5&&k<3.5){spec=.53;enamel=.20;}
+  else if(k>1.5&&k<2.5){spec=.7;enamel=.74;roughness=.16;}
+  else if(k>2.5&&k<3.5){spec=.53;enamel=.20;roughness=.37;}
   else if(k>3.5&&k<4.5){emit=1.9;}
+  if(k<.5&&d<108.){
+    vec2 grain=abs(norm.y)>.6?P.xz:vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
+    vec3 micro=texture2D(noiseTex,grain*.43).rgb-.5;
+    float fade=1.-smoothstep(31.,108.,d);
+    norm=normalize(norm+micro*.105*fade);
+    col*=1.+.125*micro.g*fade;
+  }
   #endif
   vec3 dir=normalize(P-cameraPosition);
   vec3 ref=reflect(dir,norm);
@@ -294,7 +313,6 @@ void main(){
       result+=clearcoat*(.054+.14*grazing)*day;
       result*=.97+.08*texture2D(noiseTex,P.xz*2.4).b;
     }
-    if(k>38.5&&k<39.5)result=col*(.77+.085*day);
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
     result+=pow(max(dot(ref,sunDir),0.),24.)*(1.-weather.x)*day*vec3(.33,.279,.214);
@@ -335,7 +353,19 @@ void main(){
     }
   }
   #endif
-  result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.852,.614)*pow(max(dot(ref,sunDir),0.),k<9.?115.:21.);
+  // Energy-limited microfacet highlight with roughness-dependent spread.
+  if(spec>.001&&day>.02){
+    vec3 halfVec=normalize(sunDir-dir+vec3(.00001));
+    float ndh=max(0.,dot(norm,halfVec));
+    float ndl=max(0.,dot(norm,sunDir));
+    float ndv=max(.02,-dot(norm,dir));
+    float alpha=roughness*roughness;
+    float denom=ndh*ndh*(alpha*alpha-1.)+1.;
+    float distribution=alpha*alpha/max(.000001,3.14159*denom*denom);
+    float fresnel=.054+.946*pow(1.-max(0.,dot(-dir,halfVec)),5.);
+    float lobe=fresnel*distribution*ndl/(.27+ndv);
+    result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.887,.723)*lobe/(1.+lobe);
+  }
   result+=emit*col*(1.-.69*day);
   gl_FragColor=vec4(aerial(result),1.);
 }`

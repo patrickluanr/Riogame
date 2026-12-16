@@ -198,7 +198,11 @@ const fragmentShader =
     vec3 color=lit(base,norm,shadow);
     if(dim.x>.5){
       float back=pow(max(.0,dot(normalize(P-cameraPosition),sunDir)),3.);
-      color+=day*base*vec3(.263,.344,.103)*(.16+back)*(.22+.78*shadow);
+      color+=day*base*vec3(.302,.428,.117)*(.16+back)*(.22+.78*shadow)*(1.-weather.x*.77);
+      vec3 view=normalize(cameraPosition-P);
+      float dew=pow(max(0.,dot(reflect(-sunDir,norm),view)),35.);
+      color+=vec3(.178,.217,.149)*dew*day*shadow*(.45+.67*weather.y);
+      color*=1.-.112*weather.y;
     }
     gl_FragColor=vec4(aerial(color),1.);
   }
