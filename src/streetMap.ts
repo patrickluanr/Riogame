@@ -14,6 +14,7 @@ export type Footprint = {
 // Shared spatial queries for streaming, obstacle placement and simulation.
 export abstract class StreetMap {
   abstract terrain(x: number, z: number): number
+  hasTunnels = false
   profiles: Strip[] = []
   obstacles: Footprint[] = []
   fixed: XYZ[] = []
@@ -23,6 +24,7 @@ export abstract class StreetMap {
   private fixtures = new Bucket<XYZ>()
   protected bind(segments: Strip[], g: Grade, buildings: Footprint[], fixed: XYZ[] = []) {
     this.profiles = segments
+    this.hasTunnels = segments.some((s) => s.road.kind === -1)
     this.grade = g
     this.index = roadIndex(segments)
     this.obstacles = buildings

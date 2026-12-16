@@ -1,10 +1,10 @@
 import earcut from 'earcut'
-import { read, file } from './data'
+import { parcels } from './data'
 // Vertices for the entire tile are batched. Facade UVs are in metres.
 // Store two vertices per survey point, derive flat normals in the fragment shader.
 const cache = new Map<number, Int16Array>()
 async function build(id: number, threshold: number) {
-  const src = cache.get(id) || new Int16Array(await read(file('buildings', id)))
+  const src = cache.get(id) || (await parcels(id))
   if (cache.size > 42) cache.delete(cache.keys().next().value!)
   cache.set(id, src)
   let at = 0

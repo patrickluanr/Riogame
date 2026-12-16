@@ -112,12 +112,29 @@ export class Avenue extends StreetMap {
     ctx.fillRect(0, 0, mapSize, mapSize)
     const m = mapSize / 798
     ctx.setTransform(m, 0, 0, m, mapSize / 2 - x * m, mapSize / 2 - z * m)
+    // Blue holds the tunnel roof elevation, leaving higher ground intact.
+    ctx.lineCap = 'round'
+    ctx.globalCompositeOperation = 'lighten'
+    for (const s of segments)
+      if (s.road.kind < 0) {
+        ctx.lineWidth = s.road.width + 0.6
+        const n = s.heights.length - 1
+        for (let i = 0; i < n; i++) {
+          const ceiling = Math.min(255, Math.ceil(Math.max(s.heights[i], s.heights[i + 1]) + 5.5))
+          ctx.strokeStyle = 'rgb(0,0,' + ceiling + ')'
+          ctx.beginPath()
+          ctx.moveTo(...at(s, (s.length * i) / n, 0))
+          ctx.lineTo(...at(s, (s.length * (i + 1)) / n, 0))
+          ctx.stroke()
+        }
+      }
     ctx.lineCap = 'butt'
     ctx.globalCompositeOperation = 'lighter'
     function mask(s: Strip) {
+      if (s.road.kind < 0) return
       const bridge = s.road.kind === 1
       ctx.strokeStyle = bridge ? '#00ff00' : '#ff0000'
-      ctx.lineWidth = bridge ? s.road.width + 0.7 : Math.max(0.5, s.road.width + 2 * walkWidth(s) - 1)
+      ctx.lineWidth = bridge ? s.road.width + 0.7 : Math.max(0.5, s.road.width + 2 * walkWidth(s) - 0.24)
       ctx.beginPath()
       ctx.moveTo(s.a, s.b)
       ctx.lineTo(...at(s, s.length, 0))

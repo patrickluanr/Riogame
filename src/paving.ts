@@ -3,6 +3,7 @@ import { at, bound, closest, cap, chainage, type Fixture } from './roads'
 import {
   type Strip,
   type Grade,
+  gradeAt,
   roadHeight,
   nearestCrossing,
   cornerDistance,
@@ -164,7 +165,7 @@ function patches(segments: Strip[]) {
   }
   return patches.sort((a, b) => a.order - b.order || a.s.road.id - b.s.road.id || a.s.offset - b.s.offset)
 }
-export function pave(segments: Strip[], items: Fixture[], grid: Grade) {
+export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Grade) {
   buildCorners(segments)
   for (const s of segments) delete s.crossings
   const batch = new Batch(),
@@ -325,7 +326,13 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade) {
             h0 = y(x0, z0),
             h1 = y(x1, z1)
           const bottom = (x: number, z: number, h: number) =>
-            out === 0 && top && lines ? roadHeight(grid, s, x, z, station(x, z) / s.length) : h + diff
+            out === -2 && raw && !r.kind
+              ? gradeAt(raw, x, z) > h + 0.4
+                ? gradeAt(raw, x, z) + 0.8
+                : Math.min(h + diff, gradeAt(raw, x, z) - 1.2)
+              : out === 0 && top && lines
+                ? roadHeight(grid, s, x, z, station(x, z) / s.length)
+                : h + diff
           batch.quad(
             [x0, h0, z0],
             [x1, h1, z1],

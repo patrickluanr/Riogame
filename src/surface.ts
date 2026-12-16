@@ -88,7 +88,7 @@ export function gradeAt(g: Grade, x: number, z: number) {
     : h[k + n + 1] * (u + v - 1) + h[k + 1] * (1 - v) + h[k + n] * (1 - u)
 }
 export function roadHeight(g: Grade, s: Strip, x: number, z: number, t: number) {
-  if (s.road.kind !== 1) return gradeAt(g, x, z) + rise(s)
+  if (!s.road.kind) return gradeAt(g, x, z) + rise(s)
   const u = bound(t, 0, 0.999999) * (s.heights.length - 1),
     i = Math.floor(u)
   return s.heights[i] + (s.heights[i + 1] - s.heights[i]) * (u - i)
@@ -106,7 +106,11 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     const h = roadHeight(g, s, x, z, p.t)
     // Keep drivers on their own deck at a grade-separated crossing.
     const penalty = Number.isFinite(reference) ? Math.max(0, Math.abs(h - reference) - 1.2) * 4 : 0
-    const score = penalty + off + (off > 0 ? 0 : s.road.tier < 0 ? 0.15 : -1)
+    const score =
+      (s.road.kind < 0 && !Number.isFinite(reference) ? 1 : 0) +
+      penalty +
+      off +
+      (off > 0 ? 0 : s.road.tier < 0 ? 0.15 : -1)
     if (score >= best) continue
     best = score
     d = p.dist

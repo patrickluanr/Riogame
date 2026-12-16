@@ -1,3 +1,4 @@
+import { lineTunnel } from './tunnels'
 import { branding, type Shop } from './lojas'
 import { Bucket } from './surface'
 import { Batch, type XYZ } from './mesh'
@@ -15,7 +16,7 @@ import {
   streetSign,
 } from './furniture'
 import type { Tree } from './trees'
-import { file, read } from './data'
+import { file, read, parcels } from './data'
 import {
   type Strip,
   type Grade,
@@ -47,7 +48,7 @@ export class Streetscape extends StreetMap {
     const list: Footprint[] = []
     const c = this.cells.get(id)
     if (!c?.canBuild) return list
-    const src = new Int16Array(await read(file('buildings', id)))
+    const src = await parcels(id)
     let i = 0
     while (i < src.length) {
       const rings = src[i++],
@@ -238,6 +239,10 @@ export class Streetscape extends StreetMap {
           const d = i * step + offset - s.offset
           if (Math.hypot(s.a + s.dx * d - x, s.b + s.dz * d - z) < 294) callback(d, i)
         }
+      }
+      if (r.kind < 0) {
+        lineTunnel(props, g, s)
+        continue
       }
       if (r.kind === 1 && r.tier > 0 && r.width > 3.6) {
         // Railings are anchored to the deck. Keep them out of the 2D

@@ -26,3 +26,7 @@ Regional terrain uses [Copernicus DEM GLO-30](https://registry.opendata.aws/cope
 [Poly Haven](https://polyhaven.com/license) public-domain materials and sky, CC0. Source asset names are in scripts/materials.py. They include Kloofendal 48d Partly Cloudy PureSky, asphalt_04, coast_sand_01, dark_rock_02, grass_ground, concrete_wall_004, concrete_pavement_02, bark_brown_01, clay_roof_tiles_02, concrete_tile_facade, brick_wall_006, tree_small_02. These textures provide surface detail. Generic storefronts, facade interiors, roof details, foliage, pedestrians and vehicles were modeled for this application. The street sign text uses mapped way names. Signal phases, road surface markings, lighting and weather are illustrative.
 
 The application uses Three.js, Earcut, Delatin, proj4js, Inter and Lucide. Their licenses remain with their respective authors. No proprietary game assets are included.
+
+## Road clearance and terrain fitting
+
+Run `node scripts/roadClearance.mjs` after rebuilding either the building or route tiles. The derived ODbL clearance.json file lists 12,872 small roof records by tile and signed 16-bit word offset. The client skips them when the center and at least half the inward outline samples fall in a surface carriageway. This heuristic can hide real roadside structures. The original survey remains unchanged. The roadbed follows a locally adjusted elevation grid. Tunnel alignments come from road records. Tunnel grades, lining and lighting are approximations based on their endpoints.

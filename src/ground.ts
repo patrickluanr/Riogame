@@ -196,6 +196,10 @@ export class Ground {
       const collision = [-1.35, 0, 1.35].some((d) => {
         const u = nx + Math.sin(yaw) * d,
           w = nz - Math.cos(yaw) * d
+        if (next.nearest?.road.kind === -1 || on.nearest?.road.kind === -1) {
+          const deck = block.locate(u, w, true, next.ground)
+          if (deck.nearest?.road.kind === -1) return deck.off > -0.92
+        }
         return block.blocked(u, w, 0.921) || block.traffic.blocked(u, w, 0.91)
       })
       if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
@@ -229,7 +233,8 @@ export class Ground {
               (k) => !block.blocked(x + Math.sin(this.yaw) * k, z - Math.cos(this.yaw) * k, 0.95),
             )
           : !block.blocked(x, z, 0.35) && !this.insideCar(x, z)
-      if (!safe(px, pz)) {
+      const returningBelow = block.locate(px, pz, car, this.pos.y).nearest?.road.kind === -1
+      if (!returningBelow && !safe(px, pz)) {
         search: for (let d = 1; d <= 25; d++)
           for (const dir of [1, -1])
             for (const ang of [0, Math.PI / 2]) {
@@ -244,7 +249,8 @@ export class Ground {
       }
       this.lastGround = NaN
       this.ridePitch = this.rideRoll = 0
-      this.pos.y = block.locate(this.pos.x, this.pos.z, car).ground
+      this.pos.y = block.locate(this.pos.x, this.pos.z, car, returningBelow ? this.pos.y : NaN).ground
+      if (returningBelow) this.lastGround = this.pos.y
       this.wasReady = true
     }
     if (car) {
@@ -266,8 +272,8 @@ export class Ground {
           surface.ground < 0.06 ||
           Math.abs(surface.ground - this.pos.y) > 0.86 ||
           this.insideCar(x, z) ||
-          block.blocked(x, z, 0.28) ||
-          block.traffic.blocked(x, z, 0.28)
+          (surface.nearest?.road.kind === -1 ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
+          (surface.nearest?.road.kind !== -1 && block.traffic.blocked(x, z, 0.28))
         )
           return false
         this.pos.x = x
@@ -326,8 +332,13 @@ export class Ground {
         const yaw = a + this.look - this.trail + this.slip * 0.4 + Math.PI * key('KeyQ')
         let range = this.chase + Math.abs(this.speed) * 0.044
         for (let t = 2.48; t < range; t += 0.42) {
+          const u = x - Math.sin(yaw) * t,
+            v = z + Math.cos(yaw) * t
+          const behind = block.hasTunnels ? block.locate(u, v, true, ground) : undefined
           if (
-            block.buildingAt(x - Math.sin(yaw) * t, z + Math.cos(yaw) * t, 0.29, undefined, ground + 1.35)
+            behind?.nearest?.road.kind === -1
+              ? behind.off > -0.35
+              : block.buildingAt(u, v, 0.29, undefined, ground + 1.35)
           ) {
             range = t - 0.38
             break
@@ -346,7 +357,10 @@ export class Ground {
           this.pos.y + 0.95 + h,
           z + Math.cos(yaw) * span,
         )
-        eye.y = Math.max(eye.y, block.city.ground(eye.x, eye.z) + 1.02)
+        const under = block.locate(eye.x, eye.z, true, ground)
+        const floor = under.off <= 0 ? under.ground : block.city.ground(eye.x, eye.z)
+        eye.y = Math.max(eye.y, floor + 1.02)
+        if (under.nearest?.road.kind === -1) eye.y = Math.min(eye.y, floor + 4)
         camera.lookAt(
           x + Math.sin(yaw) * 3.8,
           this.pos.y + 1.042 + this.ridePitch * 3.4,

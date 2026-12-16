@@ -37,7 +37,7 @@ export function game(world: World) {
         yaw: ground.yaw,
         speed: ground.speed,
         gear: ground.gear,
-        camera: ground.driving ? (ground.hood ? 'hood' : 'chase') : ground.mode || "loading",
+        camera: ground.driving ? (ground.hood ? 'hood' : 'chase') : ground.mode || 'loading',
         street: ground.street,
         loaded: local(x, z),
       }
@@ -73,6 +73,7 @@ export function game(world: World) {
         id: s.nearest?.road.id,
         lanes: s.nearest?.road.lanes,
         bridge: s.nearest?.road.kind === 1,
+        tunnel: s.nearest?.road.kind === -1,
       }
     },
     lanes(x: number, z: number, reference?: number) {

@@ -1,3 +1,4 @@
+import { roadbed } from './roadbed'
 import { file, elevation } from './data'
 import { type Segment, type Road, Roads, at, zone, bound } from './roads'
 import { type Grade, type Strip, gradeAt } from './surface'
@@ -63,7 +64,7 @@ type Profile = { total: number; start: number; end: number }
 async function deckProfiles(local: Segment[], g: Grade) {
   const paths = new Set<Road>(),
     anchors = new Map<string, number>()
-  for (const s of local) if (s.road.kind === 1) paths.add(s.road)
+  for (const s of local) if (s.road.kind === 1 || (s.road.kind < 0 && s.road.tier > 0)) paths.add(s.road)
   async function height(x: number, z: number) {
     if (x >= g.x + 5 && z >= g.z + 5 && x < g.x + 5 * (g.n - 2) && z < g.z + 5 * (g.n - 2))
       return gradeAt(g, x, z)
@@ -96,9 +97,11 @@ const deck = (s: Segment, profile?: Profile) => {
       const t = bound((s.offset + (s.length * i) / n) / total, 0, 1),
         x = at(s, (s.length * i) / n, 0)[0]
       heights.push(
-        bay
-          ? 22.33 + 51 * Math.max(0, 1 - Math.abs(x - 29600) / 2230)
-          : start + (end - start) * t + Math.min(6, total * 0.031) * Math.sin(Math.PI * t),
+        s.road.kind < 0
+          ? Math.max(0.25, start + (end - start) * t - Math.min(7, total * 0.035) * Math.sin(Math.PI * t))
+          : bay
+            ? 22.33 + 51 * Math.max(0, 1 - Math.abs(x - 29600) / 2230)
+            : start + (end - start) * t + Math.min(6, total * 0.031) * Math.sin(Math.PI * t),
       )
     }
   }
@@ -130,11 +133,12 @@ async function build(x: number, z: number, cells: CellRef[]) {
     roads.local(x, z, 384),
     streets.prepare(cells, x, z),
   ])
-  const bridges = await deckProfiles(local.segments, g)
+  const raw = roadbed(g, local.segments)
+  const bridges = await deckProfiles(local.segments, raw)
   const segments: Strip[] = local.segments
-    .filter((s) => s.road.kind >= 0)
+    .filter((s) => s.road.kind >= 0 || s.road.tier > 0)
     .map((s) => deck(s, bridges.get(s.road.id)))
-  const pavement = pave(segments, local.items, g)
+  const pavement = pave(segments, local.items, g, raw)
   const geo = packets(pavement, 104)
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)
   // A full area of raised DTM posts cannot contain near sea-level water.

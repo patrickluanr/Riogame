@@ -223,7 +223,10 @@ uniform float isOuter;
 void main(){
   if(P.y<0.05)discard;
   vec2 groundUV=(P.xz-cut.xy)/max(1.,cut.z)+.5;
-  if(cut.z>0.&&all(greaterThan(groundUV,vec2(0.)))&&all(lessThan(groundUV,vec2(1.)))&&texture2D(cutMap,groundUV).r>.56)discard;
+  if(cut.z>0.&&all(greaterThan(groundUV,vec2(0.)))&&all(lessThan(groundUV,vec2(1.)))){
+    vec3 mask=texture2D(cutMap,groundUV).rgb;
+    if(mask.r>.5 || (mask.b>.001 && P.y<mask.b*255.))discard;
+  }
   vec2 uv=(P.xz-corner)/2000.;
   vec2 region=P.xz/vec2(80000.,48000.)+.5;
   vec3 a=texture2D(atlas,vec2(region.x,1.-region.y)).rgb;
