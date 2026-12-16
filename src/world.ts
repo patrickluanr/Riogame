@@ -1,3 +1,5 @@
+import { pitch, stadium } from './maracana'
+import { maxCourts } from './espacos'
 import { InstanceVisibility } from './instances'
 import { StreetLight, rain, climates, type Weather } from './environment'
 import { Pedestrians } from './pedestrians'
@@ -31,6 +33,7 @@ export class World {
     wetMirror: { value: null as T.Texture | null },
     wetPlane: { value: -1000 },
     cut: { value: new T.Vector3() },
+    fieldFrames: { value: new Float32Array(8 * maxCourts) },
     cutMap: { value: null as T.Texture | null },
     braking: { value: 0 },
     autoBody: { value: new T.Vector4(0, 0, 0, 0) },
@@ -179,7 +182,11 @@ export class World {
   }
   async init() {
     await this.city.init()
-    await this.pilot.ground.enter(location.hash === '#walk' ? 'walk' : 'drive')
+    const onField = new URLSearchParams(location.search).get('start') === 'maracana'
+    if (onField)
+      await this.pilot.ground.enter('walk', { ...this.pilot.view, ...pitch }, pitch.angle + Math.PI * 0.5)
+    else await this.pilot.ground.enter(location.hash === '#walk' ? 'walk' : 'drive')
+    this.city.blocks.add(stadium(this.pilot.ground.avenue.material))
     void details(this.city)
     void marinas(this.city)
     this.pilot.update(0.016, performance.now())
@@ -410,7 +417,8 @@ export class World {
         traffic.root.visible &&
         (moved || this.city.changed || now - this.lastTraffic > (this.slow ? 340 : 32))
       ) {
-        if (traffic.update(Math.min(0.11, (now - this.lastTraffic) * 0.001), x, z)) this.redraw = true
+        if (traffic.update(Math.min(0.11, (now - this.lastTraffic) * 0.001), x, z, ground.pos.y))
+          this.redraw = true
         this.lastTraffic = now
       }
       const c = this.city.cells.get(Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000))

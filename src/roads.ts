@@ -7,6 +7,10 @@ export interface Road {
   one: boolean
   width: number
   kind: number
+  layer?: number
+  speedLimit?: number
+  joinStart?: boolean
+  joinEnd?: boolean
   points: number[]
 }
 export type Fixture = [number, number, number]
@@ -140,10 +144,10 @@ export function chainage(s: Segment, d: number, lateral: number) {
   return ((d - a) * s.length) / Math.max(0.001, b - a)
 }
 export type Arm = { s: Segment; first: boolean; x: number; z: number }
-export function arms(segments: Segment[]) {
+export function arms(segments: Segment[], structures = false) {
   const joints = new Map<number, Arm[]>()
   for (const s of segments) {
-    if (s.road.tier < 0 || s.road.kind) continue
+    if (s.road.tier < 0 || (!structures && s.road.kind)) continue
     for (const first of [true, false]) {
       const k = nodeKey(...at(s, first ? 0 : s.length, 0))
       let list = joints.get(k)
@@ -160,10 +164,10 @@ export function arms(segments: Segment[]) {
 export function connect(segments: Segment[]) {
   const starts = new Map<number, Segment>(),
     ends = new Map<number, Segment>()
-  for (const list of arms(segments).values()) {
+  for (const list of arms(segments, true).values()) {
     if (list.length !== 2) continue
     let [a, b] = list
-    if (a.s.road.id === b.s.road.id || Math.abs(a.s.road.width - b.s.road.width) > 0.05) continue
+    if (a.s.road.id === b.s.road.id) continue
     const cosine = a.x * b.x + a.z * b.z
     if (cosine > -0.25) continue
     const m = (a.x * b.z - a.z * b.x) / (1 - cosine)
@@ -171,6 +175,7 @@ export function connect(segments: Segment[]) {
     else a.s.end = m
     if (b.first) b.s.start = -m
     else b.s.end = -m
+    if (Math.abs(a.s.road.width - b.s.road.width) > 0.05) continue
     if (a.first) [a, b] = [b, a]
     if (a.first || !b.first || a.s.road.lanes !== b.s.road.lanes || a.s.road.one !== b.s.road.one) continue
     starts.set(b.s.road.id, a.s)
@@ -197,6 +202,12 @@ export function connect(segments: Segment[]) {
 }
 export const along = (s: Segment) => Math.atan2(s.dx, -s.dz)
 export class Roads {
+  private speed: Promise<Record<number, number>> = read('/data/limites.bin').then((buf) =>
+    JSON.parse(new TextDecoder().decode(buf)),
+  )
+  private excluded: Promise<Set<number>> = fetch('/data/overlaps.json')
+    .then((r) => r.json())
+    .then((list) => new Set(list))
   files = new Map<number, Promise<[IndexedRoad[], Fixture[]]>>()
   valid: Promise<Set<number>> = fetch('/data/routes.json')
     .then((r) => r.json())
@@ -207,9 +218,11 @@ export class Roads {
       if (this.files.size > 24) this.files.delete(this.files.keys().next().value!)
       this.files.set(
         id,
-        read(file('routes', id)).then((buf) => {
+        Promise.all([read(file('routes', id)), this.excluded, this.speed]).then(([buf, excluded, speed]) => {
           const [rows, items]: [Raw[], Fixture[]] = JSON.parse(new TextDecoder().decode(buf))
-          return [indexTile(rows), items]
+          const ways = indexTile(rows.filter((row) => !excluded.has(row[0])))
+          for (const road of ways) if (speed[road.id]) road.speedLimit = speed[road.id]
+          return [ways, items]
         }),
       )
     }
@@ -283,13 +296,14 @@ export class Roads {
         const score = test.dist + (6 - s.road.tier) * (r === 360 ? 11 : 3) + (s.road.name ? 0 : 40)
         if (score < best) {
           best = score
-          const side = walking
-            ? s.road.width / 2 + 0.88
-            : s.road.one
-              ? s.road.lanes % 2
-                ? 0
-                : s.road.width / s.road.lanes / 2
-              : s.road.width * 0.25
+          const side =
+            walking && !s.road.kind
+              ? s.road.width / 2 + 0.88
+              : s.road.one
+                ? s.road.lanes % 2
+                  ? 0
+                  : s.road.width / s.road.lanes / 2
+                : s.road.width * 0.25
           hit = { x: test.x - s.dz * side, z: test.z + s.dx * side, bearing: along(s), s }
         }
       }

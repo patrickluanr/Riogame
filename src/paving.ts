@@ -194,10 +194,18 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       s.crossings.push(station + hit.offset - s.offset)
     }
   }
+  const cuts: number[] = []
+  function level(s: Strip, x: number, z: number) {
+    return roadHeight(grid, s, x, z, closest(s, x, z).t)
+  }
   for (const patch of patches(segments)) {
     const { s, material, top, shape } = patch,
       r = s.road
     const [a, b, u, v] = patch.limit
+    if (r.kind === 0) {
+      cuts.push(shape.length)
+      for (const [x, z] of shape) cuts.push(x, z)
+    }
     let pieces = [shape]
     const candidates = new Set<Patch>()
     for (let i = Math.floor(a / 40); i <= Math.floor(u / 40); i++)
@@ -206,6 +214,11 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     for (const q of candidates) {
       const [x, z, c, d] = q.limit
       if (x >= u || c <= a || z >= v || d <= b || q.s.road.kind !== r.kind) continue
+      if (r.kind && s.road.id !== q.s.road.id) {
+        const u0 = (Math.max(a, x) + Math.min(u, c)) * 0.5,
+          v0 = (Math.max(b, z) + Math.min(v, d)) * 0.5
+        if (Math.abs(level(s, u0, v0) - level(q.s, u0, v0)) > 1.8) continue
+      }
       pieces = pieces.flatMap((p) => difference(p, q.shape))
       if (!pieces.length) break
     }
@@ -306,7 +319,8 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           pz = (z + d) / 2 - (dx * 0.026) / len
         let out = -2
         for (const q of index.near(px, pz)) {
-          if (q.road.kind !== r.kind) continue
+          if (q.road.kind !== r.kind || (r.kind && Math.abs(level(s, px, pz) - level(q, px, pz)) > 1.8))
+            continue
           const off = closest(q, px, pz).dist - q.road.width * 0.5
           if (off < 0) {
             out = 0
@@ -351,6 +365,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     uv: new Float32Array(batch.uv),
     rgb: new Uint8Array(batch.rgb),
     ix: new Uint32Array(batch.ix),
+    cuts: new Float32Array(cuts),
     crossings: recorded,
   }
 }

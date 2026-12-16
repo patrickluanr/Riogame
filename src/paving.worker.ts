@@ -1,3 +1,4 @@
+import { decks, profile } from './decks'
 import { roadbed } from './roadbed'
 import { file, elevation } from './data'
 import { type Segment, type Road, Roads, at, zone, bound } from './roads'
@@ -60,8 +61,9 @@ async function prepare(x: number, z: number, n = 195) {
     }
   return grade
 }
-type Profile = { total: number; start: number; end: number }
+type Profile = { total: number; start: number; end: number } | ReturnType<typeof profile>
 async function deckProfiles(local: Segment[], g: Grade) {
+  const catalog = await decks()
   const paths = new Set<Road>(),
     anchors = new Map<string, number>()
   for (const s of local) if (s.road.kind === 1 || (s.road.kind < 0 && s.road.tier > 0)) paths.add(s.road)
@@ -78,6 +80,14 @@ async function deckProfiles(local: Segment[], g: Grade) {
   }
   const profiles = new Map<number, Profile>()
   for (const r of paths) {
+    if (r.kind === 1 && catalog[r.id]) {
+      const line = profile(r, catalog[r.id])
+      r.layer = line.layer
+      r.joinStart = !line.first
+      r.joinEnd = !line.last
+      profiles.set(r.id, line)
+      continue
+    }
     const v = r.points
     let total = 0
     for (let j = 2; j < v.length; j += 2) total += Math.hypot(v[j] - v[j - 2], v[j + 1] - v[j - 1])
@@ -91,18 +101,21 @@ const deck = (s: Segment, profile?: Profile) => {
   const n = Math.max(1, Math.ceil(s.length / 5)),
     heights = []
   if (profile) {
-    const { total, start, end } = profile
-    const bay = s.a > 23500 && s.a < 35500 && s.b < -4620 && s.b > -6230 && s.road.tier >= 5
     for (let i = 0; i <= n; i++) {
-      const t = bound((s.offset + (s.length * i) / n) / total, 0, 1),
-        x = at(s, (s.length * i) / n, 0)[0]
-      heights.push(
-        s.road.kind < 0
-          ? Math.max(0.25, start + (end - start) * t - Math.min(7, total * 0.035) * Math.sin(Math.PI * t))
-          : bay
-            ? 22.33 + 51 * Math.max(0, 1 - Math.abs(x - 29600) / 2230)
-            : start + (end - start) * t + Math.min(6, total * 0.031) * Math.sin(Math.PI * t),
-      )
+      const station = s.offset + (s.length * i) / n
+      if ('at' in profile) heights.push(profile.at(station))
+      else {
+        const { start, end, total } = profile
+        const t = bound(station / total, 0, 1)
+        heights.push(
+          Math.max(
+            0.25,
+            start +
+              (end - start) * t -
+              (s.road.kind < 0 ? Math.min(7, total * 0.035) * Math.sin(Math.PI * t) : 0),
+          ),
+        )
+      }
     }
   }
   return { ...s, heights }
@@ -133,8 +146,8 @@ async function build(x: number, z: number, cells: CellRef[]) {
     roads.local(x, z, 384),
     streets.prepare(cells, x, z),
   ])
+  const bridges = await deckProfiles(local.segments, g)
   const raw = roadbed(g, local.segments)
-  const bridges = await deckProfiles(local.segments, raw)
   const segments: Strip[] = local.segments
     .filter((s) => s.road.kind >= 0 || s.road.tier > 0)
     .map((s) => deck(s, bridges.get(s.road.id)))
@@ -144,7 +157,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)
   while (cache.size > 16) cache.delete(cache.keys().next().value!)
-  return { g, segments, geo, scene, coastal }
+  return { g, segments, geo, scene, coastal, cuts: pavement.cuts }
 }
 export type RoadTile = Awaited<ReturnType<typeof build>>
 self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
@@ -156,6 +169,7 @@ self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef
         ...buffers(tile.scene.props),
         ...buffers(tile.scene.facades),
         tile.g.values.buffer,
+        tile.cuts.buffer,
       ],
     })
   } catch (e) {

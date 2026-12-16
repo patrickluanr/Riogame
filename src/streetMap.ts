@@ -1,5 +1,14 @@
-import { bound } from './roads'
-import { type Strip, type Grade, Bucket, roadIndex, locate, walkWidth, waterfront } from './surface'
+import { bound, closest } from './roads'
+import {
+  type Strip,
+  type Grade,
+  Bucket,
+  roadIndex,
+  roadHeight,
+  locate,
+  walkWidth,
+  waterfront,
+} from './surface'
 import type { XYZ } from './mesh'
 export type Footprint = {
   x: number
@@ -48,8 +57,36 @@ export abstract class StreetMap {
     const d = 6 + r
     this.fixtures.add(f, x - d, z - d, x + d, z + d)
   }
+  trackHeight(s: Strip, x: number, z: number) {
+    return roadHeight(this.grade!, s, x, z, closest(s, x, z).t)
+  }
+  spawnHeight(x: number, z: number, id: number) {
+    let best = Infinity,
+      h
+    for (const s of this.index.near(x, z))
+      if (s.road.id === id) {
+        const p = closest(s, x, z)
+        if (p.dist < best) {
+          best = p.dist
+          h = roadHeight(this.grade!, s, x, z, p.t)
+        }
+      }
+    return h
+  }
   locate(x: number, z: number, car: boolean, reference = NaN) {
     const p = locate(this.grade!, this.index, x, z, car, reference)
+    // The projected footprint of a suspended span is traversable underneath.
+    // A hillside above a tunnel should likewise keep its natural surface.
+    if (p.nearest?.road.kind && Number.isFinite(reference) && Math.abs(reference - p.ground) > 1.65) {
+      const terrain = this.terrain(x, z)
+      if (Math.abs(terrain - reference) + 0.5 < Math.abs(p.ground - reference)) {
+        p.ground = terrain
+        p.nearest = undefined
+        p.name = ''
+        p.off = p.d = Infinity
+        return p
+      }
+    }
     const edge = p.nearest && waterfront(p.nearest) ? 2.83 : p.nearest ? walkWidth(p.nearest) : 0
     if (!p.nearest || p.off > edge + 0.01) p.ground = this.terrain(x, z)
     return p

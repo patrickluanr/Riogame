@@ -16,6 +16,20 @@ async function build(id: number, threshold: number) {
       h = src[at++],
       type = src[at++]
     if (h < threshold * 10) break
+    // One dedicated stadium shell replaces this surveyed extrusion at every LOD.
+    // Keep its ring in the collision survey, including the open pitch.
+    if (
+      id === 470 &&
+      n === 3 &&
+      base === 80 &&
+      h === 254 &&
+      src[at] === 372 &&
+      src[at + 1] === 16444 &&
+      src[at + 2] === 8085
+    ) {
+      for (let i = 0; i < n; i++) at += 1 + 2 * src[at]
+      continue
+    }
     const cell = Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
     // Stable parcel styles are independent of LOD, scene position and draw order.
     const style = 3 + ((Math.imul(src[at + 1], 3253) ^ Math.imul(src[at + 2], 13331) ^ (id * 53)) & 1023)

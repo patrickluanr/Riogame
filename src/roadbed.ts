@@ -47,6 +47,7 @@ export function roadbed(g: Grade, segments: Segment[]) {
       g.values[k] = h[k] + delta * 0.21
     }
   }
+  fitSlopes(g, segments)
   // Lock approaches to the globally sampled deck endpoints, even when
   // the opposite portal lies outside the active stream window.
   const seen = new Set<number>()
@@ -55,6 +56,7 @@ export function roadbed(g: Grade, segments: Segment[]) {
     seen.add(road.id)
     const v = road.points
     for (const at of [0, v.length - 2]) {
+      if (at === 0 ? road.joinStart : road.joinEnd) continue
       const x = v[at],
         z = v[at + 1],
         height = gradeAt(raw, x, z)
@@ -70,4 +72,63 @@ export function roadbed(g: Grade, segments: Segment[]) {
     }
   }
   return raw
+}
+
+// Project each road cross-section onto the same triangle basis used by
+// gradeAt. Neighbouring streets compete on one continuous surface, avoiding
+// cracks that result from levelling each ribbon independently.
+function fitSlopes(g: Grade, segments: Segment[]) {
+  const h = g.values,
+    n = g.n
+  const indices: number[] = [],
+    weights: number[] = [],
+    limits: number[] = []
+  const corners = (x: number, z: number, scale: number) => {
+    const a = (x - g.x) / 5,
+      b = (z - g.z) / 5,
+      i = Math.floor(a),
+      j = Math.floor(b),
+      k = i + j * n
+    const u = a - i,
+      v = b - j
+    if (u + v <= 1) {
+      indices.push(k, k + 1, k + n)
+      weights.push((1 - u - v) * scale, u * scale, v * scale)
+    } else {
+      indices.push(k + n + 1, k + 1, k + n)
+      weights.push((u + v - 1) * scale, (1 - v) * scale, (1 - u) * scale)
+    }
+  }
+  const add = (x: number, z: number, dx: number, dz: number, limit: number) => {
+    if (Math.min(x - g.x, z - g.z, g.x + (n - 1) * 5 - x, g.z + (n - 1) * 5 - z) < Math.hypot(dx, dz) + 0.01)
+      return
+    corners(x - dx, z - dz, -1)
+    corners(x + dx, z + dz, 1)
+    limits.push(limit)
+  }
+  for (const s of segments) {
+    if (s.road.tier < 1 || s.road.kind) continue
+    const count = Math.ceil(s.length / 3)
+    for (let j = 0; j < count; j++) {
+      const d = ((j + 0.5) * s.length) / count,
+        x = s.a + d * s.dx,
+        z = s.b + d * s.dz
+      const span = Math.min(s.road.width * 0.48, 6)
+      add(x, z, -span * s.dz, span * s.dx, span * 0.045)
+      if (span > 3.4) add(x, z, -1.6 * s.dz, 1.6 * s.dx, 0.067)
+      if (s.length > 4) add(x, z, s.dx * 2.3, s.dz * 2.3, s.road.tier >= 4 ? 0.51 : 0.83)
+    }
+  }
+  for (let step = 0; step < 12; step++) {
+    for (let j = 0; j < limits.length; j++) {
+      const i = step % 2 ? limits.length - 1 - j : j
+      const first = i * 6
+      let delta = 0
+      for (let k = first; k < first + 6; k++) delta += h[indices[k]] * weights[k]
+      if (Math.abs(delta) <= limits[i]) continue
+      const error = (delta - Math.sign(delta) * limits[i]) * 0.39
+      for (let k = first; k < first + 6; k++)
+        h[indices[k]] = Math.max(0.21, h[indices[k]] - weights[k] * error)
+    }
+  }
 }

@@ -40,7 +40,7 @@ function limb(b: Batch, path: Joint[], sides: number, paint: number, palm = fals
         0,
         t,
         d,
-        palm ? 0 : -1,
+        palm ? 0 : paint === 0xc7b99c ? -2 : -1,
       )
       if (j && k) {
         const c = b.p.length / 3 - 1,
@@ -111,11 +111,11 @@ function finish(b: Batch) {
 function palm(seed: number, lod: boolean) {
   const b = new Batch()
   const r = rng(Math.imul(seed, 1561097))
-  const kind = seed % 5
-  const height = [7.8, 9.2, 7.12, 8.38, 10.4][kind],
-    lean = [0.57, 1.26, 0.83, 1.71, 0.29][kind]
-  const size = [0.95, 0.88, 0.93, 0.84, 1.05][kind]
-  const bark = [0xb6a28b, 0xa69987, 0xc4ad90, 0xb5a080, 0xb7b3a0][kind]
+  const kind = seed % 8
+  const height = [7.8, 9.2, 7.12, 8.38, 10.4, 11.4, 8.9, 23.1][kind],
+    lean = [0.57, 1.26, 0.83, 1.71, 0.29, 0.32, 0.18, 0.15][kind]
+  const size = [0.95, 0.88, 0.93, 0.84, 1.05, 0.94, 0.55, 1.62][kind]
+  const bark = [0xb6a28b, 0xa69987, 0xc4ad90, 0xb5a080, 0xb7b3a0, 0x998a70, 0x778775, 0xc1b9ac][kind]
   const path: Joint[] = []
   for (const [t, width] of [
     [-0.057, 0.328],
@@ -132,17 +132,63 @@ function palm(seed: number, lod: boolean) {
   }
   limb(b, path, lod ? 6 : 13, bark, true)
   const top = path[path.length - 1]
-  const count = [19, 18, 21, 17, 23][kind]
+  // Jerivá and juçara have different crownshafts and fruit from coconut palms.
+  if (kind === 7)
+    limb(
+      b,
+      [
+        [top[0], height - 2.12, top[2], 0.298],
+        [top[0], height - 0.94, top[2], 0.361],
+        [top[0], height + 0.48, top[2], 0.213],
+      ],
+      11,
+      0x5c8842,
+    )
+  if (kind === 6)
+    limb(
+      b,
+      [
+        [top[0], height - 1.29, top[2], 0.109],
+        [top[0], height - 0.24, top[2], 0.138],
+        [top[0], height + 0.44, top[2], 0.063],
+      ],
+      7,
+      0x749246,
+    )
+  if ((kind === 5 || kind === 6) && !lod) {
+    for (let j = 0; j < 4; j++) {
+      const x = Math.cos(j * 2.4),
+        z = Math.sin(j * 2.4)
+      for (let k = 0; k < 7; k++) {
+        const y = height - 0.31 - k * 0.092
+        const u = top[0] + x * (0.27 + 0.04 * k),
+          v = top[2] + z * (0.27 + 0.04 * k)
+        limb(
+          b,
+          [
+            [u, y - 0.083, v, 0.024],
+            [u, y, v, 0.09 - 0.006 * k],
+            [u, y + 0.08, v, 0.025],
+          ],
+          5,
+          kind === 5 ? 0xda9326 : 0x352040,
+        )
+      }
+    }
+  }
+  const count = [19, 18, 21, 17, 23, 26, 14, 23][kind]
   for (let l = 0; l < count; l++) {
     const age = l / (count - 1)
     const a = l * 2.4 + r() * 0.21,
       dx = Math.cos(a),
       dz = Math.sin(a)
-    const reach = (2.55 + 0.97 * r() + 1.14 * Math.sin(age * 3.36)) * (kind === 4 ? 0.93 : 1)
-    const arc = 3.5 + r() * 0.84,
-      fall = 1.02 + age * 5.42 + r() * 0.38
+    const reach =
+      (2.55 + 0.97 * r() + 1.14 * Math.sin(age * 3.36)) *
+      (kind === 7 ? 1.22 : kind === 6 ? 0.7 : kind === 5 ? 0.89 : kind === 4 ? 0.93 : 1)
+    const arc = (kind === 7 ? 5.5 : kind === 5 ? 4.7 : kind === 6 ? 3.88 : 3.5) + r() * 0.84,
+      fall = (kind === 5 ? 1.9 : 1.02) + age * (kind === 6 ? 4.35 : 5.42) + r() * 0.38
     const twist = r() * 0.75 - 0.375
-    const width = 0.58 + r() * 0.27
+    const width = (kind === 6 ? 0.39 : 0.58) + r() * 0.27
     const shade =
       age > 0.878
         ? kind === 1 || l % 2 === 1
@@ -153,7 +199,7 @@ function palm(seed: number, lod: boolean) {
     for (let j = 0; j <= segments; j++) {
       const t = j / segments
       const midY = top[1] - 0.31 * age + arc * t - fall * t * t
-      const bend = 0.18 * Math.sin(t * 3.75) * twist
+      const bend = (kind === 5 ? 0.46 : 0.18) * Math.sin(t * 3.75) * twist
       for (const side of [-1, 0, 1]) {
         const w = width * side
         const pt: XYZ = [
@@ -169,7 +215,7 @@ function palm(seed: number, lod: boolean) {
       }
     }
   }
-  if (!lod)
+  if (!lod && kind < 5)
     for (let i = 0; i < 7; i++) {
       const a = i * 2.4,
         dx = Math.cos(a),
@@ -194,6 +240,102 @@ function palm(seed: number, lod: boolean) {
   return finish(b)
 }
 
+// Cecropia: stilt roots and rosettes of deeply divided leaves on long petioles.
+function embauba(lod: boolean) {
+  const b = new Batch(),
+    r = rng(510327)
+  const bark = 0xa6a691
+  limb(
+    b,
+    [
+      [0, -0.6, 0, 0.176],
+      [0, 1.35, 0, 0.145],
+      [0.21, 4.7, 0, 0.111],
+      [0.09, 6.2, 0.11, 0.083],
+      [0.33, 9.3, 0.1, 0.047],
+    ],
+    lod ? 5 : 9,
+    bark,
+  )
+  if (!lod)
+    for (let j = 0; j < 5; j++) {
+      const u = Math.sin(j * 2.4),
+        v = Math.cos(j * 2.4)
+      limb(
+        b,
+        [
+          [0, 1.57, 0.01, 0.068],
+          [u * 0.44, 0.77, v * 0.44, 0.053],
+          [u * 0.68, -0.29, v * 0.68, 0.035],
+        ],
+        5,
+        bark,
+      )
+    }
+  for (let j = 0; j < 6; j++) {
+    const a = j * 2.4,
+      radius = j === 5 ? 0 : 1.74 + 0.43 * r()
+    const x = 0.33 + Math.cos(a) * radius,
+      z = 0.1 + Math.sin(a) * radius,
+      y = j === 5 ? 9.3 : 6.52 + j * 0.45
+    if (j < 5)
+      limb(
+        b,
+        [
+          [0.15, 4.85 + j * 0.48, 0.05, 0.082],
+          [x * 0.77, y - 1.56, z * 0.77, 0.067],
+          [x, y, z, 0.039],
+        ],
+        5,
+        bark,
+      )
+    for (let k = 0; k < (lod ? 6 : 11); k++) {
+      const az = k * 2.4 + a,
+        dx = Math.cos(az),
+        dz = Math.sin(az)
+      const size = (0.48 + 0.22 * r()) * (lod ? 1.24 : 1)
+      const ox = x + dx * size * 1.24,
+        oz = z + dz * size * 1.24,
+        oy = y + 0.6 - k * 0.094
+      if (!lod)
+        limb(
+          b,
+          [
+            [x, y - 0.18 - k * 0.05, z, 0.018],
+            [ox, oy, oz, 0.011],
+          ],
+          3,
+          0x849c52,
+        )
+      const n = lod ? 6 : 9
+      for (let l = 0; l < n; l++) {
+        const t = az + (l * tau) / n,
+          u = Math.cos(t),
+          v = Math.sin(t),
+          scale = size * (0.75 + 0.26 * Math.cos(t - az))
+        const tone = (l + k) % 3 ? 0x528945 : 0x739e59
+        const w = scale * (lod ? 0.42 : 0.29)
+        const base = b.p.length / 3
+        b.point(ox, oy, oz, tone, 5, 0.5, 0, 0.3)
+        for (const side of [-1, 1])
+          b.point(
+            ox + u * scale * 0.56 + side * w * v,
+            oy - 0.066,
+            oz + v * scale * 0.56 - side * w * u,
+            tone,
+            5,
+            0.5 + side * 0.5,
+            0.53,
+            0.6,
+          )
+        b.point(ox + u * scale, oy - (0.19 + 0.1 * r()) * scale, oz + v * scale, tone, 5, 0.5, 1, 1)
+        b.ix.push(base, base + 1, base + 3, base, base + 3, base + 2)
+      }
+    }
+  }
+  return finish(b)
+}
+
 // The profiles vary crown height, spread, branch habit and foliage colors.
 // Flowering pink and yellow ipê are illustrative accents, not survey attributes.
 const species = [
@@ -204,8 +346,12 @@ const species = [
   { spread: 0.82, height: 0.93, bark: 0xa18f78, shadow: 0x396028, sun: 0x84a438, spray: 2 },
   { spread: 0.98, height: 1.07, bark: 0x826c59, shadow: 0x295335, sun: 0x648939, spray: 2 },
   { spread: 1.01, height: 1.02, bark: 0x807765, shadow: 0x254525, sun: 0x639439, spray: 0 },
+  // Quaresmeira and pau-ferro.
+  { spread: 0.89, height: 0.93, bark: 0x826e5e, shadow: 0x234c34, sun: 0x649247, spray: 2 },
+  { spread: 1.36, height: 1.36, bark: 0xc7b99c, shadow: 0x234e2c, sun: 0x95b956, spray: 1 },
 ]
 function crown(seed: number, lod: boolean) {
+  if (seed === 9) return embauba(lod)
   const b = new Batch()
   const info = species[seed % species.length]
   const r = rng(Math.imul(seed + 97, 1327081))
@@ -243,7 +389,7 @@ function crown(seed: number, lod: boolean) {
   }
   if (!lod && (seed === 0 || seed === 6)) bromeliad(b, trunk[4], seed)
   const broad = spread > 1.1
-  const arms = 5 + (seed % 2)
+  const arms = seed === 8 ? 8 : 5 + (seed % 2)
   for (let i = 0; i < arms; i++) {
     // Geometry streams are independent of level of detail. Losing a small
     // twig at distance never changes the parent branch or crown silhouette.
@@ -253,7 +399,8 @@ function crown(seed: number, lod: boolean) {
       dz = Math.sin(a)
     const fork = trunk[4 + (i % 3)]
     const dist = (1.36 + random() * 1.42) * spread
-    const tipY = (5.31 + random() * 1.18 + (i > arms - 3 ? 1.63 : 0)) * height
+    const tipY =
+      seed === 8 ? 7.8 + random() * 1.24 : (5.31 + random() * 1.18 + (i > arms - 3 ? 1.63 : 0)) * height
     const tip: Joint = [fork[0] + dx * dist, tipY, fork[2] + dz * dist, 0.033]
     const elbow: Joint = [
       fork[0] + dx * dist * 0.47 + 0.211 * dz,
@@ -285,7 +432,7 @@ function crown(seed: number, lod: boolean) {
           up = Math.sin(inclination) * length * (broad ? 0.76 : 1)
         const w = length * (0.36 + 0.21 * needles())
         const pitch = (0.41 - needles()) * 0.69
-        const slot = info.spray === 2 ? (needles() < 0.44 ? 2 : 0) : info.spray
+        const slot = info.spray === 2 ? (needles() < (seed === 7 ? 0.74 : 0.44) ? 2 : 0) : info.spray
         const start: XYZ = [tx - cx * 0.073, ty - 0.14, tz - cz * 0.073]
         const end: XYZ = [tx + reach * cx, ty + up, tz + reach * cz]
         const offset = (v: XYZ, s: number): XYZ => [v[0] - cz * w * s, v[1] + pitch * s, v[2] + cx * w * s]
@@ -301,7 +448,7 @@ function crown(seed: number, lod: boolean) {
               v,
               paint,
               0.08 + 0.91 * v,
-              seed % species.length === 4 ? 3 : 2,
+              seed === 7 ? 3.4 : seed % species.length === 4 ? 3 : 2,
             )
           }
         b.ix.push(first, first + 1, first + 2, first + 2, first + 1, first + 3)
@@ -310,7 +457,7 @@ function crown(seed: number, lod: boolean) {
   }
   return finish(b)
 }
-export type Tree = [number, number, number, number, boolean]
+export type Tree = [number, number, number, number, boolean, number?]
 export class Nursery {
   cache = new Map<number, T.BufferGeometry>()
   mat: T.ShaderMaterial
@@ -323,12 +470,16 @@ export class Nursery {
   plant(list: Tree[], x: number, z: number, group: T.Group) {
     const batches = new Map<number, Tree[]>()
     for (const tree of list) {
-      const [px, , pz, , p] = tree
+      const [px, y, pz, , p] = tree
       const distance = Math.hypot(px - x, pz - z)
       if (distance > (p ? 310 : 166)) continue
       const seed = Math.abs(Math.imul(Math.round(px * 10), 173827) ^ Math.imul(Math.round(pz * 10), 518427))
-      const style = p ? seed % 5 : [0, 1, 6, 3, 2, 1, 0, 2, 3, 4, 6, 5, 2, 6, 0, 1, 3][seed % 17]
-      const key = (p ? 100 : 0) + (distance > (p ? 72 : 67) ? 10 : 0) + style
+      const choices =
+        y > 38
+          ? [9, 0, 6, 8, 1, 7, 106, 9, 3, 8, 2, 6, 105, 0, 9, 7, 3]
+          : [0, 1, 6, 3, 2, 105, 0, 2, 3, 4, 8, 5, 2, 6, 0, 7, 8, 106, 9, 7, 0]
+      const style = tree[5] ?? (p ? 100 + (seed % 6) : choices[seed % choices.length])
+      const key = (distance > (p ? 72 : 67) ? 10 : 0) + style
       if (!batches.has(key)) batches.set(key, [])
       batches.get(key)!.push(tree)
     }

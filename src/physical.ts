@@ -34,6 +34,8 @@ varying vec3 paint,local;
 varying vec2 tag,st;
 uniform sampler2D shopAtlas;
 uniform sampler2D localShops;
+uniform sampler2D shopRooms;
+uniform sampler2D shopSpecialists;
 uniform sampler2D asphalt;
 uniform sampler2D asphalt_n;
 uniform sampler2D paving;
@@ -188,6 +190,7 @@ void main(){
     spec=.38;
   }else if(k>29.5&&k<30.5){
     vec2 uv=(vec2(mod(tag.y,2.),15.-floor(tag.y*.5))+st)/vec2(2.,16.);
+    uv.y=.25+.75*uv.y;
     float ink=texture2D(streetAtlas,uv).r;
     col=mix(vec3(.054,.232,.458),vec3(1.,1.,.946),ink);
     emit=.23+ink*.61;
@@ -209,6 +212,44 @@ void main(){
     col=vec3(.031,.038,.047)+.055*vec3(blob);
   }else if(k>4.5&&k<5.5){
     col*=.5+.64*texture2D(noiseTex,P.xz*.37).r;
+  }else if(k>42.5&&k<43.5){
+    float radius=length(st-.5);
+    if(radius>.497)discard;
+    vec2 uv=(vec2(mod(tag.y,8.),3.-floor(tag.y/8.))+st)*vec2(.125,.0625);
+    float printInk=texture2D(streetAtlas,uv).r;
+    col=mix(mix(vec3(.97,.95,.91),vec3(.072),printInk),vec3(.805,.064,.054),smoothstep(.374,.384,radius));
+    spec=.25;
+    emit=.095;
+  }else if(k>41.5&&k<42.5){
+    float lamp=1.-smoothstep(.33,.46,length(fract(st)-.5));
+    col=mix(vec3(.21),paint,lamp);
+    emit=lamp*(1.-day)*3.6;
+  }else if(k>40.5&&k<41.5){
+    vec2 cell=fract(st);
+    float bars=step(.72,cell.x);
+    col=mix(paint*.52,vec3(.59,.605,.562),max(bars,step(.81,cell.y)));
+  }else if(k>39.5&&k<40.5){
+    vec2 seat=fract(st);
+    float shell=smoothstep(.02,.13,min(seat.x,1.-seat.x))*smoothstep(.025,.21,seat.y);
+    vec2 tile=floor(st);
+    float n=fract(sin(dot(tile,vec2(27.4,61.2)))*937.42);
+    col=mix(paint*.49,mix(paint,vec3(.93,.96,.9),n*.43),shell);
+    if(st.x<1.2)col=vec3(.49+.16*step(.26,seat.y));
+  }else if(k>38.5&&k<39.5){
+    vec3 ray=normalize(P-cameraPosition);
+    vec2 view=vec2(dot(ray.xz,vec2(norm.z,-norm.x)),ray.y);
+    vec2 tile=vec2(mod(tag.y,4.),3.-mod(floor(tag.y*.25),4.));
+    // Apparent recess behind the mullions. Limit the mip footprint to
+    // prevent neighbouring businesses bleeding through at grazing angles.
+    vec2 windowUV=st*vec2(.80,.79)+vec2(.10,.105)+view*vec2(.071,.068);
+    vec2 coords=(tile+windowUV)*.25;
+    float lod=clamp(log2(max(1.,313.*max(length(dFdx(st)),length(dFdy(st))))),0.,3.);
+    vec3 photo=tag.y<15.5?textureLod(shopRooms,coords,lod).rgb:textureLod(shopSpecialists,coords,lod).rgb;
+    float edge=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
+    col=photo*(.64+.36*smoothstep(0.,.058,edge));
+    spec=.18;
+    enamel=.42;
+    emit=.24;
   }else if(k>37.5&&k<38.5){
     vec2 tile=fract(vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y)*5.);
     vec2 p=abs(tile-.5);
@@ -253,6 +294,7 @@ void main(){
       result+=clearcoat*(.054+.14*grazing)*day;
       result*=.97+.08*texture2D(noiseTex,P.xz*2.4).b;
     }
+    if(k>38.5&&k<39.5)result=col*(.77+.085*day);
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
     result+=pow(max(dot(ref,sunDir),0.),24.)*(1.-weather.x)*day*vec3(.33,.279,.214);
@@ -332,7 +374,7 @@ export function surfaces(onLoaded: () => void) {
     'QUITANDA',
     'PIZZARIA',
     'G E L A T O',
-    'ÓTICA',
+    'M O D A',
     'RESTAURANTE',
     'BARBEARIA',
   ]
@@ -354,12 +396,14 @@ export function surfaces(onLoaded: () => void) {
   result.localShops = { value: tex }
   const labels = document.createElement('canvas')
   labels.width = 1024
-  labels.height = 1536
+  labels.height = 2048
   const streetAtlas = new T.CanvasTexture(labels)
   streetAtlas.anisotropy = 8
   result.streetAtlas = { value: streetAtlas }
   result.signalClock = { value: 0 }
   const loader = new T.TextureLoader()
+  result.shopRooms = { value: loader.load('/materials/shop-interiors.png', onLoaded) }
+  result.shopSpecialists = { value: loader.load('/materials/shop-specialists.png', onLoaded) }
   for (const name of [
     'sky',
     'asphalt',
@@ -403,6 +447,21 @@ export function writeSigns(texture: T.CanvasTexture, names: string[]) {
     ctx.strokeRect(x + 9, y + 8, 494, 80)
     ctx.fillText(n.replace(/^Avenida /, 'Av. ').replace(/^Rua /, 'R. '), x + 256, y + 51, 456)
   })
+  // Bottom quarter of the existing atlas contains the regulatory digits.
+  if (!texture.userData.plates) {
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 1536, 1024, 512)
+    ctx.fillStyle = '#fff'
+    for (let i = 0; i < 24; i++) {
+      const u = 64 + (i % 8) * 128,
+        v = 1600 + Math.floor(i / 8) * 128
+      ctx.font = 'bold 61px Arial, sans-serif'
+      ctx.fillText(String((i + 1) * 5), u, v - 4, 84)
+      ctx.font = 'bold 16px Arial, sans-serif'
+      ctx.fillText('km/h', u, v + 26)
+    }
+    texture.userData.plates = true
+  }
   texture.needsUpdate = true
 }
 

@@ -1,3 +1,4 @@
+import { type Court, type Facility, courtPaint } from './espacos'
 import { Traffic } from './traffic'
 import * as T from 'three'
 import type { City } from './city'
@@ -6,7 +7,7 @@ import { Roads, at } from './roads'
 import { Parking } from './vehicle'
 import { Nursery } from './trees'
 import { physical, writeSigns, writeShops } from './physical'
-import { type Strip, walkWidth } from './surface'
+import { type Strip } from './surface'
 import { StreetMap } from './streetMap'
 import type { RoadTile } from './paving.worker'
 const mapSize = 1024
@@ -26,6 +27,8 @@ export class Avenue extends StreetMap {
   ctx: CanvasRenderingContext2D
   center = new T.Vector2(Infinity, Infinity)
   last = new T.Vector2(Infinity, Infinity)
+  courts: Court[] = []
+  amenities: Facility[] = []
   coastal = true
   ready = false
   busy = false
@@ -97,7 +100,7 @@ export class Avenue extends StreetMap {
     }
   }
 
-  rebuild({ segments, g, geo, scene, coastal }: RoadTile, x: number, z: number) {
+  rebuild({ segments, g, geo, scene, coastal, cuts }: RoadTile, x: number, z: number) {
     // Swap collision, textures and geometry in the same animation frame. All
     // clipping, placement, facade modelling and triangle sorting is complete.
     this.clear()
@@ -128,19 +131,42 @@ export class Avenue extends StreetMap {
           ctx.stroke()
         }
       }
-    ctx.lineCap = 'butt'
+    // Use the actual mitered polygons, sidewalk limits and curved corners.
+    // A centerline stroke leaves triangular terrain fins on bends and ramps.
     ctx.globalCompositeOperation = 'lighter'
-    function mask(s: Strip) {
-      if (s.road.kind < 0) return
-      const bridge = s.road.kind === 1
-      ctx.strokeStyle = bridge ? '#00ff00' : '#ff0000'
-      ctx.lineWidth = bridge ? s.road.width + 0.7 : Math.max(0.5, s.road.width + 2 * walkWidth(s) - 0.24)
+    ctx.fillStyle = '#ff0000'
+    for (let i = 0; i < cuts.length;) {
+      const n = cuts[i++]
       ctx.beginPath()
-      ctx.moveTo(s.a, s.b)
-      ctx.lineTo(...at(s, s.length, 0))
-      ctx.stroke()
+      ctx.moveTo(cuts[i++], cuts[i++])
+      for (let j = 1; j < n; j++) ctx.lineTo(cuts[i++], cuts[i++])
+      ctx.closePath()
+      ctx.fill()
     }
-    for (const s of segments) mask(s)
+    this.courts = scene.courts
+    this.amenities = scene.amenities
+    const table = this.city.shared.fieldFrames.value as Float32Array
+    table.fill(0)
+    ctx.globalCompositeOperation = 'lighten'
+    scene.courts.forEach((row, i) => {
+      const [px, pz, angle, l, w, sport] = row
+      table.set([px, pz, Math.cos(angle), Math.sin(angle), l, w, sport, courtPaint(row)], 8 * i)
+      ctx.save()
+      ctx.translate(px, pz)
+      ctx.rotate(angle)
+      ctx.fillStyle = 'rgb(0,' + (i + 12) + ',0)'
+      ctx.fillRect(-l / 2 - 0.75, -w / 2 - 0.75, l + 1.5, w + 1.5)
+      ctx.restore()
+    })
+    ctx.strokeStyle = '#00ff00'
+    for (const s of segments)
+      if (s.road.kind === 1) {
+        ctx.lineWidth = s.road.width + 0.34
+        ctx.beginPath()
+        ctx.moveTo(s.a, s.b)
+        ctx.lineTo(...at(s, s.length, 0))
+        ctx.stroke()
+      }
     ctx.globalCompositeOperation = 'source-over'
 
     for (const car of scene.parked) this.parking.add(...car)

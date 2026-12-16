@@ -223,3 +223,24 @@ export function carrinho(b: Batch, x: number, y: number, z: number, angle: numbe
       b.bar(p, pt(0.16 + 0.144 * (i % 3), i < 3 ? -0.124 : 0.115, 1.315), 0.054, i % 2 ? 0xf7a512 : 0x71404f)
   }
 }
+
+// R-19 speed plates. The route supplies the number, the curb supplies the location.
+export function speedPlate(b: Batch, x: number, y: number, z: number, angle: number, limit: number) {
+  const c = Math.cos(angle),
+    s = Math.sin(angle)
+  const point = (u: number, h: number, v: number): XYZ => [x + u * c - s * v, y + h, z + u * s + c * v]
+  b.bar(point(0, -0.15, 0), point(0, 2.61, 0), 0.042, 0x979995, 3)
+  b.bar(point(0, 2.48, 0.035), point(0, 2.48, 0.078), 0.36, 0x787d7c, 3)
+  const r = 0.362
+  b.quad(
+    point(-r, 2.48 - r, 0.081),
+    point(r, 2.48 - r, 0.081),
+    point(r, 2.48 + r, 0.081),
+    point(-r, 2.48 + r, 0.081),
+    0xffffff,
+    43,
+    1,
+    1,
+    limit / 5 - 1,
+  )
+}

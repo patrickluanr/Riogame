@@ -220,11 +220,89 @@ uniform float roads;
 uniform float showRoads;
 uniform float imagery;
 uniform float isOuter;
+// The green channel below the deck mask indexes a compact table of local
+// playing surfaces. Evaluate markings on the terrain itself to avoid z fighting.
+uniform vec4 fieldFrames[88];
+float courtLine(float d,float aa,float w){
+ return (1.-smoothstep(max(0.,w-aa),w+aa,abs(d)))*min(1.,w/aa);
+}
+vec3 playingSurface(int id,vec3 under,vec3 grain,float aa){
+ vec4 f=fieldFrames[id*2], metrics=fieldFrames[id*2+1];
+ vec2 axis=f.zw, v=P.xz-f.xy;
+ vec2 local=vec2(dot(v,axis),dot(v,vec2(-axis.y,axis.x)));
+ vec2 size=metrics.xy;
+ vec2 q=abs(local)/size;
+ if(max(q.x,q.y)>.5)return under;
+ float sport=metrics.z,material=metrics.w;
+ vec3 col;
+ if(material<.5){
+   float bands=sin(local.x/size.x*37.6991);
+   col=vec3(.235,.441,.208)*(.94+.053*smoothstep(-.06,.06,bands));
+ }else if(material<1.5){
+   col=mix(vec3(.81,.711,.551),under,.32);
+ }else if(material<2.5){
+   col=vec3(.655,.345,.212);
+ }else if(material<3.5){
+   col=vec3(.377,.412,.42);
+ }else if(material<4.5){
+   col=vec3(.125,.39,.31);
+ }else{
+   col=vec3(.151,.398,.437);
+ }
+ vec2 halfSize=size*.48;
+ bool tennis=sport==2.;
+ if(tennis)halfSize=min(halfSize,vec2(11.885,5.485));
+ vec2 p=abs(local), edge=halfSize-p;
+ float stroke=clamp(.0023*size.y,.04,.072);
+ float line=courtLine(min(edge.x,edge.y),aa,stroke);
+ if(tennis){
+   if(min(edge.x,edge.y)>0.){
+     if(material==4.)col=vec3(.176,.394,.537);
+     line=max(line,courtLine(p.y-.75*halfSize.y,aa,.038));
+     float service=halfSize.x*.538;
+     if(p.y<.75*halfSize.y)line=max(line,courtLine(p.x-service,aa,.038));
+     if(p.x<service)line=max(line,courtLine(p.y,aa,.038));
+   }
+ }else if(sport==3.){
+   vec2 b=p/halfSize*vec2(14.,7.5);
+   float dist=length(b-vec2(12.425,0.));
+   float mark=min(abs(length(b)-1.8),b.x);
+   mark=min(mark,abs(length(b-vec2(8.2,0.))-1.8));
+   mark=min(mark,abs(max(8.2-b.x,b.y-2.45)));
+   mark=min(mark,b.x>12.4?abs(b.y-6.6):abs(dist-6.6));
+   if(min(edge.x,edge.y)>0.){
+     if(dist>6.6|| (b.x>8.2&&b.y<2.45))col=mix(col,vec3(.68,.284,.153),.73);
+     line=max(line,courtLine(mark,aa*15./size.y,.055));
+   }
+ }else if(sport==4.||sport==5.){
+   if(edge.y>0.&&sport==4.)line=max(line,courtLine(p.x-halfSize.x*.333,aa,.053));
+ }else if(min(edge.x,edge.y)>0.){
+   float mid=min(halfSize.x*.185,halfSize.y*.32);
+   float mark=min(p.x,abs(length(p)-mid));
+   mark=min(mark,abs(max(edge.x-halfSize.x*.317,p.y-halfSize.y*.598)));
+   if(size.x>46.)mark=min(mark,abs(max(edge.x-halfSize.x*.105,p.y-halfSize.y*.272)));
+   vec2 penalty=vec2(edge.x-halfSize.x*.21,p.y);
+   if(edge.x>halfSize.x*.317)mark=min(mark,abs(length(penalty)-mid));
+   mark=min(mark,abs(length(edge)-min(1.,mid*.17)));
+   line=max(line,courtLine(mark,aa,stroke));
+   line=max(line,courtLine(length(penalty),aa,stroke*2.));
+ }
+ vec3 chalk=sport==5.?vec3(.055,.17,.49):vec3(.945,.934,.862);
+ col=mix(col,chalk,line*.966);
+ return col*(.79+grain.g*.47)*(1.-weather.y*.13);
+}
+
 void main(){
   if(P.y<0.05)discard;
+  int field=-1;
+  float aaField=clamp(max(fwidth(P.x),fwidth(P.z))*.52,.004,.54);
   vec2 groundUV=(P.xz-cut.xy)/max(1.,cut.z)+.5;
   if(cut.z>0.&&all(greaterThan(groundUV,vec2(0.)))&&all(lessThan(groundUV,vec2(1.)))){
     vec3 mask=texture2D(cutMap,groundUV).rgb;
+    if(mask.g>.01 && mask.g<.32){
+      ivec2 cell=ivec2(groundUV*vec2(textureSize(cutMap,0)));
+      field=int(floor(texelFetch(cutMap,cell,0).g*255.+.5))-12;
+    }
     if(mask.r>.5 || (mask.b>.001 && P.y<mask.b*255.))discard;
   }
   vec2 uv=(P.xz-corner)/2000.;
@@ -290,10 +368,16 @@ void main(){
   float route=0.;
   if(roads>.5 && showRoads>.5){
     route=texture2D(streets,uv).r;
+    // Fade satellite-scale markings where the full street mesh is active.
+    if(cut.z>0.)route*=smoothstep(265.,350.,length(P.xz-cut.xy));
     vec3 pavement=mix(vec3(.35,.36,.355),vec3(.66,.64,.56),smoothstep(.885,.989,route));
     a=mix(a,pavement,smoothstep(.04,.57,route)*.89);
   }
   norm=normalize(norm+(micro.abg-.5)*(.09+.8*green+.73*rock));
+  if(field>=0 && field<44){
+    vec3 paint=playingSurface(field,a,texture2D(noiseTex,P.xz*.55).rgb,aaField);
+    a=mix(a,paint,1.-smoothstep(200.,255.,length(cameraPosition-P)));
+  }
   vec3 result=lit(a,norm,occult(P,norm));
   result+=vec3(.99,.58,.245)*route*.67*(1.-day);
   gl_FragColor=vec4(aerial(result),1.);
@@ -361,7 +445,7 @@ void main(){
   float kind=dim.z;
   // Green is the footprint of active street-level bridge strips. Suppress
   // just the approximate aerial deck here, preserving the separate piers.
-  if(abs(kind-5.25)<.01&&cut.z>0.){
+  if(abs(kind-5.25)<.01&&cut.z>0.&&norm.y>.6){
     vec2 uv=(P.xz-cut.xy)/cut.z+.5;
     if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))&&texture2D(cutMap,uv).g>.35)discard;
   }

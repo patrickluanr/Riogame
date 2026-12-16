@@ -89,7 +89,9 @@ export function gradeAt(g: Grade, x: number, z: number) {
 }
 export function roadHeight(g: Grade, s: Strip, x: number, z: number, t: number) {
   if (!s.road.kind) return gradeAt(g, x, z) + rise(s)
-  const u = bound(t, 0, 0.999999) * (s.heights.length - 1),
+  const lateral = (z - s.b) * s.dx - (x - s.a) * s.dz
+  const station = chainage(s, (x - s.a) * s.dx + (z - s.b) * s.dz, lateral)
+  const u = bound(station / s.length, 0, 0.999999) * (s.heights.length - 1),
     i = Math.floor(u)
   return s.heights[i] + (s.heights[i + 1] - s.heights[i]) * (u - i)
 }
@@ -105,10 +107,19 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     const off = p.dist - s.road.width / 2
     const h = roadHeight(g, s, x, z, p.t)
     // Keep drivers on their own deck at a grade-separated crossing.
-    const penalty = Number.isFinite(reference) ? Math.max(0, Math.abs(h - reference) - 1.2) * 4 : 0
+    const penalty = Number.isFinite(reference)
+      ? Math.max(0, Math.abs(h - reference) - 0.55) * 8
+      : s.road.kind
+        ? 1.5
+        : 0
+    const beyond = Math.max(
+      0,
+      Math.abs((x - s.a) * s.dx + (z - s.b) * s.dz - s.length * 0.5) - s.length * 0.5,
+    )
     const score =
       (s.road.kind < 0 && !Number.isFinite(reference) ? 1 : 0) +
       penalty +
+      Math.min(3, beyond) * 0.68 +
       off +
       (off > 0 ? 0 : s.road.tier < 0 ? 0.15 : -1)
     if (score >= best) continue

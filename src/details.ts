@@ -1,3 +1,4 @@
+import { decks } from './decks'
 import * as T from 'three'
 import type { City } from './city'
 type Vec = [number, number, number]
@@ -23,8 +24,8 @@ class Parts {
     for (let i = 0; i < (idx?.count ?? pos.count); i++) this.indices.push(start + (idx?.getX(i) ?? i))
     g.dispose()
   }
-  box(dim: Vec, at: Vec, kind = 6) {
-    this.shape(new T.BoxGeometry(...dim), at, kind)
+  box(dim: Vec, at: Vec, kind = 6, yaw = 0) {
+    this.shape(new T.BoxGeometry(...dim), at, kind, yaw)
   }
   bar(a: Vec, b: Vec, r: number, kind = 6) {
     const v = new T.Vector3(...a),
@@ -149,77 +150,39 @@ export async function details(city: City) {
   group.name = 'bridges'
   group.visible = city.roads
   city.root.add(group)
-  const bridges: [number, [number, number][]][] = await fetch('/data/bridges.json').then((r) => r.json())
+  // The distant mesh and local collision use identical elevation samples.
+  // Keep the soffit and supports when the pavement replaces the top face.
   const sections = new Map<number, Parts>()
-  for (const [width, line] of bridges) {
-    const [x0, z0] = line[0]
-    const id = Math.floor(x0 / 4000) + 100 * Math.floor(z0 / 4000)
-    if (!sections.has(id)) sections.set(id, new Parts())
-    const part = sections.get(id)!
-    const bay = width >= 10 && x0 > 23500 && x0 < 35700 && z0 > -6230 && z0 < -4620
-    const d = line.reduce(
-      (r, [x, z], k) => (k ? r + Math.hypot(x - line[k - 1][0], z - line[k - 1][1]) : 0),
-      0,
-    )
-    if (d < 3) continue
-    const last = line[line.length - 1]
-    const left = city.ground(x0, z0) + 1.1,
-      right = city.ground(...last) + 1.1
-    let length = 0
-    // Bridge axes come from OSM. Interpolate deck clearance only along those axes.
-    function height(x: number, s: number) {
-      if (bay) return 22 + 51 * Math.max(0, 1 - Math.abs(x - 29600) / 2230)
-      return T.MathUtils.lerp(left, right, s / d) + Math.min(4, d * 0.032) * Math.sin((Math.PI * s) / d)
-    }
+  for (const [width, , , , line] of Object.values(await decks())) {
     for (let i = 1; i < line.length; i++) {
-      const [ax, az] = line[i - 1],
-        [bx, bz] = line[i]
-      const dx = bx - ax,
-        dz = bz - az
-      const len = Math.hypot(dx, dz)
-      if (len < 0.1) continue
-      const m = Math.ceil(len / (bay ? 82 : 55)),
-        nx = (-dz / len) * width * 0.5,
-        nz = (dx / len) * width * 0.5
+      const [x, z, h, base] = line[i],
+        [ax, az] = line[i - 1]
+      const id = Math.floor(x / 650) + 200 * Math.floor(z / 650)
+      if (!sections.has(id)) sections.set(id, new Parts())
+      const part = sections.get(id)!
+      const depth = width > 10 ? 1.35 : 0.72
       const start = part.vertices.length / 3
-      const piers: Vec[] = []
-      const depth = bay ? 3 : 1
-      for (let k = 0; k <= m; k++) {
-        const x = ax + (dx * k) / m,
-          z = az + (dz * k) / m,
-          y = height(x, length + (len * k) / m)
+      for (const k of [i - 1, i]) {
+        const [u, v, y] = line[k],
+          prev = line[Math.max(0, k - 1)],
+          next = line[Math.min(line.length - 1, k + 1)]
+        const dx = next[0] - prev[0],
+          dz = next[1] - prev[1],
+          scale = (width * 0.5) / Math.max(0.001, Math.hypot(dx, dz))
         for (const sign of [-1, 1])
           for (const level of [0, -depth]) {
-            part.vertices.push(x + nx * sign, y + level, z + nz * sign)
+            part.vertices.push(u - dz * scale * sign, y + level - 0.06, v + dx * scale * sign)
             part.attrs.push(0, 0, 5.25)
           }
-        if (k) {
-          const a = start + 4 * k
-          part.indices.push(
-            a,
-            a - 4,
-            a + 2,
-            a - 4,
-            a - 2,
-            a + 2,
-            a,
-            a + 1,
-            a - 4,
-            a - 4,
-            a + 1,
-            a - 3,
-            a + 2,
-            a - 2,
-            a + 3,
-            a + 3,
-            a - 2,
-            a - 1,
-          )
-          if (bay && len / m > 30 && Math.abs(x - 29600) > 135) piers.push([x, y, z])
-        }
       }
-      for (const [x, y, z] of piers) part.box([4, y, 4], [x, y * 0.5 - depth, z], 5)
-      length += len
+      for (const j of [0, 2, 4, 2, 6, 4, 0, 4, 1, 1, 4, 5, 2, 3, 6, 3, 7, 6, 1, 5, 3, 3, 5, 7])
+        part.indices.push(start + j)
+      if (base !== null) {
+        const s = Math.min(2.2, width * 0.28),
+          top = h - depth - 0.35
+        part.box([s, top - base, s], [x, (top + base) * 0.5, z], 5)
+        part.box([width * 0.74, 0.68, s + 0.28], [x, top, z], 5, -Math.atan2(z - az, x - ax) - Math.PI * 0.5)
+      }
     }
   }
   for (const batch of sections.values()) group.add(batch.mesh(city.buildingMat))

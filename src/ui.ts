@@ -1,3 +1,5 @@
+import type { Facility } from './espacos'
+import { pitch } from './maracana'
 import { read } from './data'
 import {
   createElement,
@@ -59,10 +61,13 @@ export function interfaceFor(w: World) {
     find = el('find') as HTMLInputElement,
     sun = el('sun') as HTMLInputElement
   const places = el('places')
-  type Spot = [string, number, number]
+  type Spot = [string, number, number, number?]
   let index: Spot[] = []
   const quick: Spot[] = [
     ['Praia de Copacabana', 26352.1, 5360.49],
+    ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
+    ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
+    ['Jardim Botânico · Palmeiras', 21995.8, 5275.2, Math.PI * 0.5],
     ...destinations
       .filter((q) => q.name !== 'Copacabana')
       .map((q) => [q.name, q.anchor?.[0] ?? q.x, q.anchor?.[1] ?? q.z] as Spot),
@@ -72,18 +77,27 @@ export function interfaceFor(w: World) {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
+  let searchable: { spot: Spot; key: string }[] = []
+  function prepareSearch() {
+    searchable = [...quick, ...index].map((spot) => ({ spot, key: normalize(spot[0]) }))
+  }
+  prepareSearch()
   function list() {
     const query = normalize(find.value.trim())
     const result = query
-      ? [...quick, ...index]
-          .filter(([name]) => normalize(name).includes(query))
-          .sort(
-            (a, b) => Math.hypot(a[1] - g.pos.x, a[2] - g.pos.z) - Math.hypot(b[1] - g.pos.x, b[2] - g.pos.z),
-          )
+      ? searchable
+          .filter((row) => row.key.includes(query))
+          .map(({ spot, key }) => ({
+            spot,
+            priority: key === query ? 0 : key.startsWith(query) ? 1 : 2,
+            distance: (spot[1] - g.pos.x) ** 2 + (spot[2] - g.pos.z) ** 2,
+          }))
+          .sort((a, b) => a.priority - b.priority || a.distance - b.distance)
           .slice(0, 32)
+          .map((t) => t.spot)
       : quick
     places.replaceChildren()
-    for (const [name, x, z] of result) {
+    for (const [name, x, z, yaw] of result) {
       const btn = document.createElement('button'),
         label = document.createElement('span')
       label.textContent = name
@@ -91,7 +105,8 @@ export function interfaceFor(w: World) {
       btn.onclick = () => {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
-        if (name === 'Praia de Copacabana') void g.enter(mode)
+        if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw)
+        else if (name === 'Praia de Copacabana') void g.enter(mode)
         else void g.enter(mode, { ...p.view, x, z })
       }
       places.append(btn)
@@ -116,8 +131,12 @@ export function interfaceFor(w: World) {
     el('resume').focus({ preventScroll: true })
     if (!loading) {
       loading = true
-      void Promise.all([fetch('/data/places.json').then((r) => r.json()), read('/data/lojas.bin')])
-        .then(([rows, bytes]) => {
+      void Promise.all([
+        fetch('/data/places.json').then((r) => r.json()),
+        read('/data/lojas.bin'),
+        read('/data/espacos.bin'),
+      ])
+        .then(([rows, bytes, outdoor]) => {
           index = rows.concat(
             JSON.parse(new TextDecoder().decode(bytes)).map(([x, z, n]: [number, number, string]) => [
               n,
@@ -125,6 +144,16 @@ export function interfaceFor(w: World) {
               z,
             ]),
           )
+          const nodes: Facility[] = JSON.parse(new TextDecoder().decode(outdoor))[0]
+          const names = new Set<string>()
+          for (const [x, z, kind, name] of nodes) {
+            if (!name || name === 'MetrôRio' || (kind !== 'metro' && kind !== 'bike')) continue
+            const title = (kind === 'metro' ? 'Metrô · ' : 'Bicicletas · ') + name
+            if (names.has(title)) continue
+            names.add(title)
+            index.push([title, x, z])
+          }
+          prepareSearch()
           list()
         })
         .catch(() => {
@@ -220,6 +249,31 @@ export function interfaceFor(w: World) {
     c.setTransform(sc, 0, 0, sc, 512 - a.center.x * sc, 512 - a.center.y * sc)
     c.fillStyle = '#101113ed'
     c.fillRect(a.center.x - 400, a.center.y - 400, 800, 800)
+    // Reuse the resident 5 m elevation cells to trace water on the radar.
+    const x0 = Math.floor(a.center.x / 5) * 5,
+      z0 = Math.floor(a.center.y / 5) * 5
+    c.fillStyle = '#283941'
+    for (let z = z0 - 245; z <= z0 + 245; z += 5) {
+      let start = Infinity
+      for (let x = x0 - 245; x <= x0 + 250; x += 5) {
+        if (x <= x0 + 245 && a.terrain(x, z) < 0.05) start = Math.min(start, x)
+        else if (start < x) {
+          c.fillRect(start - 2.5, z - 2.5, x - start, 5.25)
+          start = Infinity
+        }
+      }
+    }
+    for (const [x, z, angle, l, width] of a.courts) {
+      c.save()
+      c.translate(x, z)
+      c.rotate(angle)
+      c.fillStyle = '#38443f'
+      c.fillRect(-l * 0.5, -width * 0.5, l, width)
+      c.strokeStyle = '#626f64'
+      c.lineWidth = 1
+      c.strokeRect(-l * 0.48, -width * 0.48, l * 0.96, width * 0.96)
+      c.restore()
+    }
     for (const f of a.obstacles) {
       c.fillStyle = f.h > 25 ? '#48494b' : '#36373a'
       c.beginPath()
@@ -231,24 +285,35 @@ export function interfaceFor(w: World) {
       c.fill('evenodd')
     }
     c.lineCap = 'round'
-    for (const edge of [true, false])
-      for (const s of mapped) {
-        const tier = s.road.tier
-        c.strokeStyle = edge
-          ? '#101113'
-          : tier >= 3
-            ? '#e5e6e7'
-            : tier > 0
-              ? '#aaaeb1'
-              : tier === -1
-                ? '#78797c'
-                : '#656669'
-        c.lineWidth = Math.max(s.road.width, 2.7) + (edge ? 2 : 0)
-        c.beginPath()
-        c.moveTo(s.a, s.b)
-        c.lineTo(s.a + s.dx * s.length, s.b + s.dz * s.length)
-        c.stroke()
-      }
+    const layers = new Map<number, typeof mapped>()
+    for (const s of mapped) {
+      const level = s.road.kind === 1 ? Math.max(1, s.road.layer ?? 1) : s.road.kind
+      if (!layers.has(level)) layers.set(level, [])
+      layers.get(level)!.push(s)
+    }
+    for (const [level, lines] of [...layers].sort((a, b) => a[0] - b[0])) {
+      c.setLineDash(level < 0 ? [5, 6] : [])
+      for (const edge of [true, false])
+        for (const s of lines) {
+          const tier = s.road.tier
+          c.strokeStyle = edge
+            ? '#101113'
+            : tier >= 3
+              ? '#e5e6e7'
+              : tier > 0
+                ? '#aaaeb1'
+                : tier === -1
+                  ? '#78797c'
+                  : '#656669'
+          if (level < 0 && !edge) c.strokeStyle = '#7e8184'
+          c.lineWidth = Math.max(level < 0 ? 3 : s.road.width, 2.7) + (edge ? (level > 0 ? 4 : 2) : 0)
+          c.beginPath()
+          c.moveTo(s.a, s.b)
+          c.lineTo(s.a + s.dx * s.length, s.b + s.dz * s.length)
+          c.stroke()
+        }
+    }
+    c.setLineDash([])
   }
   const ctx = document.querySelector<HTMLCanvasElement>('#mini canvas')!.getContext('2d')!
   let previous = '',
@@ -279,6 +344,19 @@ export function interfaceFor(w: World) {
     ctx.scale(1.35, 1.35)
     ctx.translate(-g.pos.x, -g.pos.z)
     ctx.drawImage(localMap, a.center.x - 400, a.center.y - 400, 800, 800)
+    for (const [x, z, kind] of a.amenities) {
+      if (kind !== 'metro' && (kind !== 'bike' || g.driving)) continue
+      ctx.save()
+      ctx.translate(x, z)
+      ctx.rotate(g.yaw)
+      ctx.fillStyle = '#101113'
+      ctx.fillRect(-7, -7, 14, 14)
+      ctx.fillStyle = '#eee'
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 11px sans-serif'
+      ctx.fillText(kind === 'metro' ? 'M' : 'B', 0, 4)
+      ctx.restore()
+    }
     if (!g.driving && g.car.group.visible) {
       const pos = g.car.group.position
       ctx.fillStyle = 'white'

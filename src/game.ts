@@ -63,15 +63,16 @@ export function game(world: World) {
     terrain(x: number, z: number) {
       return { height: world.city.ground(x, z), fine: !!world.city.cells.get(zone(x, z))?.data }
     },
-    surface(x: number, z: number, driving = false) {
+    surface(x: number, z: number, driving = false, reference?: number) {
       if (!local(x, z)) return null
-      const s = streets.locate(x, z, driving)
+      const s = streets.locate(x, z, driving, reference)
       return {
         height: s.ground,
         offset: s.off,
         name: s.name,
         id: s.nearest?.road.id,
         lanes: s.nearest?.road.lanes,
+        speedLimitKmh: s.nearest?.road.speedLimit,
         bridge: s.nearest?.road.kind === 1,
         tunnel: s.nearest?.road.kind === -1,
       }
@@ -90,9 +91,14 @@ export function game(world: World) {
         })),
       }
     },
-    blocked(x: number, z: number, radius = 0.3) {
+    blocked(x: number, z: number, radius = 0.3, reference?: number) {
       if (!local(x, z)) return null
-      return streets.blocked(x, z, radius) || streets.traffic.blocked(x, z, radius)
+      if (reference !== undefined) {
+        const deck = streets.locate(x, z, true, reference)
+        if (deck.nearest?.road.kind)
+          return deck.off > -radius || streets.traffic.blocked(x, z, radius, reference)
+      }
+      return streets.blocked(x, z, radius) || streets.traffic.blocked(x, z, radius, reference)
     },
     tick(fn: (dt: number) => void) {
       world.ticks.add(fn)

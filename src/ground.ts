@@ -41,10 +41,12 @@ export class Ground {
   get driving() {
     return this.mode === 'drive'
   }
+  private spawnRoad?: number
   parkedYaw = 0
   slip = 0
   private insideCar(x: number, z: number) {
-    if (!this.car.group.visible || this.driving) return false
+    if (!this.car.group.visible || this.driving || Math.abs(this.car.group.position.y - this.pos.y) > 2.8)
+      return false
     const pos = this.car.group.position,
       dx = x - pos.x,
       dz = z - pos.z
@@ -55,12 +57,13 @@ export class Ground {
   get nearby() {
     return this.car.group.visible && this.pos.distanceTo(this.car.group.position) < 5.5
   }
-  async enter(mode: 'walk' | 'drive', target?: View) {
+  async enter(mode: 'walk' | 'drive', target?: View, fieldYaw?: number) {
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
     const current = this.pos.clone()
     const previous = this.mode
+    this.spawnRoad = undefined
 
     const rev = ++this.revision
     this.p.cancel()
@@ -78,14 +81,22 @@ export class Ground {
     const parking = !target && previous === 'drive' && !this.driving
     this.car.group.visible = this.driving || parking
     this.avenue.traffic.parked = parking ? this.car.group : undefined
-    if (!target && previous && previous !== mode) {
+    if (target && mode === 'walk' && fieldYaw !== undefined) {
+      this.pos.set(target.x, 0, target.z)
+      this.yaw = fieldYaw
+    } else if (!target && previous && previous !== mode) {
       this.pos.copy(current)
       if (mode === 'walk') {
         this.parkedYaw = this.yaw
         for (const d of [-1.85, 1.85, -2.6, 2.6]) {
           const x = current.x + Math.cos(this.yaw) * d,
             z = current.z + Math.sin(this.yaw) * d
-          if (!this.avenue.blocked(x, z, 0.36) && !this.avenue.traffic.blocked(x, z, 0.36)) {
+          const path = this.avenue.locate(x, z, false, current.y)
+          if (
+            Math.abs(path.ground - current.y) < 0.86 &&
+            (path.nearest?.road.kind ? path.off < -0.36 : !this.avenue.blocked(x, z, 0.36)) &&
+            !this.avenue.traffic.blocked(x, z, 0.36, current.y)
+          ) {
             this.pos.set(x, current.y, z)
             break
           }
@@ -100,6 +111,7 @@ export class Ground {
         if (rev !== this.revision) return
         if (found) {
           this.pos.set(found.x, 0, found.z)
+          this.spawnRoad = found.s.road.id
           this.yaw = found.bearing
         }
       }
@@ -110,6 +122,7 @@ export class Ground {
       if (rev !== this.revision) return
       if (found) {
         this.pos.set(found.x, 0, found.z)
+        this.spawnRoad = found.s.road.id
         this.yaw = found.bearing
       } else this.spawn()
     }
@@ -196,11 +209,12 @@ export class Ground {
       const collision = [-1.35, 0, 1.35].some((d) => {
         const u = nx + Math.sin(yaw) * d,
           w = nz - Math.cos(yaw) * d
-        if (next.nearest?.road.kind === -1 || on.nearest?.road.kind === -1) {
+        if (next.nearest?.road.kind || on.nearest?.road.kind) {
           const deck = block.locate(u, w, true, next.ground)
-          if (deck.nearest?.road.kind === -1) return deck.off > -0.92
+          if (deck.nearest?.road.kind)
+            return deck.off > -0.92 || block.traffic.blocked(u, w, 0.91, next.ground)
         }
-        return block.blocked(u, w, 0.921) || block.traffic.blocked(u, w, 0.91)
+        return block.blocked(u, w, 0.921) || block.traffic.blocked(u, w, 0.91, next.ground)
       })
       if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
         this.speed = 0
@@ -233,7 +247,9 @@ export class Ground {
               (k) => !block.blocked(x + Math.sin(this.yaw) * k, z - Math.cos(this.yaw) * k, 0.95),
             )
           : !block.blocked(x, z, 0.35) && !this.insideCar(x, z)
-      const returningBelow = block.locate(px, pz, car, this.pos.y).nearest?.road.kind === -1
+      const level = this.spawnRoad !== undefined ? block.spawnHeight(px, pz, this.spawnRoad) : this.pos.y
+      const keepLevel = level !== undefined && level > 0
+      const returningBelow = keepLevel && !!block.locate(px, pz, car, level).nearest?.road.kind
       if (!returningBelow && !safe(px, pz)) {
         search: for (let d = 1; d <= 25; d++)
           for (const dir of [1, -1])
@@ -249,8 +265,8 @@ export class Ground {
       }
       this.lastGround = NaN
       this.ridePitch = this.rideRoll = 0
-      this.pos.y = block.locate(this.pos.x, this.pos.z, car, returningBelow ? this.pos.y : NaN).ground
-      if (returningBelow) this.lastGround = this.pos.y
+      this.pos.y = block.locate(this.pos.x, this.pos.z, car, keepLevel ? level : NaN).ground
+      if (keepLevel) this.lastGround = this.pos.y
       this.wasReady = true
     }
     if (car) {
@@ -272,8 +288,8 @@ export class Ground {
           surface.ground < 0.06 ||
           Math.abs(surface.ground - this.pos.y) > 0.86 ||
           this.insideCar(x, z) ||
-          (surface.nearest?.road.kind === -1 ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
-          (surface.nearest?.road.kind !== -1 && block.traffic.blocked(x, z, 0.28))
+          (surface.nearest?.road.kind ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
+          block.traffic.blocked(x, z, 0.28, surface.ground)
         )
           return false
         this.pos.x = x

@@ -1,5 +1,15 @@
+import {
+  type Facility,
+  type Court,
+  publicSpaces,
+  footprint,
+  equipment,
+  furnishPoint,
+  inCourt,
+  maxCourts,
+} from './espacos'
 import { lineTunnel } from './tunnels'
-import { branding, type Shop } from './lojas'
+import { branding, interior, type Shop } from './lojas'
 import { Bucket } from './surface'
 import { Batch, type XYZ } from './mesh'
 import { closest, along, at, lanePoint, rng, bound, type Fixture } from './roads'
@@ -14,6 +24,7 @@ import {
   bollard,
   shelter,
   streetSign,
+  speedPlate,
 } from './furniture'
 import type { Tree } from './trees'
 import { file, read, parcels } from './data'
@@ -34,10 +45,13 @@ export class Streetscape extends StreetMap {
   cells = new Map<number, CellRef>()
   lights: XYZ[] = []
   terrain!: (x: number, z: number) => number
+  private fields = new Bucket<Court>()
+  private spaces?: ReturnType<typeof publicSpaces>
   private free(x: number, z: number, r: number, permit?: Strip) {
+    for (const q of this.fields.near(x, z)) if (inCourt(q, x, z, r)) return false
     if (this.blocked(x, z, r) || cornerDistance(this.index, x, z) < r + 0.12) return false
     for (const s of this.index.near(x, z)) {
-      if (s.road.kind || s === permit) continue
+      if (s.road.kind < 0 || s === permit) continue
       const d = closest(s, x, z).dist - s.road.width * 0.5
       if (d < r) return false
     }
@@ -133,14 +147,16 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, buildings, shops] = await Promise.all([
+    const [canopy, buildings, shops, spaces] = await Promise.all([
       this.canopy(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
       (this.shopIndex ??= this.loadShops()),
+      (this.spaces ??= publicSpaces()),
     ])
     return {
       canopy,
       shops,
+      spaces,
       obstacles: buildings.flatMap((list) =>
         list.filter((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.radius + 353) ** 2),
       ),
@@ -153,7 +169,7 @@ export class Streetscape extends StreetMap {
     items: Fixture[],
     g: Grade,
     geo: { crossings: (readonly [number, number])[] },
-    { canopy, obstacles, shops }: Awaited<ReturnType<Streetscape['prepare']>>,
+    { canopy, obstacles, shops, spaces }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
     this.bind(segments, g, obstacles)
     const parked: Parked[] = []
@@ -184,6 +200,41 @@ export class Streetscape extends StreetMap {
         props.bar([a, h - 0.045, b], [a, h + 0.022, b], 0.56 * size, tone, 5)
         props.bar([a, h - 0.048, b], [a, h + 0.01, b], 0.618 * size, 0xb3aaa0, 15)
       }
+    }
+    this.fields = new Bucket<Court>()
+    const courts: Court[] = [],
+      amenities: Facility[] = []
+    const nearby = spaces.fields.near(x, z).map((row) => ({ row, d: Math.hypot(row[0] - x, row[1] - z) }))
+    for (const { row, d } of nearby.sort((a, b) => a.d - b.d)) {
+      if (d > 260 || courts.length >= maxCourts) break
+      const [u, v, a, l, w] = row
+      const c = Math.cos(a),
+        s = Math.sin(a)
+      let usable = true,
+        lo = Infinity,
+        hi = -Infinity
+      for (const i of [-0.47, 0, 0.47])
+        for (const j of [-0.47, 0, 0.47]) {
+          const px = u + c * i * l - s * j * w,
+            pz = v + s * i * l + c * j * w
+          const h = ground(px, pz)
+          lo = Math.min(lo, h)
+          hi = Math.max(hi, h)
+          if (h < 0.15 || !this.free(px, pz, 0.13)) usable = false
+        }
+      if (!usable || hi - lo > Math.max(1.42, l * 0.054)) continue
+      const r = Math.hypot(l, w) * 0.5 + 6
+      this.fields.add(row, u - r, v - r, u + r, v + r)
+      courts.push(row)
+      equipment(props, row, ground, (x, z, r) => this.register(x, z, r), d < 119 + l * 0.5)
+    }
+    const sites = spaces.nodes.near(x, z)
+    // Keep the imperial palms in their surveyed rows at Jardim Botânico.
+    for (const [px, pz, kind] of sites) {
+      if (kind !== 'imperial' || Math.hypot(x - px, z - pz) > 220 || !this.free(px, pz, 0.46)) continue
+      const size = 0.93 + 0.15 * rng(Math.floor(px * 1537))()
+      trees.push([px, ground(px, pz), pz, size, true, 107])
+      this.register(px, pz, 0.39 * size)
     }
     // Map fixtures have priority. Snap signal poles and bus shelters to the
     // correct side of the lane instead of placing them at the centerline.
@@ -228,6 +279,56 @@ export class Streetscape extends StreetMap {
         break
       }
     }
+    // Test the whole footprint against lanes, other furniture and building edges.
+    // Small offsets let curbside points clear the estimated road width.
+    for (const feature of sites) {
+      const [u, v, kind, label] = feature
+      const dist = Math.hypot(u - x, v - z)
+      if (kind === 'imperial' || dist > 207) continue
+      const [half, depth] = footprint[kind]
+      let angle = 0,
+        nearest = Infinity
+      for (const s of this.index.near(u, v)) {
+        if (s.road.kind) continue
+        const p = closest(s, u, v),
+          off = p.dist - s.road.width * 0.5
+        if (off >= nearest) continue
+        nearest = off
+        angle = Math.atan2(s.dz, s.dx) + (p.lateral > 0 ? Math.PI : 0)
+      }
+      const c = Math.cos(angle),
+        sn = Math.sin(angle)
+      const pad = Math.min(depth, half)
+      const steps = Math.ceil((half - pad) / pad)
+      const options = [[0, 0]]
+      if (nearest <= 2.5) options.push([0.64, 0], [1.28, 0], [1.85, 0])
+      if (kind === 'metro')
+        for (const r of [1.86, 3.4, 4.95, 6.35])
+          for (let k = 0; k < 12; k++)
+            options.push([r * Math.sin((k * Math.PI) / 6), r * Math.cos((k * Math.PI) / 6)])
+      for (const [shift, along] of options) {
+        const px = u + sn * shift + c * along,
+          pz = v - c * shift + sn * along
+        const h = this.locate(px, pz, false).ground
+        if (h < 0.22 || crossing(px, pz, half + 1.35)) continue
+        const circles: XYZ[] = []
+        for (let i = -steps; i <= steps; i++) {
+          const du = ((half - pad) * i) / Math.max(steps, 1)
+          const a = px + c * du,
+            b = pz + sn * du
+          if (!this.free(a, b, pad + 0.08) || Math.abs(this.locate(a, b, false).ground - h) > 0.17) break
+          circles.push([a, b, pad])
+        }
+        if (circles.length !== 2 * steps + 1) continue
+        furnishPoint(props, feature, px, h, pz, angle, dist < 70, signs)
+        amenities.push([px, pz, kind, label])
+        // Leave the passage between metro sign pillars open.
+        for (const [a, b, r] of circles)
+          if (kind !== 'metro' || Math.hypot(a - px, b - pz) > 0.72) this.register(a, b, r)
+        break
+      }
+    }
+    const plates: [number, number, number][] = []
     for (const s of segments) {
       const r = s.road,
         w = r.width / 2,
@@ -264,6 +365,7 @@ export class Streetscape extends StreetMap {
                   (q) =>
                     q.road.kind === 1 &&
                     q.road.id !== r.id &&
+                    Math.abs(roadHeight(g, q, u, v, closest(q, u, v).t) - rail((t + to) / 2, 0)[1]) < 1.8 &&
                     closest(q, u, v).dist < q.road.width * 0.5 + 0.1,
                 )
             )
@@ -279,6 +381,23 @@ export class Streetscape extends StreetMap {
       }
       if (sidewalk) {
         const beach = waterfront(s)
+        if (r.speedLimit)
+          furnish(235, 27, (d, i) => {
+            const side = r.one || i % 2 === 0 ? 1 : -1
+            const [px, pz] = at(s, d, side * (w + 0.58))
+            if (!this.free(px, pz, 0.51, s) || !this.open(px, pz, 1.62) || crossing(px, pz, w + 4)) return
+            if (plates.some(([u, v, k]) => k === r.speedLimit && Math.hypot(u - px, v - pz) < 112)) return
+            speedPlate(
+              props,
+              px,
+              height(s, px, pz) + 0.135,
+              pz,
+              heading + (side > 0 ? 0 : Math.PI),
+              r.speedLimit!,
+            )
+            this.register(px, pz, 0.109)
+            plates.push([px, pz, r.speedLimit!])
+          })
         furnish(beach ? 29 : 39, 6, (d, i) => {
           const side = r.one ? 1 : i % 2 ? 1 : -1
           const [px, pz] = at(s, d, side * (w + 0.55))
@@ -409,6 +528,8 @@ export class Streetscape extends StreetMap {
 
     return {
       trees,
+      courts,
+      amenities,
       parked,
       signs,
       names,
@@ -492,6 +613,7 @@ export class Streetscape extends StreetMap {
     const accents = [0x176a65, 0x315273, 0xac4828, 0xc37e22, 0x3a6442, 0x1b3b47, 0x9d2f39, 0x3b4856, 0x706053]
     const rail = [0x62787c, 0x325357, 0x445366, 0x8b9384, 0x446a69, 0x655f54]
     for (const f of this.obstacles) {
+      if (f.h === 25.4 && f.v.length === 744 && f.v[0] === 21644.4 && f.v[1] === -1191.5) continue
       const range = Math.hypot(x - f.x, z - f.z)
       if (range > f.radius + 260 || f.radius < 3.1 || f.h < 2.37) continue
       const v = f.v
@@ -681,6 +803,25 @@ export class Streetscape extends StreetMap {
             const category = Math.floor(rng0() * 16)
             if (local) skin(0, out + 0.078, h, w - 0.094, 0.614, accent, 37, names.push(local) - 1)
             else skin(0, out + 0.078, h, w - 0.094, 0.614, trim, 28, category)
+            // Recess a lit shopfront behind the physical window frames. Restrict
+            // each projection to a single storefront instead of tiling the photo.
+            const opening = Math.min(ht - 0.25, canopy ? ht - 0.88 : ht - 0.25)
+            const roomWidth = Math.min(width - 0.61, opening * 2.25)
+            const slot = interior(local, category)
+            skin(0, 0.053, door + 0.12 + opening * 0.5, roomWidth, opening, 0xffffff, 39, slot)
+            for (const sign of [-1, 1]) {
+              wallBox(
+                sign * roomWidth * 0.5,
+                0.08,
+                door + 0.12 + opening * 0.5,
+                0.082,
+                opening,
+                0.14,
+                0x323839,
+                3,
+              )
+            }
+            wallBox(0, 0.084, door + 0.12 + opening, roomWidth, 0.082, 0.17, 0x394244, 3)
             // Split display panes, a low tiled plinth and metal kick plates.
             for (const side of [-1, 1]) {
               const span = (width - 2.45) * 0.5

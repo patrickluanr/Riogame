@@ -19,3 +19,54 @@ export function branding([, , name, kind]: Shop): [number, number] {
   if (kind === 'cafe' || kind === 'bakery') return [0x6d3925, 0xffeac3]
   return [[0x0a5757, 0xb33b21, 0x23354c, 0x433129, 0x226046, 0x3b2e45][name.charCodeAt(0) % 6], 0xfff8e9]
 }
+
+// Row-major slots in the two generated interior sheets. Neighbouring retail
+// categories share a layout where the visible fixtures are similar.
+const rooms: Record<string, number> = {
+  bakery: 0,
+  pharmacy: 1,
+  pub: 2,
+  bar: 2,
+  books: 3,
+  cafe: 5,
+  fast_food: 6,
+  supermarket: 7,
+  convenience: 7,
+  florist: 8,
+  kiosk: 9,
+  greengrocer: 10,
+  ice_cream: 12,
+  clothes: 13,
+  restaurant: 14,
+  hairdresser: 15,
+  bank: 16,
+  bicycle: 17,
+  hardware: 18,
+  beauty: 19,
+  pet: 20,
+  shoes: 21,
+  furniture: 22,
+  optician: 23,
+  mobile_phone: 24,
+  electronics: 24,
+  laundry: 25,
+  jewelry: 26,
+  sports: 27,
+  cosmetics: 28,
+  mall: 29,
+  department_store: 29,
+  variety_store: 7,
+  butcher: 30,
+  beverages: 31,
+}
+export function interior(shop: Shop | undefined, category: number) {
+  if (!shop) return category
+  const [, , name, kind] = shop
+  if (['fast_food', 'restaurant', 'cafe', 'kiosk'].includes(kind)) {
+    if (/pizza|pizzaria/i.test(name)) return 11
+    if (/aça[ií]|suco|vitamina/i.test(name)) return 4
+    if (/sorvete|gelato/i.test(name)) return 12
+    if (/coco\b/i.test(name)) return 9
+  }
+  return rooms[kind] ?? category
+}

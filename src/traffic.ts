@@ -136,15 +136,20 @@ export class Traffic {
       return { s, x, z, station }
     }
   }
-  private skip(x: number, z: number, except?: Driver, clearance = 4.98) {
-    return this.agents.some((d) => d !== except && near(x, z, d.x, d.z, clearance))
+  private height(pt: { s: Strip; x: number; z: number }) {
+    return this.avenue.trackHeight?.(pt.s, pt.x, pt.z) ?? this.avenue.locate(pt.x, pt.z, true).ground
   }
-  blocked(x: number, z: number, margin: number) {
+  private skip(x: number, z: number, except?: Driver, clearance = 4.98) {
+    return this.agents.some(
+      (d) => d !== except && (!except || Math.abs(except.y - d.y) < 2.8) && near(x, z, d.x, d.z, clearance),
+    )
+  }
+  blocked(x: number, z: number, margin: number, height?: number) {
     if (!this.enabled || !this.root.visible) return false
     return this.agents.some((d) => {
       const vx = x - d.x,
         vz = z - d.z
-      if (vx * vx + vz * vz > 36) return false
+      if ((height !== undefined && Math.abs(d.y - height) > 2.8) || vx * vx + vz * vz > 36) return false
       const a = Math.sin(d.yaw),
         c = Math.cos(d.yaw)
       return Math.abs(vx * a - vz * c) < 2.24 + margin && Math.abs(vx * c + vz * a) < 0.966 + margin
@@ -153,7 +158,7 @@ export class Traffic {
   seed(lines: Strip[], cx: number, cz: number) {
     this.paths.clear()
     for (const s of lines) {
-      if (s.road.tier < 1 || s.road.kind || s.road.lanes < 2 || s.road.width < 5.8) continue
+      if (s.road.tier < 1 || s.road.kind < 0 || s.road.lanes < 2 || s.road.width < 5.8) continue
       if (!this.paths.has(s.road.id)) this.paths.set(s.road.id, [])
       this.paths.get(s.road.id)!.push(s)
     }
@@ -191,7 +196,7 @@ export class Traffic {
         if (
           [0, 3, 7, 13, 21, 32, 47].some((l) => {
             const hit = this.sample(path, distance + direction * l, lane)
-            return !hit || this.avenue.blocked(hit.x, hit.z, 1.26)
+            return !hit || (!hit.s.road.kind && this.avenue.blocked(hit.x, hit.z, 1.26))
           })
         )
           continue
@@ -201,12 +206,12 @@ export class Traffic {
           lane,
           distance,
           direction,
-          speed: limit * 0.75,
+          speed: Math.min(limit, (r.speedLimit ?? 120) / 3.6) * 0.75,
           limit,
           style,
           x,
           z,
-          y: this.avenue.locate(x, z, true).ground,
+          y: this.height(start),
           yaw: along(s) + (direction < 0 ? Math.PI : 0),
           s,
         })
@@ -214,10 +219,13 @@ export class Traffic {
       }
     }
   }
-  update(dt: number, x: number, z: number) {
+  update(dt: number, x: number, z: number, height?: number) {
     const parked = this.parked
-    const occupied = (u: number, v: number, r: number) =>
-      near(u, v, x, z, r) || (parked?.visible && near(u, v, parked.position.x, parked.position.z, r))
+    const occupied = (u: number, v: number, r: number, y: number) =>
+      ((height === undefined || Math.abs(y - height) < 2.8) && near(u, v, x, z, r)) ||
+      (parked?.visible &&
+        Math.abs(parked.position.y - y) < 2.8 &&
+        near(u, v, parked.position.x, parked.position.z, r))
     if (!this.enabled || !this.root.visible) return false
     for (const m of this.meshes) m.count = 0
     let changed = false
@@ -244,30 +252,33 @@ export class Traffic {
         const pt = next(d)
         if (
           !pt ||
-          occupied(pt.x, pt.z, 5.43) ||
+          occupied(pt.x, pt.z, 5.43, driver.y) ||
           this.skip(pt.x, pt.z, driver) ||
-          this.avenue.blocked(pt.x, pt.z, 1.21)
+          (!pt.s.road.kind && this.avenue.blocked(pt.x, pt.z, 1.21))
         ) {
           stop = true
           break
         }
       }
-      driver.speed = bound(driver.speed + dt * (stop ? -8.5 : 2.8), 0, driver.limit)
+      const cruise = Math.min(driver.limit, (driver.s?.road.speedLimit ?? 120) / 3.6)
+      driver.speed = stop
+        ? Math.max(0, driver.speed - dt * 8.5)
+        : driver.speed + bound(cruise - driver.speed, -4.2 * dt, 2.8 * dt)
       const ds = dt * driver.speed
       const pt = next(ds)
       if (
         ds > 0 &&
         pt &&
-        !occupied(pt.x, pt.z, 4.75) &&
+        !occupied(pt.x, pt.z, 4.75, driver.y) &&
         !this.skip(pt.x, pt.z, driver) &&
-        !this.avenue.blocked(pt.x, pt.z, 1.16)
+        (pt.s.road.kind || !this.avenue.blocked(pt.x, pt.z, 1.16))
       ) {
         driver.id = pt.s.road.id
         driver.distance = pt.station
         driver.x = pt.x
         driver.z = pt.z
         driver.s = pt.s
-        driver.y = this.avenue.locate(pt.x, pt.z, true).ground
+        driver.y = this.height(pt)
         const nose = next(1.42),
           rear = next(-1.42)
         driver.yaw =
@@ -281,14 +292,7 @@ export class Traffic {
         idx = m.count++
       const nose = next(1.45),
         rear = next(-1.45)
-      const grade =
-        nose && rear
-          ? Math.atan2(
-              this.avenue.locate(nose.x, nose.z, true).ground -
-                this.avenue.locate(rear.x, rear.z, true).ground,
-              2.9,
-            )
-          : 0
+      const grade = nose && rear ? Math.atan2(this.height(nose) - this.height(rear), 2.9) : 0
       rotation.setFromEuler(euler.set(bound(grade, -0.24, 0.24), -driver.yaw, 0, 'YXZ'))
       m.setMatrixAt(
         idx,

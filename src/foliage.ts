@@ -160,13 +160,18 @@ const fragmentShader =
   void main(){
     vec3 norm=normalize(N);
     vec3 base=pigment;
-    if(dim.x>3.5){
+    if(dim.x>4.5){
+      if(!gl_FrontFacing)norm=-norm;
+      float vein=1.-smoothstep(.004,.043,abs(st.x-.5));
+      base=mix(base,vec3(.67,.759,.645),smoothstep(.05,.77,-norm.y)*.78);
+      base*=.8+.31*st.y+.24*vein;
+    }else if(dim.x>3.5){
       base*=.64+.51*st.y+.11*pow(1.-abs(st.x*2.-1.),9.);
       norm=normalize(vec3(.65*norm.x,.49+.45*abs(norm.y),.65*norm.z));
     }else if(dim.x>.5){
       vec3 sprig=detail();
       float petal=smoothstep(.82,.97,sprig.g);
-      vec3 flower=dim.x>2.5?vec3(.985,.681,.107):vec3(.842,.522,.797);
+      vec3 flower=dim.x>3.2?vec3(.681,.239,.817):dim.x>2.5?vec3(.985,.681,.107):vec3(.842,.522,.797);
       base=mix(base,flower,petal);
       base=mix(base,vec3(.266,.228,.139),sprig.b*.74);
       base*=.32+sprig.r*1.03;
@@ -179,6 +184,10 @@ const fragmentShader =
       vec3 grain=texture2D(bark,st*vec2(1.27,.48)).rgb;
       vec3 grooves=texture2D(noiseTex,st*vec2(.89,.068)).rgb-.5;
       norm=normalize(norm+grooves*.53);
+      if(dim.y< -1.5){
+        float spot=texture2D(noiseTex,vec2(st.x*.78,st.y*.23)).r;
+        base=mix(base*vec3(.51,.53,.47),base*1.17,smoothstep(.45,.51,spot));
+      }
       float band=fract(st.y*5.1+grain.r*.35+.066*sin(st.x*6.283));
       float scar=smoothstep(.0,.12,band)*(1.-smoothstep(.69,1.,band));
       base*=.4+grain*1.24;
