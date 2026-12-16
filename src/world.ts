@@ -1,3 +1,4 @@
+import { RenderResolution } from './resolution'
 import { ipanemaWalk } from './showroom'
 import { rioSun } from './solar'
 import { pitch, stadium } from './maracana'
@@ -97,6 +98,9 @@ export class World {
   private waterOnly = new T.Scene()
   private invalidShadow = true
   private pending = false
+  private readonly resolution: RenderResolution
+  private deviceRatio = 0
+  private fullFrame = false
   constructor(el: HTMLCanvasElement) {
     const r = (this.renderer = new T.WebGLRenderer({
       canvas: el,
@@ -105,7 +109,6 @@ export class World {
       alpha: false,
       preserveDrawingBuffer: true,
     }))
-    r.setPixelRatio(Math.min(2, window.devicePixelRatio))
     const gl = r.getContext()
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
@@ -139,6 +142,9 @@ export class World {
     this.pedestrians = new Pedestrians(this.pilot.ground.avenue)
     this.scene.add(this.lighting.lamps, this.drops, this.pedestrians.group)
     const params = new URLSearchParams(location.search)
+    const fixed = params.get('resolution')
+    const ratio = fixed === 'full' ? 2 : Number(fixed)
+    this.resolution = new RenderResolution(ratio >= 1 && ratio <= 2 ? ratio : undefined)
     const climate = params.get('weather'),
       time = params.get('time')
     if (climate && Object.hasOwn(climates, climate)) this.setWeather(climate as Weather)
@@ -152,12 +158,22 @@ export class World {
     this.camera.fov = w / h < 0.86 ? 62 : 49
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
-    this.renderer.setSize(w, h, false)
-    this.uniforms.screenHeight.value = h * this.renderer.getPixelRatio()
+    if (this.deviceRatio !== window.devicePixelRatio) {
+      this.deviceRatio = window.devicePixelRatio
+      this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow)
+    }
+    this.resolution.reset()
+    this.resizeMainBuffer()
     const wetScale = Math.min(1, 640 / Math.max(w, h))
     this.wetTarget.setSize(Math.round(w * wetScale), Math.round(h * wetScale))
     this.mirror.setSize(Math.min(900, w), Math.min(650, h))
     this.dirty = this.redraw = true
+  }
+  private resizeMainBuffer() {
+    // The canvas CSS and HUD stay at their original size. Three.js updates
+    // its viewport as well as the default framebuffer in one operation.
+    this.renderer.setDrawingBufferSize(innerWidth, innerHeight, this.resolution.ratio)
+    this.uniforms.screenHeight.value = this.renderer.domElement.height
   }
   setWeather(name: Weather) {
     if (!Object.hasOwn(climates, name)) throw new Error('Unknown weather preset')
@@ -367,7 +383,11 @@ export class World {
     const dt = clamp((now - this.last) * 0.001, 0.001, 0.1)
     this.last = now
     this.pilot.update(dt, now)
-    if (this.pilot.paused && this.frames) return
+    if (this.pilot.paused && this.frames) {
+      this.fullFrame = false
+      this.resolution.reset()
+      return
+    }
     for (const tick of this.ticks) {
       tick(dt)
       this.redraw = true
@@ -483,6 +503,15 @@ export class World {
       this.uniforms.wetPlane.value = -1000
     }
     if (now * 0.001 - this.uniforms.skySeconds.value > (this.slow ? 0.6 : 0.125)) this.redraw = true
+    const full = change || this.redraw
+    const continuous = full && this.fullFrame && !document.hidden
+    if (this.resolution.sample(now, continuous)) {
+      this.resizeMainBuffer()
+      // Resizing clears the preserved buffer. Redraw the city and depth
+      // together before the water-only path can reuse them.
+      this.redraw = true
+    }
+    this.fullFrame = full && !document.hidden
     if (change || this.redraw || now - this.lastFrame > (this.slow ? 400 : 32)) {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001

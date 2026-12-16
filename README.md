@@ -34,6 +34,9 @@ A standard gamepad uses the triggers for acceleration and braking, the left stic
 
 Try [a sunset drive after rain](http://localhost:3000/?weather=clearing&time=17.3#drive) or [a hood view](http://localhost:3000/?camera=hood#drive). Valid URL weather values are `clear`, `mist`, `rain` and `clearing`. Time is a decimal hour from 5 to 20. The weather is simulated locally. The sun direction uses Rio's latitude and longitude with Brasília time (UTC−3). It defaults to 5 August 2024, the date of the satellite imagery. Use `?date=2024-12-21&time=18` to see the evening sun in summer.
 
+The 3D canvas adapts to sustained changes in rendering cadence. On high-density touch screens it starts at 1.5× pixel density and can move between 1× and the device limit, capped at 2×. The HUD keeps its CSS resolution. For direct comparisons use `?resolution=1` for a fixed 1× or `?resolution=full` for the original device density capped at 2×.
+
+
 [Walk along Rua Vinícius de Moraes in Ipanema](http://localhost:3000/?start=ipanema&time=17.25) to inspect the storefronts at dusk. Move sideways across the windows to see how counters and merchandise occlude the back wall. The window shader traces the view through a room sized to the opening, with distinct floor, side walls, ceiling lights and display surfaces. Generated images supply detail for the back wall and merchandise.
 
 The pause menu also takes you onto the Maracanã pitch, to the beach volleyball courts at Ipanema or to the palms of Jardim Botânico. These three stops switch to walking. F returns to a car on a nearby road. Try [a pitch-side start](http://localhost:3000/?start=maracana) or search for Metrô and Bicicletas to find mapped station areas. The radar draws tunnels with dashed lines, stacks flyovers by level and labels metro signs with M. B marks cycle docks when walking.
