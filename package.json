@@ -26,12 +26,12 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/earcut": "^3.0.0",
+    "@types/earcut": "^3.2.4",
     "@types/three": "^0.187.0",
     "ktx2-encoder": "^0.6.0",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.3"
   },
   "private": true,
   "packageManager": "npm@10.9.4"
