@@ -24,7 +24,7 @@ export const maxCourts = 44
 // Look up the full frame, even when a field or a row of racks crosses a tile seam.
 export async function publicSpaces() {
   const [nodes, fields]: [Facility[], Court[]] = JSON.parse(
-    new TextDecoder().decode(await read('/data/espacos.bin')),
+    new TextDecoder().decode(await read('data/espacos.bin')),
   )
   function index<T extends Facility | Court>(rows: T[], radius: number) {
     const bucket = new Bucket<T>(250)
