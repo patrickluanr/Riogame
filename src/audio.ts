@@ -1,1 +1,204 @@
-Ly8gU3ludGhlc2l6ZWQgZmxpZ2h0IGF1ZGlvOiBlbmdpbmUsIHByb3AsIHdpbmQsIHN0YWxsIGhvcm4gYW5kIGltcGFjdHMuCi8vIFplcm8gYXNzZXRzOyB0aGUgY29udGV4dCBpcyBjcmVhdGVkIG9uIHRoZSBmaXJzdCB1c2VyIGdlc3R1cmUgb25seS4KCi8vIFB1cmUgcGFyYW1ldGVyIG1hcHBpbmcsIGV4cG9ydGVkIHNvIHRlc3RzIGNhbiBwaW4gdGhlIHJhbmdlcyB3aXRob3V0IGFuCi8vIEF1ZGlvQ29udGV4dC4KZXhwb3J0IGNvbnN0IGVuZ2luZVJwbSA9ICh0aHJvdHRsZTogbnVtYmVyLCBmbHlpbmc6IGJvb2xlYW4pID0+CiAgZmx5aW5nID8gNjUwICsgdGhyb3R0bGUgKiAyMDUwIDogMApleHBvcnQgY29uc3QgZmlyaW5nRnJlcXVlbmN5ID0gKHJwbTogbnVtYmVyKSA9PiBycG0gLyAzMApleHBvcnQgY29uc3QgZW5naW5lR2FpbkZvciA9ICh0aHJvdHRsZTogbnVtYmVyLCBmbHlpbmc6IGJvb2xlYW4pID0+CiAgZmx5aW5nID8gMC4wNSArIHRocm90dGxlICogMC4xNiA6IDAKZXhwb3J0IGNvbnN0IGVuZ2luZUZpbHRlckZvciA9ICh0aHJvdHRsZTogbnVtYmVyKSA9PiA0MDAgKyB0aHJvdHRsZSAqIDE1MDAKZXhwb3J0IGNvbnN0IHdpbmRHYWluRm9yID0gKHNwZWVkOiBudW1iZXIsIGFjdGl2ZTogYm9vbGVhbiwgY3Jhc2hlZDogYm9vbGVhbikgPT4KICAhYWN0aXZlIHx8IGNyYXNoZWQgPyAwIDogTWF0aC5taW4oMC4yMiwgKHNwZWVkIC8gOTUpICoqIDIgKiAwLjIyKQpleHBvcnQgY29uc3Qgd2luZEZpbHRlckZvciA9IChzcGVlZDogbnVtYmVyKSA9PiA0MDAgKyBzcGVlZCAqIDIyCmV4cG9ydCBjb25zdCBob3JuR2FpbkZvciA9IChzdGFsbDogbnVtYmVyLCBhY3RpdmU6IGJvb2xlYW4sIHN0YXRlOiBzdHJpbmcpID0+CiAgYWN0aXZlICYmIHN0YXRlID09PSAnYWlyJyA/IHN0YWxsICogMC4wNDUgOiAwCgpleHBvcnQgY2xhc3MgRmxpZ2h0QXVkaW8gewogIHByaXZhdGUgY3R4PzogQXVkaW9Db250ZXh0CiAgcHJpdmF0ZSBtYXN0ZXI/OiBHYWluTm9kZQogIHByaXZhdGUgZW5naW5lR2Fpbj86IEdhaW5Ob2RlCiAgcHJpdmF0ZSBlbmdpbmVGaWx0ZXI/OiBCaXF1YWRGaWx0ZXJOb2RlCiAgcHJpdmF0ZSBvc2M6IHsgb3NjOiBPc2NpbGxhdG9yTm9kZTsgbXVsdDogbnVtYmVyIH1bXSA9IFtdCiAgcHJpdmF0ZSB3aW5kR2Fpbj86IEdhaW5Ob2RlCiAgcHJpdmF0ZSB3aW5kRmlsdGVyPzogQmlxdWFkRmlsdGVyTm9kZQogIHByaXZhdGUgaG9ybkdhaW4/OiBHYWluTm9kZQogIHByaXZhdGUgbXV0ZWQgPSBmYWxzZQogIHByaXZhdGUgcGF1c2VkID0gZmFsc2UKICBwcml2YXRlIG5vaXNlPzogQXVkaW9CdWZmZXIKICBwcml2YXRlIGxhc3RTdGF0ZSA9ICcnCiAgY29uc3RydWN0b3IoKSB7CiAgICBpZiAodHlwZW9mIHdpbmRvdyA9PT0gJ3VuZGVmaW5lZCcgfHwgdHlwZW9mIHdpbmRvdy5hZGRFdmVudExpc3RlbmVyICE9PSAnZnVuY3Rpb24nKSByZXR1cm4KICAgIGNvbnN0IHVubG9jayA9ICgpID0+IHsKICAgICAgdGhpcy5zdGFydCgpCiAgICAgIGlmICh0aGlzLmN0eCkgewogICAgICAgIHdpbmRvdy5yZW1vdmVFdmVudExpc3RlbmVyKCdwb2ludGVyZG93bicsIHVubG9jaykKICAgICAgICB3aW5kb3cucmVtb3ZlRXZlbnRMaXN0ZW5lcigna2V5ZG93bicsIHVubG9jaykKICAgICAgfQogICAgfQogICAgd2luZG93LmFkZEV2ZW50TGlzdGVuZXIoJ3BvaW50ZXJkb3duJywgdW5sb2NrKQogICAgd2luZG93LmFkZEV2ZW50TGlzdGVuZXIoJ2tleWRvd24nLCB1bmxvY2spCiAgICB3aW5kb3cuYWRkRXZlbnRMaXN0ZW5lcigna2V5ZG93bicsIChlKSA9PiB7CiAgICAgIGlmIChlLmNvZGUgIT09ICdLZXlNJyB8fCBlLnJlcGVhdCkgcmV0dXJuCiAgICAgIGNvbnN0IHRhcmdldCA9IGUudGFyZ2V0IGFzIEhUTUxFbGVtZW50IHwgbnVsbAogICAgICBpZiAodGFyZ2V0Py5jbG9zZXN0Py4oJ2lucHV0LCB0ZXh0YXJlYSwgc2VsZWN0LCBbY29udGVudGVkaXRhYmxlXScpKSByZXR1cm4KICAgICAgdGhpcy5tdXRlZCA9ICF0aGlzLm11dGVkCiAgICAgIGlmICh0aGlzLm1hc3RlciAmJiB0aGlzLmN0eCkKICAgICAgICB0aGlzLm1hc3Rlci5nYWluLnNldFRhcmdldEF0VGltZSh0aGlzLm11dGVkID8gMCA6IDAuOSwgdGhpcy5jdHguY3VycmVudFRpbWUsIDAuMDUpCiAgICB9KQogICAgaWYgKHR5cGVvZiBkb2N1bWVudCAhPT0gJ3VuZGVmaW5lZCcgJiYgdHlwZW9mIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIgPT09ICdmdW5jdGlvbicpCiAgICAgIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3Zpc2liaWxpdHljaGFuZ2UnLCAoKSA9PiB7CiAgICAgICAgaWYgKCF0aGlzLmN0eCkgcmV0dXJuCiAgICAgICAgaWYgKGRvY3VtZW50LmhpZGRlbikgdm9pZCB0aGlzLmN0eC5zdXNwZW5kKCkKICAgICAgICBlbHNlIGlmICghdGhpcy5wYXVzZWQpIHZvaWQgdGhpcy5jdHgucmVzdW1lKCkKICAgICAgfSkKICB9CiAgLy8gU2lsZW5jZSBldmVyeSBjb250aW51b3VzIHNvdXJjZSBpbW1lZGlhdGVseSAobGVhdmluZyBmbGlnaHQpLiBUaGUgbmV4dAogIC8vIHVwZGF0ZSgpIHdoaWxlIGZseWluZyByYW1wcyB0aGVtIGJhY2sgdXA7IHN0YXRlLXRyYW5zaXRpb24gYnVyc3RzIGFyZQogIC8vIHJlLWFybWVkIHNvIGEgbGF0ZXIgY3Jhc2ggc3RpbGwgc291bmRzLgogIHNpbGVuY2UoKSB7CiAgICB0aGlzLmxhc3RTdGF0ZSA9ICcnCiAgICBpZiAoIXRoaXMuY3R4KSByZXR1cm4KICAgIGNvbnN0IHQgPSB0aGlzLmN0eC5jdXJyZW50VGltZQogICAgdGhpcy5lbmdpbmVHYWluPy5nYWluLnNldFRhcmdldEF0VGltZSgwLCB0LCAwLjAzKQogICAgdGhpcy53aW5kR2Fpbj8uZ2Fpbi5zZXRUYXJnZXRBdFRpbWUoMCwgdCwgMC4wMykKICAgIHRoaXMuaG9ybkdhaW4/LmdhaW4uc2V0VGFyZ2V0QXRUaW1lKDAsIHQsIDAuMDMpCiAgfQogIHNldFBhdXNlZChwYXVzZWQ6IGJvb2xlYW4pIHsKICAgIHRoaXMucGF1c2VkID0gcGF1c2VkCiAgICBpZiAoIXRoaXMuY3R4KSByZXR1cm4KICAgIGlmIChwYXVzZWQpIHZvaWQgdGhpcy5jdHguc3VzcGVuZCgpCiAgICBlbHNlIGlmICh0eXBlb2YgZG9jdW1lbnQgPT09ICd1bmRlZmluZWQnIHx8ICFkb2N1bWVudC5oaWRkZW4pIHZvaWQgdGhpcy5jdHgucmVzdW1lKCkKICB9CiAgcHJpdmF0ZSBub2lzZUJ1ZmZlcihjdHg6IEF1ZGlvQ29udGV4dCkgewogICAgaWYgKHRoaXMubm9pc2UpIHJldHVybiB0aGlzLm5vaXNlCiAgICBjb25zdCBidWZmZXIgPSBjdHguY3JlYXRlQnVmZmVyKDEsIGN0eC5zYW1wbGVSYXRlICogMiwgY3R4LnNhbXBsZVJhdGUpCiAgICBjb25zdCBkYXRhID0gYnVmZmVyLmdldENoYW5uZWxEYXRhKDApCiAgICBsZXQgc2VlZCA9IDc2MzkxMgogICAgZm9yIChsZXQgaSA9IDA7IGkgPCBkYXRhLmxlbmd0aDsgaSsrKSB7CiAgICAgIHNlZWQgPSAoc2VlZCAqIDQ4MjcxKSAlIDIxNDc0ODM2NDcKICAgICAgZGF0YVtpXSA9IHNlZWQgLyAxMDczNzQxODI0IC0gMQogICAgfQogICAgdGhpcy5ub2lzZSA9IGJ1ZmZlcgogICAgcmV0dXJuIGJ1ZmZlcgogIH0KICBwcml2YXRlIHN0YXJ0KCkgewogICAgaWYgKHRoaXMuY3R4KSB7CiAgICAgIHZvaWQgdGhpcy5jdHgucmVzdW1lKCkKICAgICAgcmV0dXJuCiAgICB9CiAgICBjb25zdCBBQyA9IHdpbmRvdy5BdWRpb0NvbnRleHQKICAgIGlmICghQUMpIHJldHVybgogICAgY29uc3QgY3R4ID0gbmV3IEFDKCkKICAgIHRoaXMuY3R4ID0gY3R4CiAgICBjb25zdCBjb21wID0gY3R4LmNyZWF0ZUR5bmFtaWNzQ29tcHJlc3NvcigpCiAgICBjb21wLnRocmVzaG9sZC52YWx1ZSA9IC0xOAogICAgY29tcC5jb25uZWN0KGN0eC5kZXN0aW5hdGlvbikKICAgIHRoaXMubWFzdGVyID0gY3R4LmNyZWF0ZUdhaW4oKQogICAgdGhpcy5tYXN0ZXIuZ2Fpbi52YWx1ZSA9IHRoaXMubXV0ZWQgPyAwIDogMC45CiAgICB0aGlzLm1hc3Rlci5jb25uZWN0KGNvbXApCiAgICAvLyBFbmdpbmU6IGhhcm1vbmljIHN0YWNrIHRocm91Z2ggYSB0aHJvdHRsZS1zd2VwdCBsb3dwYXNzLCBBTSBhdCBibGFkZS1wYXNzLgogICAgdGhpcy5lbmdpbmVGaWx0ZXIgPSBjdHguY3JlYXRlQmlxdWFkRmlsdGVyKCkKICAgIHRoaXMuZW5naW5lRmlsdGVyLnR5cGUgPSAnbG93cGFzcycKICAgIHRoaXMuZW5naW5lRmlsdGVyLmZyZXF1ZW5jeS52YWx1ZSA9IDcwMAogICAgdGhpcy5lbmdpbmVHYWluID0gY3R4LmNyZWF0ZUdhaW4oKQogICAgdGhpcy5lbmdpbmVHYWluLmdhaW4udmFsdWUgPSAwCiAgICBjb25zdCBhbSA9IGN0eC5jcmVhdGVHYWluKCkKICAgIGFtLmdhaW4udmFsdWUgPSAwLjgyCiAgICBjb25zdCBsZm8gPSBjdHguY3JlYXRlT3NjaWxsYXRvcigpCiAgICBsZm8uZnJlcXVlbmN5LnZhbHVlID0gNDAKICAgIGNvbnN0IGxmb0dhaW4gPSBjdHguY3JlYXRlR2FpbigpCiAgICBsZm9HYWluLmdhaW4udmFsdWUgPSAwLjE4CiAgICBsZm8uY29ubmVjdChsZm9HYWluKQogICAgbGZvR2Fpbi5jb25uZWN0KGFtLmdhaW4pCiAgICBsZm8uc3RhcnQoKQogICAgdGhpcy5vc2MucHVzaCh7IG9zYzogbGZvLCBtdWx0OiAwIH0pCiAgICBmb3IgKGNvbnN0IFt0eXBlLCBtdWx0LCBnYWluXSBvZiBbCiAgICAgIFsnc2F3dG9vdGgnLCAyLCAwLjVdLAogICAgICBbJ3Nhd3Rvb3RoJywgMywgMC4yOF0sCiAgICAgIFsnc3F1YXJlJywgMSwgMC4yMl0sCiAgICBdIGFzIGNvbnN0KSB7CiAgICAgIGNvbnN0IG8gPSBjdHguY3JlYXRlT3NjaWxsYXRvcigpCiAgICAgIG8udHlwZSA9IHR5cGUKICAgICAgby5mcmVxdWVuY3kudmFsdWUgPSA2MCAqIG11bHQKICAgICAgY29uc3QgZyA9IGN0eC5jcmVhdGVHYWluKCkKICAgICAgZy5nYWluLnZhbHVlID0gZ2FpbgogICAgICBvLmNvbm5lY3QoZykKICAgICAgZy5jb25uZWN0KGFtKQogICAgICBvLnN0YXJ0KCkKICAgICAgdGhpcy5vc2MucHVzaCh7IG9zYzogbywgbXVsdCB9KQogICAgfQogICAgYW0uY29ubmVjdCh0aGlzLmVuZ2luZUZpbHRlcikKICAgIHRoaXMuZW5naW5lRmlsdGVyLmNvbm5lY3QodGhpcy5lbmdpbmVHYWluKQogICAgdGhpcy5lbmdpbmVHYWluLmNvbm5lY3QodGhpcy5tYXN0ZXIpCiAgICAvLyBXaW5kOiBmaWx0ZXJlZCBub2lzZSwgZ2FpbiBmb2xsb3dzIGFpcnNwZWVkIHNxdWFyZWQuCiAgICBjb25zdCBub2lzZSA9IHRoaXMubm9pc2VCdWZmZXIoY3R4KQogICAgY29uc3Qgd2luZFNyYyA9IGN0eC5jcmVhdGVCdWZmZXJTb3VyY2UoKQogICAgd2luZFNyYy5idWZmZXIgPSBub2lzZQogICAgd2luZFNyYy5sb29wID0gdHJ1ZQogICAgdGhpcy53aW5kRmlsdGVyID0gY3R4LmNyZWF0ZUJpcXVhZEZpbHRlcigpCiAgICB0aGlzLndpbmRGaWx0ZXIudHlwZSA9ICdiYW5kcGFzcycKICAgIHRoaXMud2luZEZpbHRlci5mcmVxdWVuY3kudmFsdWUgPSA2MDAKICAgIHRoaXMud2luZEZpbHRlci5RLnZhbHVlID0gMC42CiAgICB0aGlzLndpbmRHYWluID0gY3R4LmNyZWF0ZUdhaW4oKQogICAgdGhpcy53aW5kR2Fpbi5nYWluLnZhbHVlID0gMAogICAgd2luZFNyYy5jb25uZWN0KHRoaXMud2luZEZpbHRlcikKICAgIHRoaXMud2luZEZpbHRlci5jb25uZWN0KHRoaXMud2luZEdhaW4pCiAgICB0aGlzLndpbmRHYWluLmNvbm5lY3QodGhpcy5tYXN0ZXIpCiAgICB3aW5kU3JjLnN0YXJ0KCkKICAgIC8vIFN0YWxsIGhvcm46IGJ1enppbmcgc3F1YXJlIHdhdmUsIGdhaW4gZHJpdmVuIGJ5IHN0YWxsIGRlcHRoLgogICAgY29uc3QgaG9ybiA9IGN0eC5jcmVhdGVPc2NpbGxhdG9yKCkKICAgIGhvcm4udHlwZSA9ICdzcXVhcmUnCiAgICBob3JuLmZyZXF1ZW5jeS52YWx1ZSA9IDc0MAogICAgdGhpcy5ob3JuR2FpbiA9IGN0eC5jcmVhdGVHYWluKCkKICAgIHRoaXMuaG9ybkdhaW4uZ2Fpbi52YWx1ZSA9IDAKICAgIGhvcm4uY29ubmVjdCh0aGlzLmhvcm5HYWluKQogICAgdGhpcy5ob3JuR2Fpbi5jb25uZWN0KHRoaXMubWFzdGVyKQogICAgaG9ybi5zdGFydCgpCiAgfQogIHByaXZhdGUgYnVyc3QoZHVyOiBudW1iZXIsIGZyb206IG51bWJlciwgdG86IG51bWJlciwgZ2FpbjogbnVtYmVyLCB0eXBlOiBCaXF1YWRGaWx0ZXJUeXBlID0gJ2xvd3Bhc3MnKSB7CiAgICBpZiAoIXRoaXMuY3R4IHx8ICF0aGlzLm1hc3RlcikgcmV0dXJuCiAgICBjb25zdCBjdHggPSB0aGlzLmN0eCwKICAgICAgdCA9IGN0eC5jdXJyZW50VGltZQogICAgY29uc3Qgc3JjID0gY3R4LmNyZWF0ZUJ1ZmZlclNvdXJjZSgpCiAgICBzcmMuYnVmZmVyID0gdGhpcy5ub2lzZUJ1ZmZlcihjdHgpCiAgICBjb25zdCBmID0gY3R4LmNyZWF0ZUJpcXVhZEZpbHRlcigpCiAgICBmLnR5cGUgPSB0eXBlCiAgICBmLmZyZXF1ZW5jeS5zZXRWYWx1ZUF0VGltZShmcm9tLCB0KQogICAgZi5mcmVxdWVuY3kuZXhwb25lbnRpYWxSYW1wVG9WYWx1ZUF0VGltZShNYXRoLm1heCg0MCwgdG8pLCB0ICsgZHVyKQogICAgY29uc3QgZyA9IGN0eC5jcmVhdGVHYWluKCkKICAgIGcuZ2Fpbi5zZXRWYWx1ZUF0VGltZShnYWluLCB0KQogICAgZy5nYWluLmV4cG9uZW50aWFsUmFtcFRvVmFsdWVBdFRpbWUoMC4wMDEsIHQgKyBkdXIpCiAgICBzcmMuY29ubmVjdChmKQogICAgZi5jb25uZWN0KGcpCiAgICBnLmNvbm5lY3QodGhpcy5tYXN0ZXIpCiAgICBzcmMuc3RhcnQodCwgKHQgJSAxKSAqIDAuNSkKICAgIHNyYy5zdG9wKHQgKyBkdXIgKyAwLjA1KQogIH0KICB1cGRhdGUodGhyb3R0bGU6IG51bWJlciwgc3BlZWQ6IG51bWJlciwgc3RhbGw6IG51bWJlciwgc3RhdGU6IHN0cmluZywgYWN0aXZlOiBib29sZWFuKSB7CiAgICBpZiAoIXRoaXMuY3R4IHx8IHRoaXMucGF1c2VkKSByZXR1cm4KICAgIGNvbnN0IHQgPSB0aGlzLmN0eC5jdXJyZW50VGltZSwKICAgICAgdGMgPSAwLjA2CiAgICBjb25zdCBmbHlpbmcgPSBhY3RpdmUgJiYgc3RhdGUgIT09ICdjcmFzaGVkJyAmJiBzdGF0ZSAhPT0gJ2RpdGNoZWQnCiAgICBjb25zdCBycG0gPSBlbmdpbmVScG0odGhyb3R0bGUsIGZseWluZykKICAgIGNvbnN0IGZpcmUgPSBmaXJpbmdGcmVxdWVuY3kocnBtKQogICAgZm9yIChjb25zdCB7IG9zYywgbXVsdCB9IG9mIHRoaXMub3NjKQogICAgICBvc2MuZnJlcXVlbmN5LnNldFRhcmdldEF0VGltZSgKICAgICAgICBtdWx0ID8gTWF0aC5tYXgoMjAsIGZpcmUgKiBtdWx0KSA6IE1hdGgubWF4KDUsIGZpcmUpLAogICAgICAgIHQsCiAgICAgICAgdGMsCiAgICAgICkKICAgIHRoaXMuZW5naW5lR2Fpbj8uZ2Fpbi5zZXRUYXJnZXRBdFRpbWUoZW5naW5lR2FpbkZvcih0aHJvdHRsZSwgZmx5aW5nKSwgdCwgdGMpCiAgICB0aGlzLmVuZ2luZUZpbHRlcj8uZnJlcXVlbmN5LnNldFRhcmdldEF0VGltZShlbmdpbmVGaWx0ZXJGb3IodGhyb3R0bGUpLCB0LCB0YykKICAgIHRoaXMud2luZEdhaW4/LmdhaW4uc2V0VGFyZ2V0QXRUaW1lKHdpbmRHYWluRm9yKHNwZWVkLCBhY3RpdmUsIHN0YXRlID09PSAnY3Jhc2hlZCcpLCB0LCB0YykKICAgIHRoaXMud2luZEZpbHRlcj8uZnJlcXVlbmN5LnNldFRhcmdldEF0VGltZSh3aW5kRmlsdGVyRm9yKHNwZWVkKSwgdCwgdGMpCiAgICB0aGlzLmhvcm5HYWluPy5nYWluLnNldFRhcmdldEF0VGltZShob3JuR2FpbkZvcihzdGFsbCwgYWN0aXZlLCBzdGF0ZSksIHQsIDAuMDMpCiAgICBpZiAoc3RhdGUgIT09IHRoaXMubGFzdFN0YXRlKSB7CiAgICAgIGlmIChzdGF0ZSA9PT0gJ2NyYXNoZWQnKSB0aGlzLmJ1cnN0KDAuOSwgMzgwMCwgMTEwLCAwLjU1KQogICAgICBlbHNlIGlmIChzdGF0ZSA9PT0gJ2RpdGNoZWQnKSB0aGlzLmJ1cnN0KDEuMiwgMTQwMCwgMzUwLCAwLjMsICdiYW5kcGFzcycpCiAgICAgIGVsc2UgaWYgKHN0YXRlID09PSAnZ3JvdW5kJyAmJiB0aGlzLmxhc3RTdGF0ZSA9PT0gJ2FpcicpIHRoaXMuYnVyc3QoMC4xOCwgNTAwLCAxMjAsIDAuMTgpCiAgICAgIHRoaXMubGFzdFN0YXRlID0gc3RhdGUKICAgIH0KICB9Cn0K
+// Synthesized flight audio: engine, prop, wind, stall horn and impacts.
+// Zero assets; the context is created on the first user gesture only.
+
+// Pure parameter mapping, exported so tests can pin the ranges without an
+// AudioContext.
+export const engineRpm = (throttle: number, flying: boolean) =>
+  flying ? 650 + throttle * 2050 : 0
+export const firingFrequency = (rpm: number) => rpm / 30
+export const engineGainFor = (throttle: number, flying: boolean) =>
+  flying ? 0.05 + throttle * 0.16 : 0
+export const engineFilterFor = (throttle: number) => 400 + throttle * 1500
+export const windGainFor = (speed: number, active: boolean, crashed: boolean) =>
+  !active || crashed ? 0 : Math.min(0.22, (speed / 95) ** 2 * 0.22)
+export const windFilterFor = (speed: number) => 400 + speed * 22
+export const hornGainFor = (stall: number, active: boolean, state: string) =>
+  active && state === 'air' ? stall * 0.045 : 0
+
+export class FlightAudio {
+  private ctx?: AudioContext
+  private master?: GainNode
+  private engineGain?: GainNode
+  private engineFilter?: BiquadFilterNode
+  private osc: { osc: OscillatorNode; mult: number }[] = []
+  private windGain?: GainNode
+  private windFilter?: BiquadFilterNode
+  private hornGain?: GainNode
+  private muted = false
+  private paused = false
+  private noise?: AudioBuffer
+  private lastState = ''
+  constructor() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    const unlock = () => {
+      this.start()
+      if (this.ctx) {
+        window.removeEventListener('pointerdown', unlock)
+        window.removeEventListener('keydown', unlock)
+      }
+    }
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyM' || e.repeat) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable]')) return
+      this.muted = !this.muted
+      if (this.master && this.ctx)
+        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05)
+    })
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return
+        if (document.hidden) void this.ctx.suspend()
+        else if (!this.paused) void this.ctx.resume()
+      })
+  }
+  // Silence every continuous source immediately (leaving flight). The next
+  // update() while flying ramps them back up; state-transition bursts are
+  // re-armed so a later crash still sounds.
+  silence() {
+    this.lastState = ''
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.engineGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.windGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.hornGain?.gain.setTargetAtTime(0, t, 0.03)
+  }
+  setPaused(paused: boolean) {
+    this.paused = paused
+    if (!this.ctx) return
+    if (paused) void this.ctx.suspend()
+    else if (typeof document === 'undefined' || !document.hidden) void this.ctx.resume()
+  }
+  private noiseBuffer(ctx: AudioContext) {
+    if (this.noise) return this.noise
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    let seed = 763912
+    for (let i = 0; i < data.length; i++) {
+      seed = (seed * 48271) % 2147483647
+      data[i] = seed / 1073741824 - 1
+    }
+    this.noise = buffer
+    return buffer
+  }
+  private start() {
+    if (this.ctx) {
+      void this.ctx.resume()
+      return
+    }
+    const AC = window.AudioContext
+    if (!AC) return
+    const ctx = new AC()
+    this.ctx = ctx
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -18
+    comp.connect(ctx.destination)
+    this.master = ctx.createGain()
+    this.master.gain.value = this.muted ? 0 : 0.9
+    this.master.connect(comp)
+    // Engine: harmonic stack through a throttle-swept lowpass, AM at blade-pass.
+    this.engineFilter = ctx.createBiquadFilter()
+    this.engineFilter.type = 'lowpass'
+    this.engineFilter.frequency.value = 700
+    this.engineGain = ctx.createGain()
+    this.engineGain.gain.value = 0
+    const am = ctx.createGain()
+    am.gain.value = 0.82
+    const lfo = ctx.createOscillator()
+    lfo.frequency.value = 40
+    const lfoGain = ctx.createGain()
+    lfoGain.gain.value = 0.18
+    lfo.connect(lfoGain)
+    lfoGain.connect(am.gain)
+    lfo.start()
+    this.osc.push({ osc: lfo, mult: 0 })
+    for (const [type, mult, gain] of [
+      ['sawtooth', 2, 0.5],
+      ['sawtooth', 3, 0.28],
+      ['square', 1, 0.22],
+    ] as const) {
+      const o = ctx.createOscillator()
+      o.type = type
+      o.frequency.value = 60 * mult
+      const g = ctx.createGain()
+      g.gain.value = gain
+      o.connect(g)
+      g.connect(am)
+      o.start()
+      this.osc.push({ osc: o, mult })
+    }
+    am.connect(this.engineFilter)
+    this.engineFilter.connect(this.engineGain)
+    this.engineGain.connect(this.master)
+    // Wind: filtered noise, gain follows airspeed squared.
+    const noise = this.noiseBuffer(ctx)
+    const windSrc = ctx.createBufferSource()
+    windSrc.buffer = noise
+    windSrc.loop = true
+    this.windFilter = ctx.createBiquadFilter()
+    this.windFilter.type = 'bandpass'
+    this.windFilter.frequency.value = 600
+    this.windFilter.Q.value = 0.6
+    this.windGain = ctx.createGain()
+    this.windGain.gain.value = 0
+    windSrc.connect(this.windFilter)
+    this.windFilter.connect(this.windGain)
+    this.windGain.connect(this.master)
+    windSrc.start()
+    // Stall horn: buzzing square wave, gain driven by stall depth.
+    const horn = ctx.createOscillator()
+    horn.type = 'square'
+    horn.frequency.value = 740
+    this.hornGain = ctx.createGain()
+    this.hornGain.gain.value = 0
+    horn.connect(this.hornGain)
+    this.hornGain.connect(this.master)
+    horn.start()
+  }
+  private burst(dur: number, from: number, to: number, gain: number, type: BiquadFilterType = 'lowpass') {
+    if (!this.ctx || !this.master) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const src = ctx.createBufferSource()
+    src.buffer = this.noiseBuffer(ctx)
+    const f = ctx.createBiquadFilter()
+    f.type = type
+    f.frequency.setValueAtTime(from, t)
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(gain, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+    src.connect(f)
+    f.connect(g)
+    g.connect(this.master)
+    src.start(t, (t % 1) * 0.5)
+    src.stop(t + dur + 0.05)
+  }
+  update(throttle: number, speed: number, stall: number, state: string, active: boolean) {
+    if (!this.ctx || this.paused) return
+    const t = this.ctx.currentTime,
+      tc = 0.06
+    const flying = active && state !== 'crashed' && state !== 'ditched'
+    const rpm = engineRpm(throttle, flying)
+    const fire = firingFrequency(rpm)
+    for (const { osc, mult } of this.osc)
+      osc.frequency.setTargetAtTime(
+        mult ? Math.max(20, fire * mult) : Math.max(5, fire),
+        t,
+        tc,
+      )
+    this.engineGain?.gain.setTargetAtTime(engineGainFor(throttle, flying), t, tc)
+    this.engineFilter?.frequency.setTargetAtTime(engineFilterFor(throttle), t, tc)
+    this.windGain?.gain.setTargetAtTime(windGainFor(speed, active, state === 'crashed'), t, tc)
+    this.windFilter?.frequency.setTargetAtTime(windFilterFor(speed), t, tc)
+    this.hornGain?.gain.setTargetAtTime(hornGainFor(stall, active, state), t, 0.03)
+    if (state !== this.lastState) {
+      if (state === 'crashed') this.burst(0.9, 3800, 110, 0.55)
+      else if (state === 'ditched') this.burst(1.2, 1400, 350, 0.3, 'bandpass')
+      else if (state === 'ground' && this.lastState === 'air') this.burst(0.18, 500, 120, 0.18)
+      this.lastState = state
+    }
+  }
+}
