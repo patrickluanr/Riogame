@@ -1,1 +1,441 @@
-aW1wb3J0IHsgYnVpbGRDb3JuZXJzLCBwb2ludE9uIH0gZnJvbSAnLi9qdW5jdGlvbnMnCmltcG9ydCB7IGxhbmVQb2ludCwgYXQsIGJvdW5kLCBjbG9zZXN0LCBjYXAsIGNoYWluYWdlLCB0eXBlIEZpeHR1cmUgfSBmcm9tICcuL3JvYWRzJwppbXBvcnQgewogIHR5cGUgU3RyaXAsCiAgdHlwZSBHcmFkZSwKICBncmFkZUF0LAogIHJvYWRIZWlnaHQsCiAgbmVhcmVzdENyb3NzaW5nLAogIGNvcm5lckRpc3RhbmNlLAogIGN1cmJIZWlnaHQsCiAgd2Fsa1dpZHRoLAogIHByb21lbmFkZSwKICB3YXRlcmZyb250LAogIHJvYWRJbmRleCwKICBCdWNrZXQsCn0gZnJvbSAnLi9zdXJmYWNlJwppbXBvcnQgeyBCYXRjaCB9IGZyb20gJy4vbWVzaCcKCnR5cGUgViA9IHJlYWRvbmx5IFtudW1iZXIsIG51bWJlcl0KdHlwZSBQb2x5Z29uID0gVltdCnR5cGUgUGF0Y2ggPSB7CiAgczogU3RyaXAKICBzaGFwZTogUG9seWdvbgogIG1hdGVyaWFsOiBudW1iZXIKICB0b3A6IG51bWJlcgogIG9yZGVyOiBudW1iZXIKICBsaW1pdDogbnVtYmVyW10KICBjb3JuZXI/OiBib29sZWFuCn0KY29uc3QgZG90ID0gKHA6IFYsIHg6IG51bWJlciwgejogbnVtYmVyKSA9PiBwWzBdICogeCArIHBbMV0gKiB6Ci8vIFN1dGhlcmxhbmQtSG9kZ21hbiBjbGlwcGluZyB3aXRoIGJvdGggc2lkZXMgcmV0YWluZWQuIEFsbCBwYXRjaCBwaWVjZXMgc3RheSBjb252ZXguCmZ1bmN0aW9uIHNwbGl0KHBvbHk6IFBvbHlnb24sIHg6IG51bWJlciwgejogbnVtYmVyLCBjOiBudW1iZXIpIHsKICBjb25zdCBpbnNpZGU6IFBvbHlnb24gPSBbXSwKICAgIG91dHNpZGU6IFBvbHlnb24gPSBbXQogIGxldCBwID0gcG9seVtwb2x5Lmxlbmd0aCAtIDFdLAogICAgYSA9IGRvdChwLCB4LCB6KSAtIGMKICBmb3IgKGNvbnN0IHEgb2YgcG9seSkgewogICAgY29uc3QgYiA9IGRvdChxLCB4LCB6KSAtIGMKICAgIGlmICgoYSA8IDAgJiYgYiA+IDApIHx8IChhID4gMCAmJiBiIDwgMCkpIHsKICAgICAgY29uc3QgbSA9IGEgLyAoYSAtIGIpCiAgICAgIGNvbnN0IHI6IFYgPSBbcFswXSArIChxWzBdIC0gcFswXSkgKiBtLCBwWzFdICsgKHFbMV0gLSBwWzFdKSAqIG1dCiAgICAgIGluc2lkZS5wdXNoKHIpCiAgICAgIG91dHNpZGUucHVzaChyKQogICAgfQogICAgaWYgKGIgPj0gMCkgaW5zaWRlLnB1c2gocSkKICAgIGlmIChiIDw9IDApIG91dHNpZGUucHVzaChxKQogICAgYSA9IGIKICAgIHAgPSBxCiAgfQogIHJldHVybiBbaW5zaWRlLCBvdXRzaWRlXQp9CmZ1bmN0aW9uIGRpZmZlcmVuY2UocG9seTogUG9seWdvbiwgY2xpcDogUG9seWdvbikgewogIGNvbnN0IG9yaWdpbmFsID0gcG9seSwKICAgIGtlcHQ6IFBvbHlnb25bXSA9IFtdCiAgZm9yIChsZXQgaSA9IDA7IGkgPCBjbGlwLmxlbmd0aDsgaSsrKSB7CiAgICBjb25zdCBwID0gY2xpcFtpXSwKICAgICAgcSA9IGNsaXBbKGkgKyAxKSAlIGNsaXAubGVuZ3RoXQogICAgY29uc3QgeCA9IHBbMV0gLSBxWzFdLAogICAgICB6ID0gcVswXSAtIHBbMF0KICAgIGlmIChNYXRoLmFicyh4KSArIE1hdGguYWJzKHopIDwgMC4wMDAwMSkgY29udGludWUKICAgIGNvbnN0IGMgPSBkb3QocCwgeCwgeikKICAgIGlmIChwb2x5LmV2ZXJ5KCh2KSA9PiBkb3QodiwgeCwgeikgPD0gYyArIDAuMDAwMDAxKSkgcmV0dXJuIFtvcmlnaW5hbF0KICAgIGlmIChwb2x5LmV2ZXJ5KCh2KSA9PiBkb3QodiwgeCwgeikgPj0gYyAtIDAuMDAwMDAxKSkgY29udGludWUKICAgIGNvbnN0IFtpbnNpZGUsIG91dHNpZGVdID0gc3BsaXQocG9seSwgeCwgeiwgYykKICAgIGlmIChvdXRzaWRlLmxlbmd0aCA+PSAzKSBrZXB0LnB1c2gob3V0c2lkZSkKICAgIGlmIChpbnNpZGUubGVuZ3RoIDwgMykgcmV0dXJuIGtlcHQKICAgIHBvbHkgPSBpbnNpZGUKICB9CiAgcmV0dXJuIGtlcHQKfQpmdW5jdGlvbiBib3VuZHMocG9seTogUG9seWdvbikgewogIGxldCB4ID0gSW5maW5pdHksCiAgICB6ID0gSW5maW5pdHksCiAgICB1ID0gLUluZmluaXR5LAogICAgdiA9IC1JbmZpbml0eQogIGZvciAoY29uc3QgW2EsIGJdIG9mIHBvbHkpIHsKICAgIHggPSBNYXRoLm1pbih4LCBhKQogICAgeiA9IE1hdGgubWluKHosIGIpCiAgICB1ID0gTWF0aC5tYXgodSwgYSkKICAgIHYgPSBNYXRoLm1heCh2LCBiKQogIH0KICByZXR1cm4gW3gsIHosIHUsIHZdCn0KZnVuY3Rpb24gcGFydGl0aW9uKHBvbHk6IFBvbHlnb24sIGY6IChwOiBQb2x5Z29uKSA9PiB2b2lkKSB7CiAgLy8gU3BsaXQgb25seSBhdCBncmFkZSBicmVhayBsaW5lcy4gVW5yZWxhdGVkIHJvYWRzIG5ldmVyIHNoYXJlIGEgZGVwdGggb2Zmc2V0LgogIGNvbnN0IFthLCBiLCB1LCB2XSA9IGJvdW5kcyhwb2x5KQogIGNvbnN0IHNsaWNlID0gKHA6IFBvbHlnb24pID0+IHsKICAgIGlmIChwLmxlbmd0aCA8IDMpIHJldHVybgogICAgY29uc3QgW3gsIHosIHIsIHNdID0gYm91bmRzKHApCiAgICBjb25zdCBjID0gKE1hdGguZmxvb3IoKHggKyByKSAqIDAuMSkgKyBNYXRoLmZsb29yKCh6ICsgcykgKiAwLjEpICsgMSkgKiA1CiAgICBpZiAoeCArIHogPj0gYyB8fCByICsgcyA8PSBjKSB7CiAgICAgIGYocCkKICAgICAgcmV0dXJuCiAgICB9CiAgICBmb3IgKGNvbnN0IHEgb2Ygc3BsaXQocCwgMSwgMSwgYykpIGlmIChxLmxlbmd0aCA+PSAzKSBmKHEpCiAgfQogIGZ1bmN0aW9uIHJvd3MocDogUG9seWdvbikgewogICAgaWYgKHAubGVuZ3RoIDwgMykgcmV0dXJuCiAgICBmb3IgKGxldCB6ID0gKE1hdGguZmxvb3IoYiAvIDUpICsgMSkgKiA1OyB6IDwgdjsgeiArPSA1KSB7CiAgICAgIGNvbnN0IFthZnRlciwgYmVmb3JlXSA9IHNwbGl0KHAsIDAsIDEsIHopCiAgICAgIHNsaWNlKGJlZm9yZSkKICAgICAgcCA9IGFmdGVyCiAgICAgIGlmICghcC5sZW5ndGgpIHJldHVybgogICAgfQogICAgc2xpY2UocCkKICB9CiAgZm9yIChsZXQgeCA9IChNYXRoLmZsb29yKGEgLyA1KSArIDEpICogNTsgeCA8IHU7IHggKz0gNSkgewogICAgY29uc3QgW2FmdGVyLCBiZWZvcmVdID0gc3BsaXQocG9seSwgMSwgMCwgeCkKICAgIHJvd3MoYmVmb3JlKQogICAgcG9seSA9IGFmdGVyCiAgICBpZiAoIXBvbHkubGVuZ3RoKSByZXR1cm4KICB9CiAgcm93cyhwb2x5KQp9CmZ1bmN0aW9uIHBhdGNoZXMoc2VnbWVudHM6IFN0cmlwW10pIHsKICBjb25zdCBwYXRjaGVzOiBQYXRjaFtdID0gW10KICBmb3IgKGNvbnN0IHMgb2Ygc2VnbWVudHMpIHsKICAgIGNvbnN0IHcgPSBzLnJvYWQud2lkdGggLyAyLAogICAgICBzaWRld2FsayA9IHdhbGtXaWR0aChzKSwKICAgICAgaGFsZiA9IHcgKyBzaWRld2FsawogICAgZm9yIChjb25zdCBjIG9mIHMuY29ybmVycyA/PyBbXSkgewogICAgICBjb25zdCBjb3VudCA9IE1hdGguY2VpbChjLnN3ZWVwIC8gMC4yMzUpCiAgICAgIGNvbnN0IGFkZCA9IChzaGFwZTogUG9seWdvbiwgbWF0ZXJpYWw6IG51bWJlciwgdG9wOiBudW1iZXIsIG9yZGVyOiBudW1iZXIpID0+CiAgICAgICAgcGF0Y2hlcy5wdXNoKHsgcywgc2hhcGUsIG1hdGVyaWFsLCB0b3AsIG9yZGVyLCBsaW1pdDogYm91bmRzKHNoYXBlKSwgY29ybmVyOiB0cnVlIH0pCiAgICAgIGZvciAobGV0IGogPSAwOyBqIDwgY291bnQ7IGorKykgewogICAgICAgIGNvbnN0IGEgPSBqIC8gY291bnQsCiAgICAgICAgICBiID0gKGogKyAxKSAvIGNvdW50CiAgICAgICAgY29uc3QgcCA9IHBvaW50T24oYywgYSksCiAgICAgICAgICBxID0gcG9pbnRPbihjLCBiKQogICAgICAgIGFkZChbYy50aXAsIHAsIHFdLCAxMCwgMCwgMTEpCiAgICAgICAgYWRkKFtwLCBwb2ludE9uKGMsIGEsIDAuMTgpLCBwb2ludE9uKGMsIGIsIDAuMTgpLCBxXSwgMTUsIDAuMTM1LCAxNykKICAgICAgfQogICAgfQogICAgZnVuY3Rpb24gcGF0Y2gobDogbnVtYmVyLCByOiBudW1iZXIsIG1hdGVyaWFsOiBudW1iZXIsIHRvcDogbnVtYmVyLCBvcmRlcjogbnVtYmVyKSB7CiAgICAgIGNvbnN0IHNoYXBlID0gWwogICAgICAgIGF0KHMsIGNhcChzLCB0cnVlLCBsKSwgbCksCiAgICAgICAgYXQocywgY2FwKHMsIGZhbHNlLCBsKSwgbCksCiAgICAgICAgYXQocywgY2FwKHMsIGZhbHNlLCByKSwgciksCiAgICAgICAgYXQocywgY2FwKHMsIHRydWUsIHIpLCByKSwKICAgICAgXQogICAgICBwYXRjaGVzLnB1c2goeyBzLCBzaGFwZSwgbWF0ZXJpYWwsIHRvcCwgb3JkZXIsIGxpbWl0OiBib3VuZHMoc2hhcGUpIH0pCiAgICB9CiAgICBjb25zdCB0eXBlID0gcy5yb2FkLnRpZXIKICAgIHBhdGNoKAogICAgICAtdywKICAgICAgdywKICAgICAgdHlwZSA9PT0gLTEgPyAxMiA6IHR5cGUgPT09IC0yID8gKHByb21lbmFkZShzKSA/IDE0IDogMTMpIDogMTAsCiAgICAgIDAsCiAgICAgIHR5cGUgPj0gMCA/IDEwIC0gdHlwZSA6IHR5cGUgPT09IC0xID8gMTUgOiAxNiwKICAgICkKICAgIGlmIChzaWRld2FsaykgewogICAgICBmb3IgKGNvbnN0IHNpZGUgb2YgWy0xLCAxXSkgewogICAgICAgIGlmICghd2Fsa1dpZHRoKHMsIHNpZGUpKSBjb250aW51ZQogICAgICAgIGZ1bmN0aW9uIHN0cmlwKHN0YXJ0OiBudW1iZXIsIGVuZDogbnVtYmVyLCBtYXQ6IG51bWJlcikgewogICAgICAgICAgcGF0Y2goc2lkZSA8IDAgPyAtZW5kIDogc3RhcnQsIHNpZGUgPCAwID8gLXN0YXJ0IDogZW5kLCBtYXQsIDAuMTM1LCAyNSAtIHR5cGUpCiAgICAgICAgfQogICAgICAgIGlmIChzaWRlID09PSAtMSAmJiB3YXRlcmZyb250KHMpKSB7CiAgICAgICAgICBwYXRjaCgtdyAtIDIuNjEsIC13LCAxMSwgMCwgMTgpCiAgICAgICAgICBwYXRjaCgtdyAtIDIuODMsIC13IC0gMi42MSwgMTUsIDAuMTM1LCAxOSkKICAgICAgICB9IGVsc2UgewogICAgICAgICAgc3RyaXAodywgdyArIDAuMTgsIDE1KQogICAgICAgICAgc3RyaXAodyArIDAuMTgsIGhhbGYsIHdhdGVyZnJvbnQocykgPyAxNCA6IDEzKQogICAgICAgIH0KICAgICAgfQogICAgfQogIH0KICByZXR1cm4gcGF0Y2hlcy5zb3J0KChhLCBiKSA9PiBhLm9yZGVyIC0gYi5vcmRlciB8fCBhLnMucm9hZC5pZCAtIGIucy5yb2FkLmlkIHx8IGEucy5vZmZzZXQgLSBiLnMub2Zmc2V0KQp9CmV4cG9ydCBmdW5jdGlvbiBwYXZlKHNlZ21lbnRzOiBTdHJpcFtdLCBpdGVtczogRml4dHVyZVtdLCBncmlkOiBHcmFkZSwgcmF3PzogR3JhZGUpIHsKICBidWlsZENvcm5lcnMoc2VnbWVudHMpCiAgZm9yIChjb25zdCBzIG9mIHNlZ21lbnRzKSBkZWxldGUgcy5jcm9zc2luZ3MKICBjb25zdCBiYXRjaCA9IG5ldyBCYXRjaCgpLAogICAgdXNlZCA9IG5ldyBCdWNrZXQ8UGF0Y2g+KDQwKSwKICAgIGluZGV4ID0gcm9hZEluZGV4KHNlZ21lbnRzLmZpbHRlcigocykgPT4gcy5yb2FkLnRpZXIgPj0gMCkpCgogIGNvbnN0IGFwcHJvYWNoZXMgPSBuZXcgTWFwPFN0cmlwLCBudW1iZXJbXT4oKQogIGNvbnN0IHJlY29yZGVkOiBWW10gPSBbXQogIGZvciAoY29uc3QgW3gsIHosIGtpbmRdIG9mIGl0ZW1zKSB7CiAgICBpZiAoa2luZCAhPT0gMSB8fCByZWNvcmRlZC5zb21lKChbYSwgYl0pID0+IChhIC0geCkgKiogMiArIChiIC0geikgKiogMiA8IDEyKSkgY29udGludWUKICAgIGxldCBkaXN0ID0gNCwKICAgICAgaGl0OiBTdHJpcCB8IHVuZGVmaW5lZCwKICAgICAgc3RhdGlvbiA9IDAKICAgIGZvciAoY29uc3QgcyBvZiBpbmRleC5uZWFyKHgsIHopKSB7CiAgICAgIGNvbnN0IHAgPSBjbG9zZXN0KHMsIHgsIHopCiAgICAgIGlmIChzLnJvYWQudGllciA+IDAgJiYgcC5kaXN0IDwgZGlzdCkgewogICAgICAgIGRpc3QgPSBwLmRpc3QKICAgICAgICBoaXQgPSBzCiAgICAgICAgc3RhdGlvbiA9IHAudCAqIHMubGVuZ3RoCiAgICAgIH0KICAgIH0KICAgIGlmICghaGl0KSBjb250aW51ZQogICAgcmVjb3JkZWQucHVzaChbeCwgel0pCiAgICBmb3IgKGNvbnN0IHMgb2YgaW5kZXgubmVhcih4LCB6KSkgewogICAgICBpZiAocy5yb2FkLmlkICE9PSBoaXQucm9hZC5pZCB8fCBjbG9zZXN0KHMsIHgsIHopLmRpc3QgPiA3KSBjb250aW51ZQogICAgICBpZiAoIXMuY3Jvc3NpbmdzKSBzLmNyb3NzaW5ncyA9IFtdCiAgICAgIHMuY3Jvc3NpbmdzLnB1c2goc3RhdGlvbiArIGhpdC5vZmZzZXQgLSBzLm9mZnNldCkKICAgIH0KICB9CiAgY29uc3QgY3V0czogbnVtYmVyW10gPSBbXQogIGZ1bmN0aW9uIGxldmVsKHM6IFN0cmlwLCB4OiBudW1iZXIsIHo6IG51bWJlcikgewogICAgcmV0dXJuIHJvYWRIZWlnaHQoZ3JpZCwgcywgeCwgeiwgY2xvc2VzdChzLCB4LCB6KS50KQogIH0KICBmb3IgKGNvbnN0IHBhdGNoIG9mIHBhdGNoZXMoc2VnbWVudHMpKSB7CiAgICBjb25zdCB7IHMsIG1hdGVyaWFsLCB0b3AsIHNoYXBlIH0gPSBwYXRjaCwKICAgICAgciA9IHMucm9hZAogICAgY29uc3QgW2EsIGIsIHUsIHZdID0gcGF0Y2gubGltaXQKICAgIGlmIChyLmtpbmQgPT09IDApIHsKICAgICAgY3V0cy5wdXNoKHNoYXBlLmxlbmd0aCkKICAgICAgZm9yIChjb25zdCBbeCwgel0gb2Ygc2hhcGUpIGN1dHMucHVzaCh4LCB6KQogICAgfQogICAgbGV0IHBpZWNlcyA9IFtzaGFwZV0KICAgIGNvbnN0IGNhbmRpZGF0ZXMgPSBuZXcgU2V0PFBhdGNoPigpCiAgICBmb3IgKGxldCBpID0gTWF0aC5mbG9vcihhIC8gNDApOyBpIDw9IE1hdGguZmxvb3IodSAvIDQwKTsgaSsrKQogICAgICBmb3IgKGxldCBqID0gTWF0aC5mbG9vcihiIC8gNDApOyBqIDw9IE1hdGguZmxvb3IodiAvIDQwKTsgaisrKQogICAgICAgIGZvciAoY29uc3QgcCBvZiB1c2VkLm5lYXIoaSAqIDQwLCBqICogNDApKSBjYW5kaWRhdGVzLmFkZChwKQogICAgZm9yIChjb25zdCBxIG9mIGNhbmRpZGF0ZXMpIHsKICAgICAgY29uc3QgW3gsIHosIGMsIGRdID0gcS5saW1pdAogICAgICBpZiAoeCA+PSB1IHx8IGMgPD0gYSB8fCB6ID49IHYgfHwgZCA8PSBiIHx8IHEucy5yb2FkLmtpbmQgIT09IHIua2luZCkgY29udGludWUKICAgICAgaWYgKHIua2luZCAmJiBzLnJvYWQuaWQgIT09IHEucy5yb2FkLmlkKSB7CiAgICAgICAgY29uc3QgdTAgPSAoTWF0aC5tYXgoYSwgeCkgKyBNYXRoLm1pbih1LCBjKSkgKiAwLjUsCiAgICAgICAgICB2MCA9IChNYXRoLm1heChiLCB6KSArIE1hdGgubWluKHYsIGQpKSAqIDAuNQogICAgICAgIGlmIChNYXRoLmFicyhsZXZlbChzLCB1MCwgdjApIC0gbGV2ZWwocS5zLCB1MCwgdjApKSA+IDEuOCkgY29udGludWUKICAgICAgfQogICAgICBwaWVjZXMgPSBwaWVjZXMuZmxhdE1hcCgocCkgPT4gZGlmZmVyZW5jZShwLCBxLnNoYXBlKSkKICAgICAgaWYgKCFwaWVjZXMubGVuZ3RoKSBicmVhawogICAgfQogICAgdXNlZC5hZGQocGF0Y2gsIGEsIGIsIHUsIHYpCiAgICBjb25zdCBuZWFyYnkgPQogICAgICBtYXRlcmlhbCA9PT0gMTAgJiYgIXBhdGNoLmNvcm5lcgogICAgICAgID8gWwogICAgICAgICAgICAuLi5uZXcgU2V0KFsKICAgICAgICAgICAgICAuLi5pbmRleC5uZWFyKHMuYSwgcy5iKSwKICAgICAgICAgICAgICAuLi5pbmRleC5uZWFyKChhICsgdSkgLyAyLCAoYiArIHYpIC8gMiksCiAgICAgICAgICAgICAgLi4uaW5kZXgubmVhcihzLmEgKyBzLmR4ICogcy5sZW5ndGgsIHMuYiArIHMuZHogKiBzLmxlbmd0aCksCiAgICAgICAgICAgIF0pLAogICAgICAgICAgXS5maWx0ZXIoCiAgICAgICAgICAgICh0KSA9PiB0LnJvYWQuaWQgIT09IHIuaWQgJiYgdC5yb2FkLmtpbmQgPT09IHIua2luZCAmJiBNYXRoLmFicyh0LmR4ICogcy5keCArIHQuZHogKiBzLmR6KSA8IDAuOTIsCiAgICAgICAgICApCiAgICAgICAgOiBbXQogICAgY29uc3QgbGluZXMgPSAhcGF0Y2guY29ybmVyID8gcy5jcm9zc2luZ3MgOiB1bmRlZmluZWQKICAgIGNvbnN0IGxhbmUgPSBNYXRoLnJvdW5kKHIubGFuZXMgKiAyNS41KSA8PCAxNgogICAgY29uc3QgdmFsdWUgPSByLm9uZSA/IHIud2lkdGggOiAtci53aWR0aAogICAgY29uc3Qgc3RhdGlvbiA9ICh4OiBudW1iZXIsIHo6IG51bWJlcikgPT4gKHggLSBzLmEpICogcy5keCArICh6IC0gcy5iKSAqIHMuZHoKICAgIGNvbnN0IGFjcm9zcyA9ICh4OiBudW1iZXIsIHo6IG51bWJlcikgPT4gKHogLSBzLmIpICogcy5keCAtICh4IC0gcy5hKSAqIHMuZHoKICAgIGNvbnN0IHkgPSAoeDogbnVtYmVyLCB6OiBudW1iZXIpID0+IHsKICAgICAgY29uc3QgZCA9IHN0YXRpb24oeCwgeiksCiAgICAgICAgbCA9IGFjcm9zcyh4LCB6KQogICAgICBjb25zdCBzdGVwID0gdG9wICYmIGxpbmVzID8gY3VyYkhlaWdodChzLCBjaGFpbmFnZShzLCBkLCBsKSwgTWF0aC5hYnMobCkgLSByLndpZHRoICogMC41KSA6IHRvcAogICAgICByZXR1cm4gcm9hZEhlaWdodChncmlkLCBzLCB4LCB6LCBkIC8gcy5sZW5ndGgpICsgc3RlcAogICAgfQogICAgLy8gU3BsaXQgZXhhY3RseSBhdCBib3RoIHJhbXAgc2hvdWxkZXJzIGFuZCB3aGVyZXZlciB0aGUgbmVhcmVzdCBjcm9zc2luZwogICAgLy8gY2hhbmdlcy4gQSBzaWduZWQgZGlzdGFuY2UgbXVzdCBuZXZlciBpbnRlcnBvbGF0ZSBhY3Jvc3MgdGhhdCBqdW1wLgogICAgaWYgKGxpbmVzICYmIHIudGllciA+IDApIHsKICAgICAgbGluZXMuc29ydCgoYSwgYikgPT4gYSAtIGIpCiAgICAgIGNvbnN0IGN1dHM6IG51bWJlcltdID0gW10KICAgICAgZm9yIChsZXQgaiA9IDA7IGogPCBsaW5lcy5sZW5ndGg7IGorKykgewogICAgICAgIGNvbnN0IGsgPSBsaW5lc1tqXQogICAgICAgIGlmIChqKSBjdXRzLnB1c2goKGxpbmVzW2ogLSAxXSArIGspICogMC41KQogICAgICAgIGlmICh0b3ApIGN1dHMucHVzaChrIC0gMS45NCwgayAtIDEuMTIsIGsgKyAxLjEyLCBrICsgMS45NCkKICAgICAgfQogICAgICBmb3IgKGNvbnN0IGQgb2YgY3V0cykKICAgICAgICBpZiAoZCA+IDAuMDEgJiYgZCA8IHMubGVuZ3RoIC0gMC4wMSkKICAgICAgICAgIHBpZWNlcyA9IHBpZWNlcy5mbGF0TWFwKChwKSA9PiB7CiAgICAgICAgICAgIGNvbnN0IGMgPSBkb3QoW3MuYSwgcy5iXSwgcy5keCwgcy5keikgKyBkCiAgICAgICAgICAgIGlmICgKICAgICAgICAgICAgICBwLmV2ZXJ5KChxKSA9PiBkb3QocSwgcy5keCwgcy5keikgPj0gYyAtIDFlLTYpIHx8CiAgICAgICAgICAgICAgcC5ldmVyeSgocSkgPT4gZG90KHEsIHMuZHgsIHMuZHopIDw9IGMgKyAxZS02KQogICAgICAgICAgICApCiAgICAgICAgICAgICAgcmV0dXJuIFtwXQogICAgICAgICAgICByZXR1cm4gc3BsaXQocCwgcy5keCwgcy5keiwgYykuZmlsdGVyKCh2KSA9PiB2Lmxlbmd0aCA+PSAzKQogICAgICAgICAgfSkKICAgIH0KICAgIGNvbnN0IHplYnJhID0gKGQ6IG51bWJlciwgY2VudGVyOiBudW1iZXIpID0+IE1hdGgucm91bmQoYm91bmQoMC41ICsgKGQgLSBjZW50ZXIpIC8gMjAsIDAsIDEpICogMjU1KQogICAgY29uc3QgcGFpbnQgPSAoZDogbnVtYmVyLCBjZW50ZXI6IG51bWJlcikgPT4gewogICAgICBpZiAocGF0Y2guY29ybmVyKSByZXR1cm4gbGFuZQogICAgICBsZXQgY292ZXJhZ2UgPSAxCiAgICAgIGZvciAoY29uc3Qgb3RoZXIgb2YgbmVhcmJ5KSB7CiAgICAgICAgY29uc3QgcHggPSBzLmEgKyBkICogcy5keCwKICAgICAgICAgIHB6ID0gcy5iICsgZCAqIHMuZHoKICAgICAgICBjb3ZlcmFnZSA9IE1hdGgubWluKAogICAgICAgICAgY292ZXJhZ2UsCiAgICAgICAgICBib3VuZCgoY2xvc2VzdChvdGhlciwgcHgsIHB6KS5kaXN0IC0gb3RoZXIucm9hZC53aWR0aCAqIDAuNSAtIDEuODUpICogMC40OCwgMCwgMSksCiAgICAgICAgKQogICAgICB9CiAgICAgIGNvbnN0IGNyb3NzID0gbGluZXMgPyB6ZWJyYShkLCBjZW50ZXIpIDogMAogICAgICByZXR1cm4gbGFuZSArIChNYXRoLnJvdW5kKGNvdmVyYWdlICogMjU1KSA8PCA4KSArIGNyb3NzCiAgICB9CiAgICAvLyBUaGUgaW50ZWdlciBwYXJ0IHN0aWxsIG9yZGVycyB0aGUgcGF0Y2guIFRoZSByZW1haW5pbmcgYml0cyBzZWxlY3QKICAgIC8vIHRoZSBwYXZlbWVudCBpbiB0aGUgc2FtZSBkcmF3LCB3aXRob3V0IGV4dHJhIGF0dHJpYnV0ZXMgb3IgdGV4dHVyZXMuCiAgICBjb25zdCBmaW5pc2ggPQogICAgICBtYXRlcmlhbCA9PT0gMTAKICAgICAgICA/IChyLnN1cmZhY2UgPz8gMCkKICAgICAgICA6IG1hdGVyaWFsID09PSAxMyAmJiByLmZvb3R3YXkKICAgICAgICAgID8gKHIuc3VyZmFjZSA/PyAwKQogICAgICAgICAgOiBtYXRlcmlhbCA9PT0gMTMgJiYgci5uYW1lCiAgICAgICAgICAgID8gci5zdXJmYWNlID09PSAzCiAgICAgICAgICAgICAgPyAzCiAgICAgICAgICAgICAgOiByLnN1cmZhY2UgPT09IDIKICAgICAgICAgICAgICAgID8gMgogICAgICAgICAgICAgICAgOiBNYXRoLmFicyhNYXRoLmltdWwoci5pZCwgMTU5NzMpID4+PiA4KSAlIDQKICAgICAgICAgICAgOiAwCiAgICBjb25zdCBhcHByb2FjaCA9CiAgICAgICFwYXRjaC5jb3JuZXIgJiYgbWF0ZXJpYWwgPT09IDEwICYmICFyLmtpbmQgJiYgci50aWVyID4gMCAmJiByLnN1cmZhY2UgIT09IDQKICAgICAgICA/IChbXSBhcyBudW1iZXJbXSkKICAgICAgICA6IHVuZGVmaW5lZAogICAgaWYgKGFwcHJvYWNoKSBhcHByb2FjaGVzLnNldChzLCBhcHByb2FjaCkKICAgIGNvbnN0IGZhY2UgPSAocDogUG9seWdvbikgPT4gewogICAgICBjb25zdCBiYXNlID0gYmF0Y2gucC5sZW5ndGggLyAzCiAgICAgIGFwcHJvYWNoPy5wdXNoKGJhc2UsIHAubGVuZ3RoKQogICAgICBjb25zdCBtaWQgPSBsaW5lcyA/IHAucmVkdWNlKCh0LCBbeCwgel0pID0+IHQgKyBzdGF0aW9uKHgsIHopLCAwKSAvIHAubGVuZ3RoIDogMAogICAgICBjb25zdCBjZW50ZXIgPSBsaW5lcyA/IG1pZCAtIG5lYXJlc3RDcm9zc2luZyhzLCBtaWQpIDogMAogICAgICBmb3IgKGNvbnN0IFt4LCB6XSBvZiBwKSB7CiAgICAgICAgY29uc3QgbCA9ICh6IC0gcy5iKSAqIHMuZHggLSAoeCAtIHMuYSkgKiBzLmR6LAogICAgICAgICAgZCA9IHBhdGNoLmNvcm5lciA/IHN0YXRpb24oeCwgeikgOiBjaGFpbmFnZShzLCBzdGF0aW9uKHgsIHopLCBsKQogICAgICAgIGJhdGNoLnBvaW50KAogICAgICAgICAgeCwKICAgICAgICAgIHkoeCwgeiksCiAgICAgICAgICB6LAogICAgICAgICAgbWF0ZXJpYWwgPT09IDEwCiAgICAgICAgICAgID8gcGFpbnQoZCwgY2VudGVyKQogICAgICAgICAgICA6IGxpbmVzICYmIG1hdGVyaWFsID09PSAxMwogICAgICAgICAgICAgID8gMHhmZmZmMDAgKyB6ZWJyYShkLCBjZW50ZXIpCiAgICAgICAgICAgICAgOiAweGZmZmZmZiwKICAgICAgICAgIG1hdGVyaWFsICsgZmluaXNoIC8gMTYsCiAgICAgICAgICBsLAogICAgICAgICAgZCArIHMub2Zmc2V0ICsgKHMucGhhc2UgPz8gMCksCiAgICAgICAgICB2YWx1ZSwKICAgICAgICApCiAgICAgIH0KICAgICAgZm9yIChsZXQgaSA9IDI7IGkgPCBwLmxlbmd0aDsgaSsrKSBiYXRjaC5peC5wdXNoKGJhc2UsIGJhc2UgKyBpIC0gMSwgYmFzZSArIGkpCiAgICB9CiAgICBmb3IgKGNvbnN0IHAgb2YgcGllY2VzKSB7CiAgICAgIGlmIChyLmtpbmQgJiYgcy5oZWlnaHRzLmxlbmd0aCA+IDEgJiYgcy5sZW5ndGggPD0gNS4wMSAqIChzLmhlaWdodHMubGVuZ3RoIC0gMSkpIHsKICAgICAgICAvLyBBIGJyaWRnZSBpcyBhIHByb2ZpbGUgYWxvbmcgdGhlIHJvYWQsIG5vdCBhIERUTS4gU3BsaXQgYXQgaXRzIG93bgogICAgICAgIC8vIGNyb3NzIHNlY3Rpb25zLCBpbmNsdWRpbmcgdGhlIG1pdGVyIG9mZnNldCBhdCBib3RoIGxhbmUgZWRnZXMuCiAgICAgICAgbGV0IHJlc3QgPSBwCiAgICAgICAgZm9yIChsZXQgaiA9IDE7IGogPCBzLmhlaWdodHMubGVuZ3RoIC0gMSAmJiByZXN0Lmxlbmd0aCA+PSAzOyBqKyspIHsKICAgICAgICAgIGNvbnN0IHN0YXRpb24gPSAoaiAqIHMubGVuZ3RoKSAvIChzLmhlaWdodHMubGVuZ3RoIC0gMSkKICAgICAgICAgIGNvbnN0IGEgPSBsYW5lUG9pbnQocywgc3RhdGlvbiwgLXIud2lkdGggLyAyKSwKICAgICAgICAgICAgYiA9IGxhbmVQb2ludChzLCBzdGF0aW9uLCByLndpZHRoIC8gMikKICAgICAgICAgIGNvbnN0IGR4ID0gYlsxXSAtIGFbMV0sCiAgICAgICAgICAgIGR6ID0gYVswXSAtIGJbMF0KICAgICAgICAgIGNvbnN0IFthZnRlciwgYmVmb3JlXSA9IHNwbGl0KHJlc3QsIGR4LCBkeiwgZG90KGEsIGR4LCBkeikpCiAgICAgICAgICBpZiAoYmVmb3JlLmxlbmd0aCA+PSAzKSBmYWNlKGJlZm9yZSkKICAgICAgICAgIHJlc3QgPSBhZnRlcgogICAgICAgIH0KICAgICAgICBpZiAocmVzdC5sZW5ndGggPj0gMykgZmFjZShyZXN0KQogICAgICB9IGVsc2UgcGFydGl0aW9uKHAsIGZhY2UpCiAgICAgIC8vIE9ubHkgZXhwb3NlZCBib3VuZGFyaWVzIHJlY2VpdmUgYSByZXRhaW5pbmcgZmFjZS4gU2tpcCBsb25naXR1ZGluYWwKICAgICAgLy8gc2VhbXMgYW5kIGNsaXBwZWQgZWRnZXMgc2hhcmVkIHdpdGggcGF2ZW1lbnQgYXQgZXhhY3RseSB0aGlzIGhlaWdodC4KICAgICAgZm9yIChsZXQgaSA9IDA7IGkgPCBwLmxlbmd0aDsgaSsrKSB7CiAgICAgICAgY29uc3QgW3gsIHpdID0gcFtpXSwKICAgICAgICAgIFtjLCBkXSA9IHBbKGkgKyAxKSAlIHAubGVuZ3RoXQogICAgICAgIGNvbnN0IGR4ID0gYyAtIHgsCiAgICAgICAgICBkeiA9IGQgLSB6LAogICAgICAgICAgbGVuID0gTWF0aC5oeXBvdChkeCwgZHopCiAgICAgICAgaWYgKGxlbiA8IDAuMDUpIGNvbnRpbnVlCiAgICAgICAgY29uc3QgcHggPSAoeCArIGMpIC8gMiArIChkeiAqIDAuMDI2KSAvIGxlbiwKICAgICAgICAgIHB6ID0gKHogKyBkKSAvIDIgLSAoZHggKiAwLjAyNikgLyBsZW4KICAgICAgICBsZXQgb3V0ID0gLTIKICAgICAgICBmb3IgKGNvbnN0IHEgb2YgaW5kZXgubmVhcihweCwgcHopKSB7CiAgICAgICAgICBpZiAocS5yb2FkLmtpbmQgIT09IHIua2luZCB8fCAoci5raW5kICYmIE1hdGguYWJzKGxldmVsKHMsIHB4LCBweikgLSBsZXZlbChxLCBweCwgcHopKSA+IDEuOCkpCiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgICBjb25zdCBvZmYgPSBjbG9zZXN0KHEsIHB4LCBweikuZGlzdCAtIHEucm9hZC53aWR0aCAqIDAuNQogICAgICAgICAgaWYgKG9mZiA8IDApIHsKICAgICAgICAgICAgb3V0ID0gMAogICAgICAgICAgICBicmVhawogICAgICAgICAgfQogICAgICAgICAgaWYgKG9mZiA8IHdhbGtXaWR0aChxLCBjbG9zZXN0KHEsIHB4LCBweikubGF0ZXJhbCkpIG91dCA9IDAuMTM1CiAgICAgICAgfQogICAgICAgIGlmICghci5raW5kICYmIGNvcm5lckRpc3RhbmNlKGluZGV4LCBweCwgcHopIDw9IDApIG91dCA9IDAKICAgICAgICBjb25zdCBkaWZmID0gb3V0IC0gKHRvcCArIChyLnRpZXIgPCAwID8gMC4xMTUgOiAwKSkKICAgICAgICBpZiAoZGlmZiA+PSAtMC4wMDUpIGNvbnRpbnVlCiAgICAgICAgY29uc3QgbiA9IE1hdGguY2VpbChsZW4gLyAyKQogICAgICAgIGZvciAobGV0IGogPSAwOyBqIDwgbjsgaisrKSB7CiAgICAgICAgICBjb25zdCB4MCA9IHggKyAoZHggKiBqKSAvIG4sCiAgICAgICAgICAgIHowID0geiArIChkeiAqIGopIC8gbiwKICAgICAgICAgICAgeDEgPSB4ICsgKGR4ICogKGogKyAxKSkgLyBuLAogICAgICAgICAgICB6MSA9IHogKyAoZHogKiAoaiArIDEpKSAvIG4sCiAgICAgICAgICAgIGgwID0geSh4MCwgejApLAogICAgICAgICAgICBoMSA9IHkoeDEsIHoxKQogICAgICAgICAgY29uc3QgYm90dG9tID0gKHg6IG51bWJlciwgejogbnVtYmVyLCBoOiBudW1iZXIpID0+CiAgICAgICAgICAgIG91dCA9PT0gLTIgJiYgcmF3ICYmICFyLmtpbmQKICAgICAgICAgICAgICA/IGdyYWRlQXQocmF3LCB4LCB6KSA+IGggKyAwLjQKICAgICAgICAgICAgICAgID8gZ3JhZGVBdChyYXcsIHgsIHopICsgMC44CiAgICAgICAgICAgICAgICA6IE1hdGgubWluKGggKyBkaWZmLCBncmFkZUF0KHJhdywgeCwgeikgLSAxLjIpCiAgICAgICAgICAgICAgOiBvdXQgPT09IDAgJiYgdG9wICYmIGxpbmVzCiAgICAgICAgICAgICAgICA/IHJvYWRIZWlnaHQoZ3JpZCwgcywgeCwgeiwgc3RhdGlvbih4LCB6KSAvIHMubGVuZ3RoKQogICAgICAgICAgICAgICAgOiBoICsgZGlmZgogICAgICAgICAgYmF0Y2gucXVhZCgKICAgICAgICAgICAgW3gwLCBoMCwgejBdLAogICAgICAgICAgICBbeDEsIGgxLCB6MV0sCiAgICAgICAgICAgIFt4MSwgYm90dG9tKHgxLCB6MSwgaDEpLCB6MV0sCiAgICAgICAgICAgIFt4MCwgYm90dG9tKHgwLCB6MCwgaDApLCB6MF0sCiAgICAgICAgICAgIDB4YzBiZGIxLAogICAgICAgICAgICAxNSwKICAgICAgICAgICkKICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9CiAgY29uc3QgdXYgPSBuZXcgRmxvYXQzMkFycmF5KGJhdGNoLnV2KQogIHJldHVybiB7CiAgICAuLi5zdG9wUGFpbnQoYXBwcm9hY2hlcywgdXYpLAogICAgcDogbmV3IEZsb2F0MzJBcnJheShiYXRjaC5wKSwKICAgIGZ4OiBuZXcgRmxvYXQzMkFycmF5KGJhdGNoLmZ4KSwKICAgIHV2LAogICAgcmdiOiBuZXcgVWludDhBcnJheShiYXRjaC5yZ2IpLAogICAgaXg6IGJhdGNoLnAubGVuZ3RoIDwgMyAqIDY1NTM1ID8gbmV3IFVpbnQxNkFycmF5KGJhdGNoLml4KSA6IG5ldyBVaW50MzJBcnJheShiYXRjaC5peCksCiAgICBjdXRzOiBuZXcgRmxvYXQzMkFycmF5KGN1dHMpLAogICAgY3Jvc3NpbmdzOiByZWNvcmRlZCwKICB9Cn0KCi8vIFJldGFpbiBvbmx5IHR5cGVkIFVWcyBhbmQgZmFjZSByYW5nZXMgd2hpbGUgcGxhY2luZyByb2Fkc2lkZSBzaWducy4gRG8gbm90Ci8vIGNhcHR1cmUgdGhlIGZ1bGwgZ2VvbWV0cnkgYnVpbGRlciB0aHJvdWdoIHRoaXMgY2FsbGJhY2suIEJvdGggZGlyZWN0aW9ucwovLyBzdG9yZSBzaWduZWQgZGlzdGFuY2VzIGluIGNtLiBUaGUgc2FtZSBsaW5lIG11c3Qgb3duIGFuIGVudGlyZSBjbGlwcGVkCi8vIHBvbHlnb24gb3IgaW50ZXJwb2xhdGlvbiBiZXR3ZWVuIGNvbnNlY3V0aXZlIHNpZ25zIHBhaW50cyBhIHRoaXJkIHN0b3AuCmZ1bmN0aW9uIHN0b3BQYWludChhcHByb2FjaGVzOiBNYXA8U3RyaXAsIG51bWJlcltdPiwgdXY6IEZsb2F0MzJBcnJheSkgewogIGNvbnN0IHN0b3BzID0gbmV3IEludDE2QXJyYXkodXYubGVuZ3RoKS5maWxsKDIwMDAwKQogIGZ1bmN0aW9uIG1hcmtTdG9wKGxpc3Q6IFN0cmlwW10sIHN0YXRpb246IG51bWJlciwgZGlyOiBudW1iZXIpIHsKICAgIGZvciAoY29uc3QgcyBvZiBsaXN0KSB7CiAgICAgIGNvbnN0IHJhbmdlcyA9IGFwcHJvYWNoZXMuZ2V0KHMpCiAgICAgIGNvbnN0IGRlbHRhID0gc3RhdGlvbiAtIHMub2Zmc2V0CiAgICAgIGlmICghcmFuZ2VzIHx8IGRlbHRhIDwgLTYgfHwgZGVsdGEgPiBzLmxlbmd0aCArIDYpIGNvbnRpbnVlCiAgICAgIGNvbnN0IGxpbmUgPSBzdGF0aW9uICsgKHMucGhhc2UgPz8gMCkKICAgICAgY29uc3QgbGFuZSA9IGRpciA8IDAgPyAxIDogMAogICAgICBmb3IgKGxldCBpID0gMDsgaSA8IHJhbmdlcy5sZW5ndGg7IGkgKz0gMikgewogICAgICAgIGNvbnN0IHN0YXJ0ID0gMiAqIHJhbmdlc1tpXSwKICAgICAgICAgIGVuZCA9IHN0YXJ0ICsgMiAqIHJhbmdlc1tpICsgMV0KICAgICAgICBsZXQgc3VtID0gMAogICAgICAgIGZvciAobGV0IGogPSBzdGFydDsgaiA8IGVuZDsgaiArPSAyKSBzdW0gKz0gdXZbaiArIDFdCiAgICAgICAgY29uc3QgY2VudGVyID0gc3VtIC8gcmFuZ2VzW2kgKyAxXQogICAgICAgIGNvbnN0IG9sZCA9IHN0b3BzW3N0YXJ0ICsgbGFuZV0gKiAwLjAxICogZGlyICsgdXZbc3RhcnQgKyAxXQogICAgICAgIGlmIChNYXRoLmFicyhvbGQgLSBjZW50ZXIpIDw9IE1hdGguYWJzKGxpbmUgLSBjZW50ZXIpKSBjb250aW51ZQogICAgICAgIGZvciAobGV0IGogPSBzdGFydDsgaiA8IGVuZDsgaiArPSAyKSBzdG9wc1tqICsgbGFuZV0gPSBNYXRoLnJvdW5kKDEwMCAqIGRpciAqIChsaW5lIC0gdXZbaiArIDFdKSkKICAgICAgfQogICAgfQogIH0KICByZXR1cm4geyBzdG9wcywgbWFya1N0b3AgfQp9Cg==
+import { buildCorners, pointOn } from './junctions'
+import { lanePoint, at, bound, closest, cap, chainage, type Fixture } from './roads'
+import {
+  type Strip,
+  type Grade,
+  gradeAt,
+  roadHeight,
+  nearestCrossing,
+  cornerDistance,
+  curbHeight,
+  walkWidth,
+  promenade,
+  waterfront,
+  roadIndex,
+  Bucket,
+} from './surface'
+import { Batch } from './mesh'
+
+type V = readonly [number, number]
+type Polygon = V[]
+type Patch = {
+  s: Strip
+  shape: Polygon
+  material: number
+  top: number
+  order: number
+  limit: number[]
+  corner?: boolean
+}
+const dot = (p: V, x: number, z: number) => p[0] * x + p[1] * z
+// Sutherland-Hodgman clipping with both sides retained. All patch pieces stay convex.
+function split(poly: Polygon, x: number, z: number, c: number) {
+  const inside: Polygon = [],
+    outside: Polygon = []
+  let p = poly[poly.length - 1],
+    a = dot(p, x, z) - c
+  for (const q of poly) {
+    const b = dot(q, x, z) - c
+    if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+      const m = a / (a - b)
+      const r: V = [p[0] + (q[0] - p[0]) * m, p[1] + (q[1] - p[1]) * m]
+      inside.push(r)
+      outside.push(r)
+    }
+    if (b >= 0) inside.push(q)
+    if (b <= 0) outside.push(q)
+    a = b
+    p = q
+  }
+  return [inside, outside]
+}
+function difference(poly: Polygon, clip: Polygon) {
+  const original = poly,
+    kept: Polygon[] = []
+  for (let i = 0; i < clip.length; i++) {
+    const p = clip[i],
+      q = clip[(i + 1) % clip.length]
+    const x = p[1] - q[1],
+      z = q[0] - p[0]
+    if (Math.abs(x) + Math.abs(z) < 0.00001) continue
+    const c = dot(p, x, z)
+    if (poly.every((v) => dot(v, x, z) <= c + 0.000001)) return [original]
+    if (poly.every((v) => dot(v, x, z) >= c - 0.000001)) continue
+    const [inside, outside] = split(poly, x, z, c)
+    if (outside.length >= 3) kept.push(outside)
+    if (inside.length < 3) return kept
+    poly = inside
+  }
+  return kept
+}
+function bounds(poly: Polygon) {
+  let x = Infinity,
+    z = Infinity,
+    u = -Infinity,
+    v = -Infinity
+  for (const [a, b] of poly) {
+    x = Math.min(x, a)
+    z = Math.min(z, b)
+    u = Math.max(u, a)
+    v = Math.max(v, b)
+  }
+  return [x, z, u, v]
+}
+function partition(poly: Polygon, f: (p: Polygon) => void) {
+  // Split only at grade break lines. Unrelated roads never share a depth offset.
+  const [a, b, u, v] = bounds(poly)
+  const slice = (p: Polygon) => {
+    if (p.length < 3) return
+    const [x, z, r, s] = bounds(p)
+    const c = (Math.floor((x + r) * 0.1) + Math.floor((z + s) * 0.1) + 1) * 5
+    if (x + z >= c || r + s <= c) {
+      f(p)
+      return
+    }
+    for (const q of split(p, 1, 1, c)) if (q.length >= 3) f(q)
+  }
+  function rows(p: Polygon) {
+    if (p.length < 3) return
+    for (let z = (Math.floor(b / 5) + 1) * 5; z < v; z += 5) {
+      const [after, before] = split(p, 0, 1, z)
+      slice(before)
+      p = after
+      if (!p.length) return
+    }
+    slice(p)
+  }
+  for (let x = (Math.floor(a / 5) + 1) * 5; x < u; x += 5) {
+    const [after, before] = split(poly, 1, 0, x)
+    rows(before)
+    poly = after
+    if (!poly.length) return
+  }
+  rows(poly)
+}
+function patches(segments: Strip[]) {
+  const patches: Patch[] = []
+  for (const s of segments) {
+    const w = s.road.width / 2,
+      sidewalk = walkWidth(s),
+      half = w + sidewalk
+    for (const c of s.corners ?? []) {
+      const count = Math.ceil(c.sweep / 0.235)
+      const add = (shape: Polygon, material: number, top: number, order: number) =>
+        patches.push({ s, shape, material, top, order, limit: bounds(shape), corner: true })
+      for (let j = 0; j < count; j++) {
+        const a = j / count,
+          b = (j + 1) / count
+        const p = pointOn(c, a),
+          q = pointOn(c, b)
+        add([c.tip, p, q], 10, 0, 11)
+        add([p, pointOn(c, a, 0.18), pointOn(c, b, 0.18), q], 15, 0.135, 17)
+      }
+    }
+    function patch(l: number, r: number, material: number, top: number, order: number) {
+      const shape = [
+        at(s, cap(s, true, l), l),
+        at(s, cap(s, false, l), l),
+        at(s, cap(s, false, r), r),
+        at(s, cap(s, true, r), r),
+      ]
+      patches.push({ s, shape, material, top, order, limit: bounds(shape) })
+    }
+    const type = s.road.tier
+    patch(
+      -w,
+      w,
+      type === -1 ? 12 : type === -2 ? (promenade(s) ? 14 : 13) : 10,
+      0,
+      type >= 0 ? 10 - type : type === -1 ? 15 : 16,
+    )
+    if (sidewalk) {
+      for (const side of [-1, 1]) {
+        if (!walkWidth(s, side)) continue
+        function strip(start: number, end: number, mat: number) {
+          patch(side < 0 ? -end : start, side < 0 ? -start : end, mat, 0.135, 25 - type)
+        }
+        if (side === -1 && waterfront(s)) {
+          patch(-w - 2.61, -w, 11, 0, 18)
+          patch(-w - 2.83, -w - 2.61, 15, 0.135, 19)
+        } else {
+          strip(w, w + 0.18, 15)
+          strip(w + 0.18, half, waterfront(s) ? 14 : 13)
+        }
+      }
+    }
+  }
+  return patches.sort((a, b) => a.order - b.order || a.s.road.id - b.s.road.id || a.s.offset - b.s.offset)
+}
+export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Grade) {
+  buildCorners(segments)
+  for (const s of segments) delete s.crossings
+  const batch = new Batch(),
+    used = new Bucket<Patch>(40),
+    index = roadIndex(segments.filter((s) => s.road.tier >= 0))
+
+  const approaches = new Map<Strip, number[]>()
+  const recorded: V[] = []
+  for (const [x, z, kind] of items) {
+    if (kind !== 1 || recorded.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 12)) continue
+    let dist = 4,
+      hit: Strip | undefined,
+      station = 0
+    for (const s of index.near(x, z)) {
+      const p = closest(s, x, z)
+      if (s.road.tier > 0 && p.dist < dist) {
+        dist = p.dist
+        hit = s
+        station = p.t * s.length
+      }
+    }
+    if (!hit) continue
+    recorded.push([x, z])
+    for (const s of index.near(x, z)) {
+      if (s.road.id !== hit.road.id || closest(s, x, z).dist > 7) continue
+      if (!s.crossings) s.crossings = []
+      s.crossings.push(station + hit.offset - s.offset)
+    }
+  }
+  const cuts: number[] = []
+  function level(s: Strip, x: number, z: number) {
+    return roadHeight(grid, s, x, z, closest(s, x, z).t)
+  }
+  for (const patch of patches(segments)) {
+    const { s, material, top, shape } = patch,
+      r = s.road
+    const [a, b, u, v] = patch.limit
+    if (r.kind === 0) {
+      cuts.push(shape.length)
+      for (const [x, z] of shape) cuts.push(x, z)
+    }
+    let pieces = [shape]
+    const candidates = new Set<Patch>()
+    for (let i = Math.floor(a / 40); i <= Math.floor(u / 40); i++)
+      for (let j = Math.floor(b / 40); j <= Math.floor(v / 40); j++)
+        for (const p of used.near(i * 40, j * 40)) candidates.add(p)
+    for (const q of candidates) {
+      const [x, z, c, d] = q.limit
+      if (x >= u || c <= a || z >= v || d <= b || q.s.road.kind !== r.kind) continue
+      if (r.kind && s.road.id !== q.s.road.id) {
+        const u0 = (Math.max(a, x) + Math.min(u, c)) * 0.5,
+          v0 = (Math.max(b, z) + Math.min(v, d)) * 0.5
+        if (Math.abs(level(s, u0, v0) - level(q.s, u0, v0)) > 1.8) continue
+      }
+      pieces = pieces.flatMap((p) => difference(p, q.shape))
+      if (!pieces.length) break
+    }
+    used.add(patch, a, b, u, v)
+    const nearby =
+      material === 10 && !patch.corner
+        ? [
+            ...new Set([
+              ...index.near(s.a, s.b),
+              ...index.near((a + u) / 2, (b + v) / 2),
+              ...index.near(s.a + s.dx * s.length, s.b + s.dz * s.length),
+            ]),
+          ].filter(
+            (t) => t.road.id !== r.id && t.road.kind === r.kind && Math.abs(t.dx * s.dx + t.dz * s.dz) < 0.92,
+          )
+        : []
+    const lines = !patch.corner ? s.crossings : undefined
+    const lane = Math.round(r.lanes * 25.5) << 16
+    const value = r.one ? r.width : -r.width
+    const station = (x: number, z: number) => (x - s.a) * s.dx + (z - s.b) * s.dz
+    const across = (x: number, z: number) => (z - s.b) * s.dx - (x - s.a) * s.dz
+    const y = (x: number, z: number) => {
+      const d = station(x, z),
+        l = across(x, z)
+      const step = top && lines ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5) : top
+      return roadHeight(grid, s, x, z, d / s.length) + step
+    }
+    // Split exactly at both ramp shoulders and wherever the nearest crossing
+    // changes. A signed distance must never interpolate across that jump.
+    if (lines && r.tier > 0) {
+      lines.sort((a, b) => a - b)
+      const cuts: number[] = []
+      for (let j = 0; j < lines.length; j++) {
+        const k = lines[j]
+        if (j) cuts.push((lines[j - 1] + k) * 0.5)
+        if (top) cuts.push(k - 1.94, k - 1.12, k + 1.12, k + 1.94)
+      }
+      for (const d of cuts)
+        if (d > 0.01 && d < s.length - 0.01)
+          pieces = pieces.flatMap((p) => {
+            const c = dot([s.a, s.b], s.dx, s.dz) + d
+            if (
+              p.every((q) => dot(q, s.dx, s.dz) >= c - 1e-6) ||
+              p.every((q) => dot(q, s.dx, s.dz) <= c + 1e-6)
+            )
+              return [p]
+            return split(p, s.dx, s.dz, c).filter((v) => v.length >= 3)
+          })
+    }
+    const zebra = (d: number, center: number) => Math.round(bound(0.5 + (d - center) / 20, 0, 1) * 255)
+    const paint = (d: number, center: number) => {
+      if (patch.corner) return lane
+      let coverage = 1
+      for (const other of nearby) {
+        const px = s.a + d * s.dx,
+          pz = s.b + d * s.dz
+        coverage = Math.min(
+          coverage,
+          bound((closest(other, px, pz).dist - other.road.width * 0.5 - 1.85) * 0.48, 0, 1),
+        )
+      }
+      const cross = lines ? zebra(d, center) : 0
+      return lane + (Math.round(coverage * 255) << 8) + cross
+    }
+    // The integer part still orders the patch. The remaining bits select
+    // the pavement in the same draw, without extra attributes or textures.
+    const finish =
+      material === 10
+        ? (r.surface ?? 0)
+        : material === 13 && r.footway
+          ? (r.surface ?? 0)
+          : material === 13 && r.name
+            ? r.surface === 3
+              ? 3
+              : r.surface === 2
+                ? 2
+                : Math.abs(Math.imul(r.id, 15973) >>> 8) % 4
+            : 0
+    const approach =
+      !patch.corner && material === 10 && !r.kind && r.tier > 0 && r.surface !== 4
+        ? ([] as number[])
+        : undefined
+    if (approach) approaches.set(s, approach)
+    const face = (p: Polygon) => {
+      const base = batch.p.length / 3
+      approach?.push(base, p.length)
+      const mid = lines ? p.reduce((t, [x, z]) => t + station(x, z), 0) / p.length : 0
+      const center = lines ? mid - nearestCrossing(s, mid) : 0
+      for (const [x, z] of p) {
+        const l = (z - s.b) * s.dx - (x - s.a) * s.dz,
+          d = patch.corner ? station(x, z) : chainage(s, station(x, z), l)
+        batch.point(
+          x,
+          y(x, z),
+          z,
+          material === 10
+            ? paint(d, center)
+            : lines && material === 13
+              ? 0xffff00 + zebra(d, center)
+              : 0xffffff,
+          material + finish / 16,
+          l,
+          d + s.offset + (s.phase ?? 0),
+          value,
+        )
+      }
+      for (let i = 2; i < p.length; i++) batch.ix.push(base, base + i - 1, base + i)
+    }
+    for (const p of pieces) {
+      if (r.kind && s.heights.length > 1 && s.length <= 5.01 * (s.heights.length - 1)) {
+        // A bridge is a profile along the road, not a DTM. Split at its own
+        // cross sections, including the miter offset at both lane edges.
+        let rest = p
+        for (let j = 1; j < s.heights.length - 1 && rest.length >= 3; j++) {
+          const station = (j * s.length) / (s.heights.length - 1)
+          const a = lanePoint(s, station, -r.width / 2),
+            b = lanePoint(s, station, r.width / 2)
+          const dx = b[1] - a[1],
+            dz = a[0] - b[0]
+          const [after, before] = split(rest, dx, dz, dot(a, dx, dz))
+          if (before.length >= 3) face(before)
+          rest = after
+        }
+        if (rest.length >= 3) face(rest)
+      } else partition(p, face)
+      // Only exposed boundaries receive a retaining face. Skip longitudinal
+      // seams and clipped edges shared with pavement at exactly this height.
+      for (let i = 0; i < p.length; i++) {
+        const [x, z] = p[i],
+          [c, d] = p[(i + 1) % p.length]
+        const dx = c - x,
+          dz = d - z,
+          len = Math.hypot(dx, dz)
+        if (len < 0.05) continue
+        const px = (x + c) / 2 + (dz * 0.026) / len,
+          pz = (z + d) / 2 - (dx * 0.026) / len
+        let out = -2
+        for (const q of index.near(px, pz)) {
+          if (q.road.kind !== r.kind || (r.kind && Math.abs(level(s, px, pz) - level(q, px, pz)) > 1.8))
+            continue
+          const off = closest(q, px, pz).dist - q.road.width * 0.5
+          if (off < 0) {
+            out = 0
+            break
+          }
+          if (off < walkWidth(q, closest(q, px, pz).lateral)) out = 0.135
+        }
+        if (!r.kind && cornerDistance(index, px, pz) <= 0) out = 0
+        const diff = out - (top + (r.tier < 0 ? 0.115 : 0))
+        if (diff >= -0.005) continue
+        const n = Math.ceil(len / 2)
+        for (let j = 0; j < n; j++) {
+          const x0 = x + (dx * j) / n,
+            z0 = z + (dz * j) / n,
+            x1 = x + (dx * (j + 1)) / n,
+            z1 = z + (dz * (j + 1)) / n,
+            h0 = y(x0, z0),
+            h1 = y(x1, z1)
+          const bottom = (x: number, z: number, h: number) =>
+            out === -2 && raw && !r.kind
+              ? gradeAt(raw, x, z) > h + 0.4
+                ? gradeAt(raw, x, z) + 0.8
+                : Math.min(h + diff, gradeAt(raw, x, z) - 1.2)
+              : out === 0 && top && lines
+                ? roadHeight(grid, s, x, z, station(x, z) / s.length)
+                : h + diff
+          batch.quad(
+            [x0, h0, z0],
+            [x1, h1, z1],
+            [x1, bottom(x1, z1, h1), z1],
+            [x0, bottom(x0, z0, h0), z0],
+            0xc0bdb1,
+            15,
+          )
+        }
+      }
+    }
+  }
+  const uv = new Float32Array(batch.uv)
+  return {
+    ...stopPaint(approaches, uv),
+    p: new Float32Array(batch.p),
+    fx: new Float32Array(batch.fx),
+    uv,
+    rgb: new Uint8Array(batch.rgb),
+    ix: batch.p.length < 3 * 65535 ? new Uint16Array(batch.ix) : new Uint32Array(batch.ix),
+    cuts: new Float32Array(cuts),
+    crossings: recorded,
+  }
+}
+
+// Retain only typed UVs and face ranges while placing roadside signs. Do not
+// capture the full geometry builder through this callback. Both directions
+// store signed distances in cm. The same line must own an entire clipped
+// polygon or interpolation between consecutive signs paints a third stop.
+function stopPaint(approaches: Map<Strip, number[]>, uv: Float32Array) {
+  const stops = new Int16Array(uv.length).fill(20000)
+  function markStop(list: Strip[], station: number, dir: number) {
+    for (const s of list) {
+      const ranges = approaches.get(s)
+      const delta = station - s.offset
+      if (!ranges || delta < -6 || delta > s.length + 6) continue
+      const line = station + (s.phase ?? 0)
+      const lane = dir < 0 ? 1 : 0
+      for (let i = 0; i < ranges.length; i += 2) {
+        const start = 2 * ranges[i],
+          end = start + 2 * ranges[i + 1]
+        let sum = 0
+        for (let j = start; j < end; j += 2) sum += uv[j + 1]
+        const center = sum / ranges[i + 1]
+        const old = stops[start + lane] * 0.01 * dir + uv[start + 1]
+        if (Math.abs(old - center) <= Math.abs(line - center)) continue
+        for (let j = start; j < end; j += 2) stops[j + lane] = Math.round(100 * dir * (line - uv[j + 1]))
+      }
+    }
+  }
+  return { stops, markStop }
+}
