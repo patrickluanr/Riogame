@@ -515,7 +515,7 @@ export class Nursery {
           .scale(scale.set(w, size, w * (0.89 + r() * 0.22)))
           .setPosition(px, y, pz)
         mesh.setMatrixAt(i, matrix)
-        mesh.setColorAt(i, color.setRGB(0.87 + r() * 0.22, 0.89 + r() * 0.18, 0.85 + r() * 0.27))
+        mesh.setColorAt(i, color.setRGB(0.9 + r() * 0.16, 0.92 + r() * 0.13, 0.88 + r() * 0.18))
       }
       indexInstances(mesh, 0.15)
       group.add(mesh)
@@ -567,7 +567,7 @@ export class Forest {
         vec4 n=texture2D(noiseTex,P.xz*.056+P.y*.023);
         vec3 tufts=texture2D(leaves,P.xz*.017+vec2(.008,-.011)*P.y).rgb;
         vec3 norm=normalize(normalize(N)+(n.agb-.5)*1.07+vec3(tufts.r-.5,.1,tufts.g-.5)*.86);
-        vec3 base=mix(vec3(.056,.159,.072),vec3(.341,.493,.19),n.g*.61+dim.z*.29);
+        vec3 base=mix(vec3(.07,.145,.075),vec3(.27,.40,.185),n.g*.61+dim.z*.29);
         base*=.52+.263*dim.y+(n.a-.5)*.63+tufts.b*.53;
         base=mix(base,base*vec3(.89,1.04,1.15),smoothstep(51.,695.,P.y));
         gl_FragColor=vec4(aerial(lit(base,norm,occult(P,norm))),1.);
