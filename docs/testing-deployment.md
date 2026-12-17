@@ -1,0 +1,111 @@
+# Testing and deployment
+
+Verification tiers, browser-test setup, hosting contract and the performance
+constants worth knowing before tuning. Commands summary: [AGENTS.md](../AGENTS.md).
+
+## Test inventory
+
+Node suites (`npm test` = `npm run check:docs` + `tsc --noEmit` +
+`node --test tests/*.mjs`; 36 tests at time of writing). The docs check
+(`scripts/checkDocs.mjs`, zero dependencies) validates markdown
+links/anchors, backticked repo paths, the architecture module table and
+documented npm scripts. The suites import the real `src/` math/worker code
+via module hooks and read the packaged `public/data` snapshot — no browser,
+no network.
+
+| Suite | Covers |
+| --- | --- |
+| `tests/tiles.mjs` | All published map cells/materials present; building ring lengths, winding, descending height; waterfront roads/fixtures; marina clearances. |
+| `tests/paving.mjs` | Crossing planarity/no duplicate overdraw, parallel lanes, grade sharing road↔physics, curve endpoints, junction corners, zebra phantoms, traffic splits/signals, lane lookup = rendered road, instance culling restore, worker packet partitioning. |
+| `tests/decks.mjs` | Shared bridge stations, bay profile routing, crossing decks above surface roads, Rio–Niterói joins, storefront categories, viaduct traffic blocking, open space under bridge. |
+| `tests/hills.mjs` | Hillside road benching without erasing uphill grade; Túnel Velho floor/liner. |
+| `tests/slopes.mjs` | Crossfall limits in three hilly districts. |
+| `tests/stream.mjs` | Viaduto Engenheiro Freyssinet deck heights stable across displaced terrain grids. |
+| `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
+| `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
+| `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
+| `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (18 forms), storefront materials. |
+
+Playwright suites (Python; `pip install playwright`; run against preview
+server on port 3000; screenshots in `/tmp/rio-check`):
+
+| Suite | Covers |
+| --- | --- |
+| `tests/game.py` | Driving/walking/collision state in the built app. |
+| `tests/mobile_controls.py` | Multi-touch input, fixed timesteps, real WebGL 2 context. |
+| `tests/weather.py` | Wet-road/night passes, second neighbourhood. |
+| `tests/browser.py` | Entry points, pause menu, business search. |
+| `tests/frames.py` | Helper: manual frame stepping so software rendering doesn't queue redraws. |
+
+## Tiered verification recipe
+
+Cheapest first; stop when the change is covered, escalate for rendering,
+streaming or input changes:
+
+1. `npm test` — always. Docs check + types + geometry/data invariants.
+2. `node --experimental-transform-types tests/controls.js` — controls,
+   vehicle, tree/storefront changes.
+3. `npm run build && npm run preview` + Playwright suites — UI, entry
+   points, weather/night passes, touch. Needs Chromium (below).
+4. Real device (phone GPU) — frame rate, thermals, touch feel, DPR
+   behaviour. Automation cannot prove any of these; say so in reports
+   instead of extrapolating from SwiftShader timings.
+
+Data regeneration additionally requires the snapshot/count checks to pass
+or be deliberately updated (see data-pipeline.md).
+
+## Browser setup and SwiftShader limits
+
+- Chromium executable from `CHROME` env var, default `/usr/bin/chromium`.
+- Suites launch with `--no-sandbox --enable-unsafe-swiftshader
+  --use-angle=swiftshader`: deterministic software WebGL 2 in headless/CI.
+- The app detects SwiftShader/llvmpipe (`WEBGL_debug_renderer_info`) and
+  switches to `slow` mode: longer init wait, throttled dynamic updates,
+  coarser redraw cadence. Expect different timing, not different geometry.
+- SwiftShader validates interaction, state and geometry presence. It does
+  **not** validate: GPU frame rate, thermal throttling, MSAA cost,
+  texture-memory pressure, or mobile touch latency. Screenshots are
+  software-rendered; compare structure, not pixel-perfect shading.
+
+## Deployment checklist
+
+- [ ] `npm ci && npm test && npm run build` clean on Node 24.
+- [ ] Serve `dist/` at the **origin root** over HTTPS. Absolute paths
+      (`/data/…`, `/materials/…`, `/anton.ttf`) assume root; subpath
+      hosting (e.g. project-pages style) breaks asset loading.
+- [ ] `.bin` payloads served **byte-intact, no `Content-Encoding`**:
+      files are already gzip and the app inflates them with
+      `DecompressionStream`. A host/CDN adding gzip encoding double-
+      compresses and decoding fails. Disable on-the-fly compression for
+      `.bin` (and don't transcode `.webp`/`.jpg`).
+- [ ] Workers served as JavaScript modules (correct JS MIME type;
+      `{type: 'module'}` workers for buildings/terrain/paving).
+- [ ] WebGL 2 + hardware acceleration on the client; no server code,
+      tokens or remote tiles needed at runtime.
+- [ ] Attribution intact: pause-menu footer (OSM/IPP/Copernicus) and
+      DATA.md shipped with adaptations (ODbL/CC BY terms).
+- [ ] Smoke test: load `/`, `/#walk`, a `?weather=rain&time=…` URL, fast
+      travel to a second neighbourhood; confirm streaming swaps and no
+      console errors.
+
+Unverified: behaviour behind CDNs that ignore the no-encoding rule, and
+non-Chromium module-worker quirks — no evidence in repo tests either way.
+
+## Performance constants (tune with evidence, not vibes)
+
+| Constant | Value | Where |
+| --- | --- | --- |
+| Street neighbourhood radius / refresh trigger | 384 m / 68 m move | paving worker / Avenue |
+| Building height bands | 0 / 8 / 15 / 32 m thresholds | blocks worker, City goals |
+| Concurrent worker requests | buildings 2, terrain 3, street masks 2, paving 1 | City / Avenue |
+| Worker tile caches | buildings ~42, terrain 20, paving elevations 16 | workers |
+| Shadow map | 2048² (1536² narrow screens), radius 240–6600 m | World |
+| Reflection targets | water 768×448→≤900×650; wet ≤640 px wide | World |
+| Reflection cadence | water 650 ms coastal / 5.5 s inland; wet ~85 ms moving | World |
+| Render resolution | start 1.5× coarse-pointer, range 1×–device (cap 2×) | resolution controller |
+| Camera | fov 49 (62 portrait), near 1, far 145000 | World |
+| Cut-mask span / size | 798 m / 1024² | streetMask |
+| Signal cycle | 36 s, two phases | physical shader + World clock |
+
+Changing any of these affects streaming pop-in, memory or battery; measure
+on a real device and note the evidence in the change description.
