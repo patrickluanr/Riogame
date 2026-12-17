@@ -1,1 +1,37 @@
-aW1wb3J0IGFzc2VydCBmcm9tICdub2RlOmFzc2VydC9zdHJpY3QnCmltcG9ydCB0ZXN0IGZyb20gJ25vZGU6dGVzdCcKaW1wb3J0IHsgUmVuZGVyUmVzb2x1dGlvbiB9IGZyb20gJy4uL3NyYy9yZXNvbHV0aW9uLnRzJwoKdGVzdCgnTW9iaWxlIHJlbmRlcmluZyBzdGFydHMgYmVsb3cgdGhlIGhpZ2gtZGVuc2l0eSBsaW1pdCBhbmQgc2NhbGVzIHdpdGggc3VzdGFpbmVkIGxvYWQnLCAoKSA9PiB7CiAgY29uc3QgcmVzb2x1dGlvbiA9IG5ldyBSZW5kZXJSZXNvbHV0aW9uKCkKICByZXNvbHV0aW9uLmNvbmZpZ3VyZSgzLCB0cnVlLCBmYWxzZSkKICBhc3NlcnQuZXF1YWwocmVzb2x1dGlvbi5yYXRpbywgMS4yNSkgLy8gdG91Y2ggc3RhcnRzIGxvdywgY2xpbWJzIHVuZGVyIHN1c3RhaW5lZCBoZWFkcm9vbQogIGxldCBub3cgPSAwCiAgY29uc3QgZnJhbWVzID0gKGNvdW50LCBtcywgY29udGludW91cyA9IHRydWUpID0+IHsKICAgIGZvciAobGV0IGkgPSAwOyBpIDwgY291bnQ7IGkrKykgcmVzb2x1dGlvbi5zYW1wbGUoKG5vdyArPSBtcyksIGNvbnRpbnVvdXMpCiAgfQogIGZyYW1lcygxMjAsIDMzKQogIGFzc2VydC5lcXVhbChyZXNvbHV0aW9uLnJhdGlvLCAxKQogIGZyYW1lcygxNjAsIDMzLCBmYWxzZSkKICBhc3NlcnQuZXF1YWwocmVzb2x1dGlvbi5yYXRpbywgMSkKICBmcmFtZXMoMTIwLCAxNikKICBhc3NlcnQuZXF1YWwocmVzb2x1dGlvbi5yYXRpbywgMSkKICBmcmFtZXMoNjAwLCAxNikKICBhc3NlcnQuZXF1YWwocmVzb2x1dGlvbi5yYXRpbywgMS41KQogIGZyYW1lcyg2MDAsIDE2KQogIGFzc2VydC5lcXVhbChyZXNvbHV0aW9uLnJhdGlvLCAyKQogIGZyYW1lcygzNSwgMTYpCiAgZnJhbWVzKDEsIDEzMCkKICBmcmFtZXMoNDUsIDE2KQogIGFzc2VydC5lcXVhbChyZXNvbHV0aW9uLnJhdGlvLCAyKQp9KQoKdGVzdCgnRml4ZWQgcmVzb2x1dGlvbiBhbmQgc29mdHdhcmUgcmVuZGVyaW5nIHN0YXkgc3RhYmxlJywgKCkgPT4gewogIGNvbnN0IHNvZnR3YXJlID0gbmV3IFJlbmRlclJlc29sdXRpb24oKQogIHNvZnR3YXJlLmNvbmZpZ3VyZSgyLCB0cnVlLCB0cnVlKQogIGFzc2VydC5lcXVhbChzb2Z0d2FyZS5yYXRpbywgMSkKICBjb25zdCBmaXhlZCA9IG5ldyBSZW5kZXJSZXNvbHV0aW9uKDIpCiAgZml4ZWQuY29uZmlndXJlKDMsIHRydWUsIGZhbHNlKQogIGZvciAobGV0IGkgPSAwOyBpIDwgMTgwOyBpKyspIGFzc2VydC5lcXVhbChmaXhlZC5zYW1wbGUoaSAqIDMzLCB0cnVlKSwgZmFsc2UpCiAgYXNzZXJ0LmVxdWFsKGZpeGVkLnJhdGlvLCAyKQp9KQo=
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { RenderResolution } from '../src/resolution.ts'
+
+test('Mobile rendering starts below the high-density limit and scales with sustained load', () => {
+  const resolution = new RenderResolution()
+  resolution.configure(3, true, false)
+  assert.equal(resolution.ratio, 1.25) // touch starts low, climbs under sustained headroom
+  let now = 0
+  const frames = (count, ms, continuous = true) => {
+    for (let i = 0; i < count; i++) resolution.sample((now += ms), continuous)
+  }
+  frames(120, 33)
+  assert.equal(resolution.ratio, 1)
+  frames(160, 33, false)
+  assert.equal(resolution.ratio, 1)
+  frames(120, 16)
+  assert.equal(resolution.ratio, 1)
+  frames(600, 16)
+  assert.equal(resolution.ratio, 1.5)
+  frames(600, 16)
+  assert.equal(resolution.ratio, 2)
+  frames(35, 16)
+  frames(1, 130)
+  frames(45, 16)
+  assert.equal(resolution.ratio, 2)
+})
+
+test('Fixed resolution and software rendering stay stable', () => {
+  const software = new RenderResolution()
+  software.configure(2, true, true)
+  assert.equal(software.ratio, 1)
+  const fixed = new RenderResolution(2)
+  fixed.configure(3, true, false)
+  for (let i = 0; i < 180; i++) assert.equal(fixed.sample(i * 33, true), false)
+  assert.equal(fixed.ratio, 2)
+})
