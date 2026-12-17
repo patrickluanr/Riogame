@@ -19,7 +19,7 @@ npm run build
 npm run preview
 ```
 
-For a static host, serve the contents of dist at the origin root over HTTPS. Keep the binary files intact. The app decompresses each .bin payload with DecompressionStream. The host must serve workers as JavaScript modules. Enable hardware acceleration in a WebGL 2 browser. Warning: .bin files are already gzip payloads, so the host must not add Content-Encoding: gzip or otherwise recompress them — double-gzip breaks decoding. Disable on-the-fly compression for .bin files. The loading image is an in-engine capture of Sugarloaf Mountain. The interactive canvas replaces it as soon as the first frame is ready.
+For a static host, serve the contents of dist over HTTPS at the base it was built for (domain root by default; `npm run build:pages` builds for the GitHub Pages project subpath `/Riogame/`, deployed by `.github/workflows/deploy-pages.yml` to https://patrickluanr.github.io/Riogame/ once Settings → Pages → Source is set to GitHub Actions). Keep the binary files intact. The app decompresses each .bin payload with DecompressionStream. The host must serve workers as JavaScript modules. Enable hardware acceleration in a WebGL 2 browser. Warning: .bin files are already gzip payloads, so the host must not add Content-Encoding: gzip or otherwise recompress them — double-gzip breaks decoding. Disable on-the-fly compression for .bin files. The loading image is an in-engine capture of Sugarloaf Mountain. The interactive canvas replaces it as soon as the first frame is ready.
 
 ## Explore Rio
 
