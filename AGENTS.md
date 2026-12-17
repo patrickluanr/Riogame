@@ -1,1 +1,163 @@
-IyBBR0VOVFMubWQg4oCUIFJpb2dhbWUKCkd1aWRhbmNlIGZvciBBSSBhZ2VudHMgYW5kIG5ldyBjb250cmlidXRvcnMuIFVzZXItZmFjaW5nIGJlaGF2aW91ciwgY29udHJvbHMsCnRoZSBwdWJsaWMgYHdpbmRvdy5yaW9gIEFQSSBhbmQgZGF0YSBwcm92ZW5hbmNlIGFscmVhZHkgbGl2ZSBpbgpbUkVBRE1FLm1kXShSRUFETUUubWQpIGFuZCBbREFUQS5tZF0oREFUQS5tZCkg4oCUIGxpbmsgdG8gdGhlbSwgZG8gbm90IGR1cGxpY2F0ZQp0aGVtIGhlcmUuIERlZXBlciByZWZlcmVuY2VzOiBbZG9jcy9hcmNoaXRlY3R1cmUubWRdKGRvY3MvYXJjaGl0ZWN0dXJlLm1kKSwKW2RvY3Mvc2hhZGVycy5tZF0oZG9jcy9zaGFkZXJzLm1kKSwgW2RvY3MvZGF0YS1waXBlbGluZS5tZF0oZG9jcy9kYXRhLXBpcGVsaW5lLm1kKSwKW2RvY3MvdGVzdGluZy1kZXBsb3ltZW50Lm1kXShkb2NzL3Rlc3RpbmctZGVwbG95bWVudC5tZCkuCgojIyBXaGF0IHRoaXMgaXMKCkEgYnJvd3NlciBkcml2aW5nL3dhbGtpbmcgc2FuZGJveCBvZiBnZW9ncmFwaGljYWxseSByZWdpc3RlcmVkIFJpbyBkZSBKYW5laXJvOgpUaHJlZS5qcyArIFdlYkdMIDIsIHN0cmljdCBUeXBlU2NyaXB0LCBWaXRlLCBubyBiYWNrZW5kIGFuZCBubyByZW1vdGUgdGlsZQpzZXJ2aWNlLiBUZXJyYWluLCB+Mi4yOE0gc3VydmV5ZWQgYnVpbGRpbmcgcm9vZiBwb2x5Z29ucywgc3RyZWV0cywgbmFtZXMsCm1hdGVyaWFscyBhbmQgZm9udHMgYXJlIGJ1bmRsZWQgdW5kZXIgYHB1YmxpYy9gICh+MjMwIE1CKSBhbmQgc3RyZWFtZWQgYnkgdGlsZS4KQ3VzdG9tIGBTaGFkZXJNYXRlcmlhbGBzIGV2ZXJ5d2hlcmU7IGFsbW9zdCBubyBzdG9jayBUaHJlZS5qcyBtYXRlcmlhbHMuCgojIyBDb21tYW5kcyAoTm9kZSAyNCwgbnBtOyBydW4gZnJvbSByZXBvIHJvb3QpCgp8IENvbW1hbmQgfCBQdXJwb3NlIHwKfCAtLS0gfCAtLS0gfAp8IGBucG0gY2lgIHwgSW5zdGFsbCBleGFjdCBkZXBzIGZyb20gYHBhY2thZ2UtbG9jay5qc29uYCB8CnwgYG5wbSB0ZXN0YCB8IGBucG0gcnVuIGNoZWNrOmRvY3NgICsgYHRzYyAtLW5vRW1pdGAgKyBgbm9kZSAtLXRlc3QgdGVzdHMvKi5tanNgIHwKfCBgbnBtIHJ1biBjaGVjazpkb2NzYCB8IERvY3MgbGlua3MvcGF0aHMvbW9kdWxlLXRhYmxlIGNvbnNpc3RlbmN5IChgc2NyaXB0cy9jaGVja0RvY3MubWpzYCkgfAp8IGBucG0gcnVuIGRldmAgfCBWaXRlIGRldiBzZXJ2ZXIsIGAwLjAuMC4wOjMwMDBgIHwKfCBgbnBtIHJ1biBidWlsZGAgfCBgdHNjIC0tbm9FbWl0YCArIGB2aXRlIGJ1aWxkYCDihpIgYGRpc3QvYCAoYmFzZSBgL2ApIHwKfCBgbnBtIHJ1biBidWlsZDpwYWdlc2AgfCBTYW1lLCB3aXRoIGJhc2UgYC9SaW9nYW1lL2AgZm9yIEdpdEh1YiBQYWdlcyB8CnwgYG5wbSBydW4gcHJldmlld2AgfCBTZXJ2ZSBgZGlzdC9gIG9uIGAwLjAuMC4wOjMwMDBgIHwKfCBgbm9kZSAtLWV4cGVyaW1lbnRhbC10cmFuc2Zvcm0tdHlwZXMgdGVzdHMvY29udHJvbHMuanNgIHwgVmVoaWNsZS9mbGlnaHQtY29udHJvbCAvIExPRCAvIHN0b3JlZnJvbnQgc2ltdWxhdGlvbiAobm90IGluIGBucG0gdGVzdGA7IHJ1biBpbiBDSSBhbmQgZGVwbG95KSB8CnwgYHB5dGhvbiB0ZXN0cy9nYW1lLnB5YCBldGMuIHwgUGxheXdyaWdodCBicm93c2VyIHN1aXRlcyBhZ2FpbnN0IHByZXZpZXcgb24gcG9ydCAzMDAwOyBzZXQgYENIUk9NRWAgaWYgQ2hyb21pdW0gaXMgbm90IGAvdXNyL2Jpbi9jaHJvbWl1bWAgfAoKQnJvd3NlciBzdWl0ZXM6IGB0ZXN0cy9nYW1lLnB5YCwgYHRlc3RzL21vYmlsZV9jb250cm9scy5weWAsIGB0ZXN0cy93ZWF0aGVyLnB5YCwKYHRlc3RzL2Jyb3dzZXIucHlgIChoZWxwZXIgYHRlc3RzL2ZyYW1lcy5weWApOyBzY3JlZW5zaG90cyB0byBgL3RtcC9yaW8tY2hlY2tgLgpUaGV5IHVzZSBTd2lmdFNoYWRlciDigJQgaW50ZXJhY3Rpb24vZ2VvbWV0cnkgb25seSwgbmV2ZXIgcGVyZiBldmlkZW5jZS4KRnVsbCBpbnZlbnRvcnkgYW5kIHRpZXJlZCByZWNpcGU6IGRvY3MvdGVzdGluZy1kZXBsb3ltZW50Lm1kLgoKIyMgUmVwbyBtYXAKCi0gRW50cnkvVUkvQVBJOiBgc3JjL21haW4udHNgIGJvb3QsIGBzcmMvdWkudHNgIEhVRC9tZW51cywgYHNyYy9nYW1lLnRzYAogIHB1YmxpYyBgd2luZG93LnJpb2AgQVBJLCBgc3JjL3N0eWxlLmNzc2AsIGBpbmRleC5odG1sYC4KLSBPcmNoZXN0cmF0aW9uOiBgc3JjL3dvcmxkLnRzYCByZW5kZXJlci9mcmFtZSBsb29wL3Bhc3Nlcy9zaGFyZWQgdW5pZm9ybXMsCiAgYHNyYy9jaXR5LnRzYCB0aWxlIHN0cmVhbWluZywgYHNyYy9uYXZpZ2F0aW9uLnRzYCBjYW1lcmEvcGlsb3QsCiAgYHNyYy9ncm91bmQudHNgIHBsYXllciB3YWxrL2RyaXZlIHN0YXRlLgotIFN0cmVldCBsYXllcjogYHNyYy9hdmVudWUudHNgIChsb2NhbCBzdHJlZXQgc2NlbmUpLCBgc3JjL3N0cmVldHNjYXBlLnRzYCwKICBgc3JjL3BhdmluZy50c2AsIGBzcmMvc3VyZmFjZS50c2AsIGBzcmMvcm9hZHMudHNgLCBgc3JjL3JvYWRiZWQudHNgLAogIGBzcmMvanVuY3Rpb25zLnRzYCwgYHNyYy9kZWNrcy50c2AsIGBzcmMvdHVubmVscy50c2AsIGBzcmMvc3RyZWV0TWFwLnRzYCwKICBgc3JjL3N0cmVldE1hc2sudHNgLCBgc3JjL2VzcGFjb3MudHNgLCBgc3JjL2Z1cm5pdHVyZS50c2AsIGBzcmMvbG9qYXMudHNgLAogIGBzcmMvcmFpbC50c2AsIGBzcmMvdXRpbGl0aWVzLnRzYCwgYHNyYy90cmFuc21pc3Npb24udHNgLCBgc3JjL3JlZ3VsYXRpb24udHNgLAogIGBzcmMvYWVyaWFscy50c2AsIGBzcmMvc2hvd3Jvb20udHNgLCBgc3JjL21hcmFjYW5hLnRzYCwgYHNyYy9tYXJpbmEudHNgLCBgc3JjL2RldGFpbHMudHNgLgotIEFnZW50cy9wcm9wczogYHNyYy92ZWhpY2xlLnRzYCwgYHNyYy90cmFmZmljLnRzYCwgYHNyYy9wZWRlc3RyaWFucy50c2AsCiAgYHNyYy90cmVlcy50c2AsIGBzcmMvZm9saWFnZS50c2AsIGBzcmMvZW52aXJvbm1lbnQudHNgLCBgc3JjL3NvbGFyLnRzYCwKICBgc3JjL2NvbGxpc2lvbi50c2AgKHJvdGF0ZWQtYm94IGJvZGllcyksIGBzcmMvcGxhdGVzLnRzYCAoc2lnbiBzeW1ib2xzKSwKICBgc3JjL3Jvb2YudHNgIChoaXAtcm9vZiBkZWNpc2lvbnMpLgotIEZsaWdodDogYHNyYy9mbGlnaHQudHNgIChDZXNzbmEgMTcyIG1vZGVsLCBsYW5kaW5nL2NyYXNoIHN0YXRlcywgY2FtZXJhcyksCiAgYHNyYy9hdWRpby50c2AgKHN5bnRoZXNpemVkIGZsaWdodCBhdWRpbywgbm8gYXNzZXRzKS4KLSBSZW5kZXJpbmcgY29yZTogYHNyYy9zaGFkZXJzLnRzYCAoYXRtb3NwaGVyZS9za3kvZWFydGgvZmFjYWRlL29jZWFuIEdMU0wpLAogIGBzcmMvcGh5c2ljYWwudHNgIChzdHJlZXQvcHJvcHMgbWF0ZXJpYWwgKyBtYXRlcmlhbCB0ZXh0dXJlcyksCiAgYHNyYy9tZXNoLnRzYCAoQmF0Y2ggYnVpbGRlciksIGBzcmMvcGFja2V0cy50c2AgKHNwYXRpYWwgZHJhdyByYW5nZXMpLAogIGBzcmMvaW5zdGFuY2VzLnRzYCwgYHNyYy92aXNpYmlsaXR5LnRzYCwgYHNyYy9yZXNvbHV0aW9uLnRzYCwgYHNyYy9yZWxpZWYudHNgLgotIFdvcmtlcnMgKG1vZHVsZSB3b3JrZXJzLCBnZW9tZXRyeSBvZmYgbWFpbiB0aHJlYWQpOiBgc3JjL2Jsb2Nrcy53b3JrZXIudHNgCiAgYnVpbGRpbmdzLCBgc3JjL3JlbGllZi53b3JrZXIudHNgIHRlcnJhaW4sIGBzcmMvcGF2aW5nLndvcmtlci50c2Agc3RyZWV0cy4KLSBEYXRhIGFjY2VzczogYHNyYy9kYXRhLnRzYCAoZ3ppcCBmZXRjaC9kZWNvZGUsIHRpbGUgcGF0aHMsIGNsZWFyYW5jZSBmaWx0ZXIpLgotIFR5cGVzOiBgc3JjL2RlbGF0aW4uZC50c2AgKGRlY2xhcmF0aW9ucyBmb3IgdGhlIHVudHlwZWQgZGVsYXRpbiBwYWNrYWdlKS4KLSBgc2NyaXB0cy9gIFB5dGhvbiBvZmZsaW5lIGRhdGEgcGlwZWxpbmUgKCsgYC5tanNgIGhlbHBlcnMpOyBgcHVibGljL2RhdGEvYCwKICBgcHVibGljL21hdGVyaWFscy9gIGdlbmVyYXRlZCBhc3NldHM7IGB0ZXN0cy9gIE5vZGUgKyBQbGF5d3JpZ2h0IHN1aXRlcy4KCkV2ZXJ5IG1vZHVsZSwgb25lIGxpbmUgZWFjaDogZG9jcy9hcmNoaXRlY3R1cmUubWQuCgojIyBDb29yZGluYXRlcyBjaGVhdC1zaGVldAoKLSBDUlMgU0lSR0FTIDIwMDAgLyBVVE0gMjNTIChFUFNHOjMxOTgzKSwgdW5pdHMgbWV0cmVzLgotIFdvcmxkIGBYID0gZWFzdGluZyDiiJIgNjYwMDAwYCwgYFogPSA3NDY0MDAwIOKIkiBub3J0aGluZ2AgKHNvICtaIGlzIHNvdXRoKSwKICBgWWAgPSBlbGV2YXRpb24uIFlhdyBpbiByYWRpYW5zLCBjbG9ja3dpc2UgZnJvbSBub3J0aAogIChgZHggPSBzaW4oeWF3KWAsIGBkeiA9IOKIkmNvcyh5YXcpYCkuIFNwZWVkIHNpZ25lZCBtL3MuCi0gR2VvZ3JhcGhpYyBBUEkgaXMgbGF0aXR1ZGUtZmlyc3Q7IGNvbnZlcnNpb25zIGluIGBzcmMvZ2FtZS50c2AgKHByb2o0KS4KLSBUaWxlczogMiBrbSBzcXVhcmVzLCA0MCBjb2x1bW5zLCBOVyB3b3JsZCBjb3JuZXIgYFgg4oiSNDAwMDAsIFog4oiSMjQwMDBgOwogIGNvbHVtbiBgaWAsIHJvdyBgamAg4oaSIGlkIGA0MGogKyBpYCwgZmlsZSBgaV9qLmJpbmAKICAoYHNyYy9kYXRhLnRzOiBjZWxsTmFtZS9maWxlYCwgYHNyYy9yb2Fkcy50czogem9uZWApLgotIENlbnRyYWwgZ3JpZCA4MMOXNDgga207IGNvYXJzZXIgMTc2w5cxNDQga20gY29udGV4dCB0ZXJyYWluIGJleW9uZCBpdC4KCiMjIE5ldmVyIGhhbmQtZWRpdAoKLSBgcHVibGljL2RhdGEvKipgIGFuZCBgcHVibGljL21hdGVyaWFscy8qKmAg4oCUIGdlbmVyYXRlZCBieSBgc2NyaXB0cy9gCiAgKHNlZSBkb2NzL2RhdGEtcGlwZWxpbmUubWQpOyByZWdlbmVyYXRlIGluc3RlYWQuIGBkaXN0L2Ag4oCUIGJ1aWxkIG91dHB1dC4KLSBCdWlsZGluZyBnZW9tZXRyeSBpcyBzY2FsZWQgw5cwLjEgYXQgZHJhdyB0aW1lIChkZWNpbWV0cmUgcmVjb3Jkcyk7IGRvIG5vdAogICJmaXgiIGNvb3JkaW5hdGVzIGluIHRoZSBkYXRhIHRvIG1ldHJlcy4KCiMjIEludmFyaWFudHMgKGJyZWFraW5nIHRoZXNlIGJyZWFrcyB0aGUgZ2FtZSBzaWxlbnRseSkKCi0gKipEZXRlcm1pbmlzbToqKiBubyBgTWF0aC5yYW5kb21gIGZvciB3b3JsZCBjb250ZW50IChjdXJyZW50bHkgemVybyB1c2VzIGluCiAgYHNyYy9gKS4gVXNlIHNlZWRlZCBgcm5nKHNlZWQpYCBpbiBgc3JjL3JvYWRzLnRzYCAoUGFya+KAk01pbGxlcikgb3IgaW50ZWdlcgogIGhhc2ggc3R5bGVzLCBzbyBzdHJlYW1lZCByZWJ1aWxkcyBhcmUgaWRlbnRpY2FsLgotICoqU3RyaWN0IFRTLCBubyBgYW55YDoqKiBgdHNjb25maWcuanNvbmAgaXMgYHN0cmljdGA7IGtlZXAgYHRzYyAtLW5vRW1pdGAKICBjbGVhbiBhbmQgZG8gbm90IGludHJvZHVjZSBgYW55YCBjYXN0cy4KLSAqKkRpc3BsYXktcmVmZXJyZWQgY29sb3VyOioqIG5vIEFDRVMvcmVuZGVyZXIgdG9uZSBtYXBwaW5nLCBubwogIGBFZmZlY3RDb21wb3NlcmAsIG5vIHNSR0Igb3V0cHV0IGNvbnZlcnNpb24uIFJhdyBgU2hhZGVyTWF0ZXJpYWxgcyBpZ25vcmUKICByZW5kZXJlciB0b25lIG1hcHBpbmcgYW55d2F5OyB0aGUgcGFsZXR0ZSBpcyBhdXRob3JlZCBkaXNwbGF5LXJlZmVycmVkIGFuZAogIHRoZSBzaW5nbGUgdG9uZSBncmFkZSBpcyBgZ3JhZGUoKWAgaW5zaWRlIGBhZXJpYWwoKWAgaW4gYHNyYy9zaGFkZXJzLnRzYAogIChzZWUgZG9jcy9zaGFkZXJzLm1kKS4gUmVuZGVyZXIga2VlcHMgYGFudGlhbGlhczogdHJ1ZWAgKE1TQUEpIGFuZAogIGBwcmVzZXJ2ZURyYXdpbmdCdWZmZXI6IHRydWVgIChgc3JjL3dvcmxkLnRzYCkg4oCUIHRoZSByZW5kZXItb24tZGVtYW5kIGxvb3AKICByZXVzZXMgdGhlIHByZXNlcnZlZCBidWZmZXIgZm9yIHdhdGVyLW9ubHkgZnJhbWVzLgotICoqT25lIHNoYXJlZCB1bmlmb3JtcyBvYmplY3Q6KiogYFdvcmxkLnVuaWZvcm1zYCAoYHNyYy93b3JsZC50c2ApIGlzIHNwcmVhZAogIGludG8gZXZlcnkgbWF0ZXJpYWw7IGVudHJpZXMgYXJlIHNoYXJlZCBge3ZhbHVlfWAgb2JqZWN0cywgc28gbXV0YXRlCiAgYC52YWx1ZWAsIG5ldmVyIHJlcGxhY2UgYW4gZW50cnkgYWZ0ZXIgbWF0ZXJpYWxzIGV4aXN0LiBQZXItbWF0ZXJpYWwgZXh0cmFzCiAgKGUuZy4gdGVycmFpbiBgY29ybmVyYCkgYXJlIGFkZGVkIG9uIHRvcCBvZiB0aGUgc3ByZWFkLgotICoqSW50ZWdlciBub2RlIGpvaW5zOioqIHJvYWQgY29ubmVjdGl2aXR5IGpvaW5zIG9ubHkgb24gYG5vZGVLZXkoeCwgeilgCiAgKGRlY2ltZXRyZS1yb3VuZGVkIGludGVnZXIga2V5LCBgc3JjL3JvYWRzLnRzYCkuIEEgZ2VvbWV0cmljIGNyb3NzaW5nCiAgd2l0aG91dCBhIHNoYXJlZCBPU00gbm9kZSBtdXN0IG5ldmVyIGpvaW4gY2FycmlhZ2V3YXlzIChicmlkZ2Ugb3ZlciByb2FkKS4KLSAqKkJ1aWxkaW5nIHJlY29yZHM6KiogcGVyIHRpbGUsIHNvcnRlZCBieSBkZWNyZWFzaW5nIHN1cnZleWVkIGhlaWdodDsKICBvdXRlciByaW5ncyBjb3VudGVyY2xvY2t3aXNlIGluIFgvWi4gV29ya2VycyByZWx5IG9uIHRoZSBzb3J0IGZvcgogIGhlaWdodC1iYW5kIExPRCBlYXJseS1leGl0IChgc3JjL2Jsb2Nrcy53b3JrZXIudHNgKTsgdGVzdHMgdmFsaWRhdGUKICB3aW5kaW5nL29yZGVyLiBMYXlvdXQ6IGRvY3MvZGF0YS1waXBlbGluZS5tZC4KLSAqKlNhbWUgcHJvZmlsZSBldmVyeXdoZXJlOioqIGJyaWRnZS90dW5uZWwvcm9hZCBoZWlnaHRzIGNvbWUgZnJvbSBvbmUKICBmaXR0ZWQgcHJvZmlsZSBzaGFyZWQgYnkgcGh5c2ljcywgQUksIGxvY2FsIHBhdmVtZW50IGFuZCBkaXN0YW50IGdlb21ldHJ5OwogIGRvIG5vdCBmb3JrIGEgc2Vjb25kIGhlaWdodCBzb3VyY2UuCi0gKipTd2FwIGF0b21pY2FsbHk6KiogdGhlIGN1cnJlbnQgc3RyZWV0IG5laWdoYm91cmhvb2Qgc3RheXMgbGl2ZSB1bnRpbCB0aGUKICByZXBsYWNlbWVudCBnZW9tZXRyeSArIGNvbGxpc2lvbiBkYXRhIGFyZSByZWFkeSAoYHNyYy9hdmVudWUudHNgKS4KCiMjIERlcGxveW1lbnQgY29udHJhY3QKCi0gU2VydmUgYGRpc3QvYCBvdmVyIEhUVFBTIGF0IHRoZSBiYXNlIGl0IHdhcyBidWlsdCBmb3I6IGRvbWFpbiByb290IGJ5CiAgZGVmYXVsdCwgb3IgYSBzdWJwYXRoIChHaXRIdWIgUGFnZXMgcHJvamVjdCBzaXRlIGAvUmlvZ2FtZS9gKSB3aGVuCiAgYnVpbHQgd2l0aCB0aGF0IGJhc2UgKGBucG0gcnVuIGJ1aWxkOnBhZ2VzYCwgb3IgYFJJT19CQVNFX1BBVEg9L3gvYCkuCiAgUnVudGltZSBhc3NldCBVUkxzIG11c3QgZ28gdGhyb3VnaCBgYXNzZXQoKWAvYHJlYWQoKWAvYGZldGNoSnNvbigpYCBpbgogIGBzcmMvZGF0YS50c2AgKHByZXBlbmRzIGBpbXBvcnQubWV0YS5lbnYuQkFTRV9VUkxgKTsgbmV2ZXIgaGFyZC1jb2RlCiAgYC9kYXRhLy4uLmAgb3IgYC9tYXRlcmlhbHMvLi4uYCBsaXRlcmFscyDigJQgYHRlc3RzL2Jhc2VwYXRoLm1qc2AKICBlbmZvcmNlcyB0aGlzLiBWaXRlIHJld3JpdGVzIGluZGV4Lmh0bWwvQ1NTIHJlZmVyZW5jZXMgaXRzZWxmLgotIGAuYmluYCBmaWxlcyBhcmUgZ3ppcCBwYXlsb2FkcyB0aGUgYXBwIGluZmxhdGVzIGl0c2VsZiB2aWEKICBgRGVjb21wcmVzc2lvblN0cmVhbWAgKGBzcmMvZGF0YS50czogcmVhZGApLiBUaGUgaG9zdCBtdXN0ICoqbm90KiogYWRkCiAgYENvbnRlbnQtRW5jb2Rpbmc6IGd6aXBgIChvciBvdGhlcndpc2UgdHJhbnNjb2RlKSDigJQgZG91YmxlLWd6aXAgYnJlYWtzCiAgZGVjb2RpbmcuIFNlcnZlIGJ5dGVzIGludGFjdC4KLSBXb3JrZXJzIG11c3QgYmUgc2VydmVkIGFzIEphdmFTY3JpcHQgbW9kdWxlcyAoYHt0eXBlOiAnbW9kdWxlJ31gKS4KLSBEYXRhL21hdGVyaWFsIFVSTHMgY2FycnkgYSBidWlsZCB2ZXJzaW9uIHN0YW1wIChgP3Y94oCmYCwgZnJvbQogIGBWSVRFX0RBVEFfVkVSU0lPTmAgb3IgdGhlIGNvbnN0YW50IGluIGBzcmMvZGF0YS50c2ApOiBkYXRhIGZpbGVzIGtlZXAKICBzdGFibGUgbmFtZXMgYWNyb3NzIGRlcGxveXMgd2hpbGUgSlMvQ1NTIGFyZSBoYXNoZWQsIGFuZCB0aGUgdGlsZQogIGxheW91dCBhbmQgY2xlYXJhbmNlIG9mZnNldHMgYXJlIGNvdXBsZWQsIHNvIGEgcmV0dXJuaW5nIHZpc2l0b3IgbXVzdAogIG5ldmVyIG1peCBuZXcgY29kZSB3aXRoIGNhY2hlZCB0aWxlcyBmcm9tIGEgcHJldmlvdXMgZGVwbG95LiBUaGUKICBzdGFtcCBpcyBhZGRlZCBieSBgYXNzZXQoKWAg4oCUIGFub3RoZXIgcmVhc29uIHJ1bnRpbWUgVVJMcyBnbyB0aHJvdWdoCiAgaXQsIG5ldmVyIGhhcmQtY29kZWQgbGl0ZXJhbHMuCi0gUHJvZHVjdGlvbiBidWlsZHMgcmVnaXN0ZXIgYSBydW50aW1lLWNhY2hpbmcgc2VydmljZSB3b3JrZXIKICAoYHB1YmxpYy9zdy5qc2AsIHJlZ2lzdGVyZWQgaW4gYHNyYy9tYWluLnRzYCBhZnRlciBsb2FkLCBzY29wZSA9IGJ1aWxkCiAgYmFzZSkgc28gcmV2aXNpdGVkIHRpbGVzIGxvYWQgZnJvbSBkaXNrOyBpdCBtdXN0IGJlIHNlcnZlZCBmcm9tIHRoZQogIHNhbWUgYmFzZSBwYXRoIGFzIHRoZSBhcHAsIGFuZCByZWdpc3RyYXRpb24gZmFpbHVyZSBtdXN0IG5ldmVyIGJsb2NrCiAgc3RhcnR1cC4gUG9saWN5L2tpbGwgc3dpdGNoOiBkb2NzL3Rlc3RpbmctZGVwbG95bWVudC5tZC4KLSBXZWJHTCAyICsgaGFyZHdhcmUgYWNjZWxlcmF0aW9uIHJlcXVpcmVkOyBubyBzZXJ2ZXItc2lkZSBjb2RlLCB0b2tlbnMgb3IKICByZW1vdGUgdGlsZXMgYXQgcnVudGltZS4gQ2hlY2tsaXN0OiBkb2NzL3Rlc3RpbmctZGVwbG95bWVudC5tZC4KCiMjIFZlcmlmaWNhdGlvbiByZWNpcGUgKHRpZXJlZDsgY2hlYXBlc3QgZmlyc3QpCgoxLiBgbnBtIHRlc3RgIOKAlCBkb2NzIGNoZWNrICsgdHlwZXMgKyBOb2RlIHN1aXRlcyAoZ2VvbWV0cnksIHRpbGVzLCByaW5nc+KApikuCjIuIGBub2RlIC0tZXhwZXJpbWVudGFsLXRyYW5zZm9ybS10eXBlcyB0ZXN0cy9jb250cm9scy5qc2Ag4oCUIGNvbnRyb2xzL0xPRC4KMy4gYG5wbSBydW4gYnVpbGQgJiYgbnBtIHJ1biBwcmV2aWV3YCwgdGhlbiB0aGUgUGxheXdyaWdodCBzdWl0ZXMgYWJvdmUKICAgKFN3aWZ0U2hhZGVyOyBzZXQgYENIUk9NRWAgaWYgbmVlZGVkKS4KNC4gUmVhbCBkZXZpY2UgZm9yIEdQVSBwZXJmL3RoZXJtYWxzL3RvdWNoIOKAlCBhdXRvbWF0aW9uIGNhbm5vdCBwcm92ZSB0aGVzZS4KCiMjIERvY3MgbWFpbnRlbmFuY2UKCldoZW4geW91IGNoYW5nZSBhIG1vZHVsZSdzIHJvbGUsIGEgdW5pZm9ybSwgYSByZWNvcmQgbGF5b3V0LCBhIGNvbW1hbmQgb3IgYQpkZXBsb3ltZW50IHJlcXVpcmVtZW50LCB1cGRhdGUgdGhlIG1hdGNoaW5nIGRvYyBpbiB0aGUgc2FtZSBjaGFuZ2U6CmFyY2hpdGVjdHVyZSAobW9kdWxlIHRhYmxlIG11c3QgbGlzdCBldmVyeSBgc3JjLyoudHNgIGV4YWN0bHkgb25jZSksCnNoYWRlcnMgKHVuaWZvcm0gcmVnaXN0cnkvYXR0cmlidXRlcyksIGRhdGEtcGlwZWxpbmUgKGxheW91dHMvcmVidWlsZCBvcmRlciksCnRlc3RpbmctZGVwbG95bWVudCAoc3VpdGVzL2NoZWNrbGlzdCksIGFuZCB0aGlzIGZpbGUgZm9yIGludmFyaWFudHMvY29tbWFuZHMuCk1hcmsgYW55dGhpbmcgeW91IGNvdWxkIG5vdCB2ZXJpZnkgYXMgdW52ZXJpZmllZCBpbnN0ZWFkIG9mIGd1ZXNzaW5nLgo=
+# AGENTS.md — Riogame
+
+Guidance for AI agents and new contributors. User-facing behaviour, controls,
+the public `window.rio` API and data provenance already live in
+[README.md](README.md) and [DATA.md](DATA.md) — link to them, do not duplicate
+them here. Deeper references: [docs/architecture.md](docs/architecture.md),
+[docs/shaders.md](docs/shaders.md), [docs/data-pipeline.md](docs/data-pipeline.md),
+[docs/testing-deployment.md](docs/testing-deployment.md).
+
+## What this is
+
+A browser driving/walking sandbox of geographically registered Rio de Janeiro:
+Three.js + WebGL 2, strict TypeScript, Vite, no backend and no remote tile
+service. Terrain, ~2.28M surveyed building roof polygons, streets, names,
+materials and fonts are bundled under `public/` (~230 MB) and streamed by tile.
+Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
+
+## Commands (Node 24, npm; run from repo root)
+
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install exact deps from `package-lock.json` |
+| `npm test` | `npm run check:docs` + `tsc --noEmit` + `node --test tests/*.mjs` |
+| `npm run check:docs` | Docs links/paths/module-table consistency (`scripts/checkDocs.mjs`) |
+| `npm run dev` | Vite dev server, `0.0.0.0:3000` |
+| `npm run build` | `tsc --noEmit` + `vite build` → `dist/` (base `/`) |
+| `npm run build:pages` | Same, with base `/Riogame/` for GitHub Pages |
+| `npm run preview` | Serve `dist/` on `0.0.0.0:3000` |
+| `node --experimental-transform-types tests/controls.js` | Vehicle/flight-control / LOD / storefront simulation (not in `npm test`; run in CI and deploy) |
+| `python tests/game.py` etc. | Playwright browser suites against preview on port 3000; set `CHROME` if Chromium is not `/usr/bin/chromium` |
+
+Browser suites: `tests/game.py`, `tests/mobile_controls.py`, `tests/weather.py`,
+`tests/browser.py` (helper `tests/frames.py`); screenshots to `/tmp/rio-check`.
+They use SwiftShader — interaction/geometry only, never perf evidence.
+Full inventory and tiered recipe: docs/testing-deployment.md.
+
+## Repo map
+
+- Entry/UI/API: `src/main.ts` boot, `src/ui.ts` HUD/menus, `src/game.ts`
+  public `window.rio` API, `src/style.css`, `index.html`.
+- Orchestration: `src/world.ts` renderer/frame loop/passes/shared uniforms,
+  `src/city.ts` tile streaming, `src/navigation.ts` camera/pilot,
+  `src/ground.ts` player walk/drive state.
+- Street layer: `src/avenue.ts` (local street scene), `src/streetscape.ts`,
+  `src/paving.ts`, `src/surface.ts`, `src/roads.ts`, `src/roadbed.ts`,
+  `src/junctions.ts`, `src/decks.ts`, `src/tunnels.ts`, `src/streetMap.ts`,
+  `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,
+  `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
+  `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
+- Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
+  `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`,
+  `src/collision.ts` (rotated-box bodies), `src/plates.ts` (sign symbols),
+  `src/roof.ts` (hip-roof decisions).
+- Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
+  `src/audio.ts` (synthesized flight audio, no assets).
+- Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
+  `src/physical.ts` (street/props material + material textures),
+  `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
+  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts`, `src/relief.ts`.
+- Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
+  buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.
+- Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance filter).
+- Types: `src/delatin.d.ts` (declarations for the untyped delatin package).
+- `scripts/` Python offline data pipeline (+ `.mjs` helpers); `public/data/`,
+  `public/materials/` generated assets; `tests/` Node + Playwright suites.
+
+Every module, one line each: docs/architecture.md.
+
+## Coordinates cheat-sheet
+
+- CRS SIRGAS 2000 / UTM 23S (EPSG:31983), units metres.
+- World `X = easting − 660000`, `Z = 7464000 − northing` (so +Z is south),
+  `Y` = elevation. Yaw in radians, clockwise from north
+  (`dx = sin(yaw)`, `dz = −cos(yaw)`). Speed signed m/s.
+- Geographic API is latitude-first; conversions in `src/game.ts` (proj4).
+- Tiles: 2 km squares, 40 columns, NW world corner `X −40000, Z −24000`;
+  column `i`, row `j` → id `40j + i`, file `i_j.bin`
+  (`src/data.ts: cellName/file`, `src/roads.ts: zone`).
+- Central grid 80×48 km; coarser 176×144 km context terrain beyond it.
+
+## Never hand-edit
+
+- `public/data/**` and `public/materials/**` — generated by `scripts/`
+  (see docs/data-pipeline.md); regenerate instead. `dist/` — build output.
+- Building geometry is scaled ×0.1 at draw time (decimetre records); do not
+  "fix" coordinates in the data to metres.
+
+## Invariants (breaking these breaks the game silently)
+
+- **Determinism:** no `Math.random` for world content (currently zero uses in
+  `src/`). Use seeded `rng(seed)` in `src/roads.ts` (Park–Miller) or integer
+  hash styles, so streamed rebuilds are identical.
+- **Strict TS, no `any`:** `tsconfig.json` is `strict`; keep `tsc --noEmit`
+  clean and do not introduce `any` casts.
+- **Display-referred colour:** no ACES/renderer tone mapping, no
+  `EffectComposer`, no sRGB output conversion. Raw `ShaderMaterial`s ignore
+  renderer tone mapping anyway; the palette is authored display-referred and
+  the single tone grade is `grade()` inside `aerial()` in `src/shaders.ts`
+  (see docs/shaders.md). Renderer keeps `antialias: true` (MSAA) and
+  `preserveDrawingBuffer: true` (`src/world.ts`) — the render-on-demand loop
+  reuses the preserved buffer for water-only frames.
+- **One shared uniforms object:** `World.uniforms` (`src/world.ts`) is spread
+  into every material; entries are shared `{value}` objects, so mutate
+  `.value`, never replace an entry after materials exist. Per-material extras
+  (e.g. terrain `corner`) are added on top of the spread.
+- **Integer node joins:** road connectivity joins only on `nodeKey(x, z)`
+  (decimetre-rounded integer key, `src/roads.ts`). A geometric crossing
+  without a shared OSM node must never join carriageways (bridge over road).
+- **Building records:** per tile, sorted by decreasing surveyed height;
+  outer rings counterclockwise in X/Z. Workers rely on the sort for
+  height-band LOD early-exit (`src/blocks.worker.ts`); tests validate
+  winding/order. Layout: docs/data-pipeline.md.
+- **Same profile everywhere:** bridge/tunnel/road heights come from one
+  fitted profile shared by physics, AI, local pavement and distant geometry;
+  do not fork a second height source.
+- **Swap atomically:** the current street neighbourhood stays live until the
+  replacement geometry + collision data are ready (`src/avenue.ts`).
+
+## Deployment contract
+
+- Serve `dist/` over HTTPS at the base it was built for: domain root by
+  default, or a subpath (GitHub Pages project site `/Riogame/`) when
+  built with that base (`npm run build:pages`, or `RIO_BASE_PATH=/x/`).
+  Runtime asset URLs must go through `asset()`/`read()`/`fetchJson()` in
+  `src/data.ts` (prepends `import.meta.env.BASE_URL`); never hard-code
+  `/data/...` or `/materials/...` literals — `tests/basepath.mjs`
+  enforces this. Vite rewrites index.html/CSS references itself.
+- `.bin` files are gzip payloads the app inflates itself via
+  `DecompressionStream` (`src/data.ts: read`). The host must **not** add
+  `Content-Encoding: gzip` (or otherwise transcode) — double-gzip breaks
+  decoding. Serve bytes intact.
+- Workers must be served as JavaScript modules (`{type: 'module'}`).
+- Data/material URLs carry a build version stamp (`?v=…`, from
+  `VITE_DATA_VERSION` or the constant in `src/data.ts`): data files keep
+  stable names across deploys while JS/CSS are hashed, and the tile
+  layout and clearance offsets are coupled, so a returning visitor must
+  never mix new code with cached tiles from a previous deploy. The
+  stamp is added by `asset()` — another reason runtime URLs go through
+  it, never hard-coded literals.
+- Production builds register a runtime-caching service worker
+  (`public/sw.js`, registered in `src/main.ts` after load, scope = build
+  base) so revisited tiles load from disk; it must be served from the
+  same base path as the app, and registration failure must never block
+  startup. Policy/kill switch: docs/testing-deployment.md.
+- WebGL 2 + hardware acceleration required; no server-side code, tokens or
+  remote tiles at runtime. Checklist: docs/testing-deployment.md.
+
+## Verification recipe (tiered; cheapest first)
+
+1. `npm test` — docs check + types + Node suites (geometry, tiles, rings…).
+2. `node --experimental-transform-types tests/controls.js` — controls/LOD.
+3. `npm run build && npm run preview`, then the Playwright suites above
+   (SwiftShader; set `CHROME` if needed).
+4. Real device for GPU perf/thermals/touch — automation cannot prove these.
+
+## Docs maintenance
+
+When you change a module's role, a uniform, a record layout, a command or a
+deployment requirement, update the matching doc in the same change:
+architecture (module table must list every `src/*.ts` exactly once),
+shaders (uniform registry/attributes), data-pipeline (layouts/rebuild order),
+testing-deployment (suites/checklist), and this file for invariants/commands.
+Mark anything you could not verify as unverified instead of guessing.
