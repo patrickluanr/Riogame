@@ -57,6 +57,9 @@ export class World {
     mirror: { value: null as T.Texture | null },
     shore: { value: null as T.Texture | null },
     reflecting: { value: 0 },
+    // Tone grade switch: 1 on the main pass, 0 inside planar reflection
+    // passes so reflected geometry is graded once by its receiving surface.
+    grading: { value: 1 },
   }
   lighting = new StreetLight(this.uniforms)
   drops = rain(this.uniforms)
@@ -102,6 +105,10 @@ export class World {
   private deviceRatio = 0
   private fullFrame = false
   constructor(el: HTMLCanvasElement) {
+    // Display-referred custom shaders throughout: no tone mapping, output
+    // colour space or post composer (see docs/shaders.md). MSAA on the
+    // default framebuffer and preserveDrawingBuffer (retained-buffer water
+    // redraw) are load-bearing; do not remove either casually.
     const r = (this.renderer = new T.WebGLRenderer({
       canvas: el,
       antialias: true,
@@ -277,6 +284,7 @@ export class World {
     this.uniforms.mirrorVP.value.multiplyMatrices(b.projectionMatrix, b.matrixWorldInverse)
     this.sky.position.copy(b.position)
     this.uniforms.reflecting.value = 1
+    this.uniforms.grading.value = 0
     this.sea.visible = false
     r.setRenderTarget(this.mirror)
     // A metre-scale base mesh suffices beyond the reflected ripples.
@@ -311,6 +319,7 @@ export class World {
     this.city.active.forEach((c, i) => (c.surface.geometry = backup[i]))
     this.sea.visible = true
     this.uniforms.reflecting.value = 0
+    this.uniforms.grading.value = 1
   }
   // A dedicated, low-cost reflection of nearby geometry across the local road.
   // Projective lookup preserves parallax when the chase camera moves.
@@ -342,7 +351,9 @@ export class World {
     const skyZ = this.sky.position.clone()
     this.sky.position.copy(b.position)
     this.sky.scale.setScalar(0.002)
+    u.grading.value = 0
     r.render(scene, b)
+    u.grading.value = 1
     this.sky.scale.setScalar(1)
     this.sky.position.copy(skyZ)
     hidden.forEach((o) => (o.visible = true))
