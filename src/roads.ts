@@ -2,7 +2,7 @@
 // workers. Tiles use the same 2 km, 40-column grid as data.ts: zone()
 // maps world x/z (origin offset -40000/-24000) to a tile id. Road.kind
 // is 0 surface, 1 bridge, -1 tunnel; tier < 0 is paths, not carriageways.
-import { file, read } from './data'
+import { fetchJson, file, read } from './data'
 export interface Road {
   id: number
   name: string
@@ -217,20 +217,18 @@ export const along = (s: Segment) => Math.atan2(s.dx, -s.dz)
 // Tile promises are cached (FIFO, 24); a failed tile load stays failed
 // for the session rather than retrying on every refresh.
 export class Roads {
-  private details = read('/data/streetscape.bin').then(
+  private details = read('data/streetscape.bin').then(
     (buf) =>
       JSON.parse(new TextDecoder().decode(buf)) as Record<number, [number, number, number, number[][]]>,
   )
-  private speed: Promise<Record<number, number>> = read('/data/limites.bin').then((buf) =>
+  private speed: Promise<Record<number, number>> = read('data/limites.bin').then((buf) =>
     JSON.parse(new TextDecoder().decode(buf)),
   )
-  private excluded: Promise<Set<number>> = fetch('/data/overlaps.json')
-    .then((r) => r.json())
-    .then((list) => new Set(list))
+  private excluded: Promise<Set<number>> = fetchJson<number[]>('data/overlaps.json').then(
+    (list) => new Set(list),
+  )
   files = new Map<number, Promise<[IndexedRoad[], Fixture[]]>>()
-  valid: Promise<Set<number>> = fetch('/data/routes.json')
-    .then((r) => r.json())
-    .then((a) => new Set(a))
+  valid: Promise<Set<number>> = fetchJson<number[]>('data/routes.json').then((a) => new Set(a))
   async tile(id: number): Promise<[IndexedRoad[], Fixture[]]> {
     if (!(await this.valid).has(id)) return [[], []]
     if (!this.files.has(id)) {
