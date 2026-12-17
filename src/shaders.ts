@@ -118,13 +118,13 @@ vec3 skySample(vec3 dir){
   vec2 uv=vec2(.595+(atan(moving.z,moving.x)-atan(sunDir.z,sunDir.x))*.15915494,.5+asin(clamp(moving.y,-.9999,.9999))*.31831);
   vec3 base=textureLod(skyTex,uv,0.).rgb;
   float toward=pow(max(dot(sunDir,dir),0.),4.);
-  vec3 zenith=mix(vec3(.078,.322,.609),vec3(.216,.287,.499),warmth);
-  vec3 blue=mix(zenith,vec3(.714,.831,.891),exp(-elev*4.8));
+  vec3 zenith=mix(vec3(.125,.335,.575),vec3(.23,.30,.49),warmth);
+  vec3 blue=mix(zenith,vec3(.695,.795,.855),exp(-elev*4.8));
   vec3 scatter=mix(blue,vec3(.997,.576,.272),warmth*toward*exp(-elev*2.6));
   float silver=smoothstep(.395,.89,base.r);
-  vec3 vapor=mix(vec3(.694,.749,.801),vec3(1.,.984,.933),silver);
+  vec3 vapor=mix(vec3(.66,.72,.78),vec3(1.,.984,.933),silver);
   vapor=mix(vapor,vapor*vec3(1.19,.757,.566),warmth*(.49+.51*toward));
-  vec3 clearSky=mix(scatter*.78+base*.235,vapor,silver*.83);
+  vec3 clearSky=mix(scatter*.82+base*.20,vapor,silver*.83);
   vec3 overcast=mix(vec3(.358,.426,.507),vec3(.73,.751,.762),.71*silver+.22*(1.-elev));
   return mix(clearSky,overcast,weather.x);
 }
@@ -132,31 +132,65 @@ uniform sampler2D shadowMapRio;
 uniform mat4 sunVP;
 uniform float bias;
 uniform float reflecting;
+// 1 on the main pass, 0 while rendering a planar reflection: the receiving
+// surface grades the reflected composite once, so mirrors must not grade.
+uniform float grading;
 vec3 horizon(vec3 dir){
   float toward=pow(max(0.,dot(dir,sunDir)),5.);
-  vec3 cool=mix(vec3(.826,.886,.926),vec3(.99,.913,.8),toward*.8+warmth*.25);
+  vec3 cool=mix(vec3(.80,.865,.905),vec3(.99,.913,.8),toward*.8+warmth*.25);
   cool=mix(cool,vec3(1.,.60,.38),warmth*(.28+.7*toward));
   cool=mix(cool,vec3(.619,.676,.72),weather.x*.88);
   float amber=pow(max(0.,1.-abs(dir.y)),13.);
   vec3 dusk=mix(vec3(.078,.128,.22),vec3(.32,.248,.239),amber*.47);
   return mix(dusk,cool,day);
 }
+// The single display-referred tone grade for every opaque path. All terms
+// scale with day, so it is the identity at night (except the soft shoulder)
+// and the night-rain mood is preserved. skySample()/horizon() stay ungraded:
+// reflections are graded once by the receiving surface, and the sky dome
+// grades itself. Do not enable renderer tone mapping or sRGB output instead:
+// raw ShaderMaterials ignore the former, and the palette is authored for
+// this display-referred pipeline (see docs/shaders.md).
+vec3 grade(vec3 c){
+  float amt=day*(1.-.45*weather.x);
+  float clear=day*(1.-weather.x);
+  c*=1.+.045*amt+.02*warmth*day;
+  float lum0=dot(c,vec3(.299,.587,.114));
+  // Faint split tone: cool shadows, warm highlights. Kept tiny because the
+  // hemisphere fill in lit() already blues shadows.
+  c+=amt*(vec3(-.006,.004,.010)*(1.-smoothstep(0.,.42,lum0))
+         +vec3(.014,.004,-.012)*smoothstep(.55,.95,lum0));
+  vec3 toe=1.-clamp(c,vec3(0.),vec3(1.));
+  c+=.030*amt*toe*toe;
+  // Clamp before the S-curve: the polynomial inverts above 1, and HDR sun
+  // glint/specular peaks must reach the soft shoulder intact, not go black.
+  vec3 s=clamp(c,vec3(0.),vec3(1.));
+  c=mix(c,s*s*(3.-2.*s),.15*amt);
+  float lum=dot(c,vec3(.299,.587,.114));
+  float sat=1.-.12*clear-.05*weather.x*day
+           -.08*amt*smoothstep(.65,1.,lum)
+           -.05*amt*(1.-smoothstep(0.,.25,lum))
+           +.04*warmth*day;
+  c=mix(vec3(lum),c,sat);
+  // Soft shoulder preserves cloud, whitewash and specular highlight detail.
+  vec3 hot=max(c-.80,vec3(0.));
+  return min(c,vec3(.80))+.20*hot/(hot+.20);
+}
 vec3 aerial(vec3 color){
   vec3 delta=P-cameraPosition;
   float dist=length(delta);
   vec3 dir=delta/max(.01,dist);
-  // A soft shoulder preserves cloud, whitewash and specular highlight detail.
-  vec3 hot=max(color-.78,vec3(0.));
-  color=min(color,vec3(.78))+.22*hot/(hot+.22);
+  color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*mix(.52,.34,day));
+  if(grading>.5)color=grade(color);
   vec3 atm=horizon(dir);
+  if(grading>.5)atm=grade(atm);
   float high=smoothstep(1700.,18800.,abs(cameraPosition.y));
-  float density=mix(.000076, .0000036,high);
+  float density=mix(.000098, .0000036,high)*mix(.78,1.,day);
   float moisture=1.+.61*weather.x;
   float altitude=exp(-max(0.,P.y+cameraPosition.y)*.00086);
   float depth=max(dist-60.,0.)*density*haze;
   float fog=1.-exp(-pow(depth,1.37)*moisture*(.73+.34*altitude));
   atm+=vec3(.087,.066,.036)*pow(max(0.,dot(dir,sunDir)),9.)*day*(1.-weather.x);
-  color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*.52);
   return mix(color,atm,fog);
 }
 float occult(vec3 pos,vec3 normal){
@@ -174,6 +208,20 @@ float occult(vec3 pos,vec3 normal){
   float e=step(z,texture2D(shadowMapRio,b+pix).r);
   return mix(mix(mix(a,c,f.x),mix(d,e,f.x),f.y),1.,rim);
 }
+// Drifting cumulus shadows sampled from the shared noise texture at cloud
+// scale (artistic placement, not registered to the dome's cloud field).
+// Multiplies only the diffuse sun term in lit(); specular lobes, fill,
+// lamps and headlights are untouched.
+float cloudShadow(){
+  float sunUp=smoothstep(.06,.28,sunDir.y);
+  if(sunUp<=0.||weather.x>.85)return 1.;
+  float fade=1.-smoothstep(900.,1400.,distance(cameraPosition,P));
+  if(fade<=0.)return 1.;
+  vec2 cuv=(P.xz+sunDir.xz/max(sunDir.y,.30)*220.)*.00145
+          +skySeconds*vec2(.0011,-.0008);
+  float cover=smoothstep(.575,.775,texture2D(noiseTex,cuv).r);
+  return 1.-.38*cover*sunUp*day*(1.-weather.x)*fade;
+}
 vec3 lit(vec3 base,vec3 normal,float shadow){
   float facing=clamp(.5+.5*normal.y,.0,1.);
   vec3 skyFill=mix(vec3(.134,.199,.321),vec3(.529,.637,.776),day);
@@ -183,12 +231,12 @@ vec3 lit(vec3 base,vec3 normal,float shadow){
   vec3 direct=mix(vec3(.853,.756,.609),vec3(1.084,.551,.234),warmth);
   float sun=smoothstep(-.003,.083,sunDir.y)*day*(1.-weather.x*.958);
   float wrap=clamp((dot(normal,sunDir)+.058)/1.058,.0,1.);
-  vec3 light=fill+direct*wrap*shadow*sun;
+  vec3 light=fill+direct*wrap*shadow*sun*cloudShadow();
   light+=vec3(.092,.073,.044)*day*(1.-abs(normal.y));
   if(streetUV.z>.1&&distance(cameraPosition,P)<289.){
     vec3 lux=radialLight(P);
     float ground=1.-smoothstep(3.,14.,abs(P.y-lantern.w));
-    light*=(1.-lux.b*.46*ground);
+    light*=(1.-lux.b*mix(.46,.60,day*(1.-weather.x*.5))*ground);
     if(afterDark()>.001)light+=afterDark()*(ground*lampColor(lux)*1.85+beams(P)*1.88);
   }
   return base*light;
@@ -222,6 +270,9 @@ void main(){
   night+=vec3(.78,.236,.086)*exp(-elev*5.)*twilight*pow(toward,5.);
   vec3 color=mix(night,dome,day);
   color=mix(air,color,1.-exp(-elev*18.));
+  // Grade the dome like the scene; twilight, stars and the sun disc added
+  // below stay ungraded emissives, matching lamp sprites and rain.
+  if(grading>.5)color=grade(color);
   color+=vec3(.147,.062,.028)*twilight*exp(-elev*6.)*(1.-moisture);
   // Harbour glow and stable stars, attenuated by the humid marine layer.
   color+=vec3(.21,.103,.031)*exp(-elev*14.)*(1.-day)*(.76+.23*low.r);
@@ -367,7 +418,7 @@ void main(){
   vec4 stone=texture2D(noiseTex,cliff);
   vec3 granite=mix(vec3(.22,.205,.188),vec3(.59,.545,.495),stone.g+.4*(stone.a-.5));
   granite*=.76+.43*texture2D(noiseTex,cliff*4.).g+rough*.52+micro.a*.18;
-  vec3 plant=mix(vec3(.061,.124,.088),vec3(.345,.47,.218),large.g*.65+micro.b*.35);
+  vec3 plant=mix(vec3(.075,.13,.085),vec3(.28,.39,.20),large.g*.65+micro.b*.35);
   a=mix(a,plant,green*.72);
   a*=1.+rough*(.27+green*.99);
   rock=max(rock,(1.-smoothstep(5.,16.,P.y))*smoothstep(.10,.26,1.-norm.y));
@@ -402,8 +453,7 @@ void main(){
       vec2 tex=P.xz*.27;
       vec3 dirt=texture2D(paving,tex).rgb;
       vec3 meadow=texture2D(grass,tex*.58).rgb;
-
-      vec3 floorColor=mix(dirt*.9,meadow*vec3(.75,1.04,.68),green);
+      vec3 floorColor=mix(dirt*.9,meadow*vec3(.82,.98,.72),green);
       floorColor*=1.-weather.y*(.24-.11*micro.g);
       if(beach>.001){
       vec3 beachSand=texture2D(sand,tex).rgb;
@@ -419,7 +469,7 @@ void main(){
     route=texture2D(streets,uv).r;
     // Fade satellite-scale markings where the full street mesh is active.
     if(cut.z>0.)route*=smoothstep(265.,350.,length(P.xz-cut.xy));
-    vec3 pavement=mix(vec3(.35,.36,.355),vec3(.66,.64,.56),smoothstep(.885,.989,route));
+    vec3 pavement=mix(vec3(.42,.425,.41),vec3(.66,.64,.56),smoothstep(.885,.989,route));
     a=mix(a,pavement,smoothstep(.04,.57,route)*.89);
   }
   norm=normalize(norm+(micro.abg-.5)*(.09+.8*green+.73*rock));
