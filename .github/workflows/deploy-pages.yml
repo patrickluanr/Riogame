@@ -1,0 +1,87 @@
+name: Deploy GitHub Pages
+
+# Publishes the game to https://patrickluanr.github.io/Riogame/ on every
+# push to main (and on manual dispatch). The build uses the Pages base
+# path reported by configure-pages ('/Riogame/' for this project site);
+# runtime asset URLs resolve through asset() in src/data.ts, so the same
+# code also works at a domain root with the default base '/'.
+#
+# One-time setup: repository Settings -> Pages -> Build and deployment ->
+# Source: "GitHub Actions". Until that is selected, the deploy job fails
+# at configure-pages/deploy-pages even though the build succeeds.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Serialize deployments; never cancel a publish halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (tests + Pages bundle)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24 # keep in sync with .nvmrc and package.json engines
+          cache: npm
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install exact dependencies
+        run: npm ci
+
+      - name: Check documentation consistency
+        run: npm run check:docs
+
+      - name: Type-check and run Node test suites
+        run: npm test
+
+      # base_path is '/Riogame' for this project site and '' for a
+      # user/organization site or custom domain root; the trailing
+      # slash makes BASE_URL '/Riogame/' or '/' respectively.
+      - name: Build with Pages base path
+        run: npx tsc --noEmit && npx vite build --base=${{ steps.pages.outputs.base_path }}/
+
+      - name: Sanity-check subpath build output
+        run: |
+          test -s dist/index.html
+          test -d dist/data
+          grep -q '${{ steps.pages.outputs.base_path }}/assets/' dist/index.html
+          du -sh dist
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
