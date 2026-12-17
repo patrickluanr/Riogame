@@ -1,1 +1,285 @@
-Ly8gUnVudGltZS1jYWNoaW5nIHNlcnZpY2Ugd29ya2VyIChjb3BpZWQgdmVyYmF0aW0gdG8gZGlzdC9zdy5qczsgcmVnaXN0ZXJlZAovLyBmcm9tIHNyYy9tYWluLnRzIGluIHByb2R1Y3Rpb24gYnVpbGRzIG9ubHksIHNjb3BlID0gdGhlIGJ1aWxkIGJhc2UsIHNvIHRoZQovLyBzYW1lIGZpbGUgd29ya3MgYXQgYSBkb21haW4gcm9vdCBhbmQgdW5kZXIgL1Jpb2dhbWUvKS4KLy8KLy8gV2h5OiB0aGUgbWFwIGNvcnB1cyB1bmRlciBkYXRhLyArIG1hdGVyaWFscy8gaXMgfjI0MCBNQiBvZiBzdGFibGUtbmFtZWQKLy8gZmlsZXMgc3RyZWFtZWQgYnkgdGlsZS4gV2l0aG91dCBhIHNlcnZpY2Ugd29ya2VyIGEgcmV0dXJuaW5nIHZpc2l0b3IKLy8gcmUtZG93bmxvYWRzIGV2ZXJ5IHRpbGUgdGhleSByZXZpc2l0OyB3aXRoIG9uZSwgdGlsZXMgYWxyZWFkeSBzZWVuIGxvYWQKLy8gZnJvbSBkaXNrLiBUaGlzIGlzIHJ1bnRpbWUgY2FjaGluZyBvbmx5IOKAlCBub3RoaW5nIGlzIHByZWNhY2hlZCwgc28gZmlyc3QKLy8gbG9hZCBjb3N0IGlzIHVuY2hhbmdlZCBhbmQgc3RvcmFnZSBncm93cyBvbmx5IHdpdGggcGxhY2VzIGFjdHVhbGx5IHZpc2l0ZWQuCi8vCi8vIFBvbGljeSBieSBwYXRoIChyZWxhdGl2ZSB0byB0aGUgcmVnaXN0cmF0aW9uIHNjb3BlKToKLy8gICBzY29wZSByb290IC8gaW5kZXguaHRtbCAgbmV0d29yay1maXJzdCwgY2FjaGVkIGNvcHkgaXMgb2ZmbGluZSBmYWxsYmFjawovLyAgICAgICAgICAgICAgICAgICAgICAgICAgICBvbmx5LCBzbyBhIGRlcGxveSBpcyBwaWNrZWQgdXAgb24gbmV4dCBsb2FkLgovLyAgICAgICAgICAgICAgICAgICAgICAgICAgICBPdGhlciBuYXZpZ2F0aW9ucyAoYSBkYXRhIGZpbGUgb3IgaW1hZ2Ugb3BlbmVkCi8vICAgICAgICAgICAgICAgICAgICAgICAgICAgIGRpcmVjdGx5KSBhcmUgbm90IGludGVyY2VwdGVkLCBzbyB0aGV5IGNhbgovLyAgICAgICAgICAgICAgICAgICAgICAgICAgICBuZXZlciBwb2lzb24gdGhlIG9mZmxpbmUgc2hlbGwuCi8vICAgZGF0YS8sIG1hdGVyaWFscy8gICAgICAgIGNhY2hlLWZpcnN0LiBTYWZlIGJlY2F1c2Ugc3JjL2RhdGEudHMgc3RhbXBzCi8vICAgICAgICAgICAgICAgICAgICAgICAgICAgIHRoZXNlIFVSTHMgd2l0aCA/dj08YnVpbGQgZGF0YSB2ZXJzaW9uPjsgYQovLyAgICAgICAgICAgICAgICAgICAgICAgICAgICBkYXRhIGNoYW5nZSBpcyBhIG5ldyBVUkwsIG5ldmVyIGEgc3RhbGUgaGl0LgovLyAgICAgICAgICAgICAgICAgICAgICAgICAgICBCeXRlLWNhcHBlZCAoYmVsb3cpLCBvbGRlc3QgZW50cmllcyBldmljdGVkLgovLyAgIGFzc2V0cy8gICAgICAgICAgICAgICAgICBzdGFsZS13aGlsZS1yZXZhbGlkYXRlLiBWaXRlIGNvbnRlbnQtaGFzaGVzCi8vICAgICAgICAgICAgICAgICAgICAgICAgICAgIHRoZXNlIG5hbWVzLCBzbyBhIGNhY2hlZCBjb3B5IGlzIG5ldmVyIHdyb25nCi8vICAgICAgICAgICAgICAgICAgICAgICAgICAgIGZvciBpdHMgVVJMOyByZXZhbGlkYXRpb24gaXMgYmVsdC1hbmQtYnJhY2VzLgovLyAgIGV2ZXJ5dGhpbmcgZWxzZSAgICAgICAgICBub3QgaW50ZXJjZXB0ZWQgKG9wZW5pbmcuanBnLCBmb250cywg4oCmIHBhc3MKLy8gICAgICAgICAgICAgICAgICAgICAgICAgICAgdGhyb3VnaCB0byB0aGUgbmV0d29yayAvIEhUVFAgY2FjaGUpLgovLyBOb24tR0VULCBjcm9zcy1vcmlnaW4sIHJhbmdlLCByZWRpcmVjdGVkIGFuZCBub24tMjAwIHJlc3BvbnNlcyBhcmUKLy8gbmV2ZXIgY2FjaGVkOyBkYXRhL21hdGVyaWFscyByZXNwb25zZXMgc2VydmVkIGFzIHRleHQvaHRtbCAoU1BBCi8vIGZhbGxiYWNrIG9yIGxvZ2luIHBhZ2Ugd2l0aCBhIDIwMCkgYXJlIG5ldmVyIGNhY2hlZCBlaXRoZXIuCi8vCi8vIEV2aWN0aW9uIGlzIGFwcHJveGltYXRlIExSVTogZW50cmllcyBldmljdCBpbiBDYWNoZSBTdG9yYWdlIGtleSBvcmRlcgovLyAoaW5zZXJ0aW9uIG9yZGVyOyBoaXRzIGRvIG5vdCBwcm9tb3RlKSwgYW5kIHNpemVzIGNvbWUgZnJvbSB0aGUKLy8gQ29udGVudC1MZW5ndGggaGVhZGVyIHdoZW4gcHJlc2VudCAodGhlIHN0b3JlZCBib2R5IGlzIG1lYXN1cmVkIG9ubHkKLy8gd2hlbiB0aGUgaG9zdCBzZW5kcyBubyBsZW5ndGg7IGVudHJpZXMgd2hvc2Ugc2l6ZSBjYW5ub3QgYmUgbWVhc3VyZWQKLy8gYXJlIG5ldmVyIGV2aWN0ZWQgYnkgYWNjb3VudGluZykuIFRoZSBjYXAgaXMgdGhlcmVmb3JlIGEgc29mdCBib3VuZCwKLy8gbm90IGFuIGV4YWN0IGJ5dGUgYWNjb3VudC4gQnVtcCBWRVJTSU9OIHRvIGludmFsaWRhdGUgZXZlcnkgY2FjaGUgYXQKLy8gb25jZS4gQ2FjaGUgbmFtZXMgY2FycnkgYSBoYXNoIG9mIHRoZSBzY29wZSBwYXRoOiBDYWNoZSBTdG9yYWdlIGlzCi8vIHNoYXJlZCBwZXIgb3JpZ2luLCBzbyBhIHJvb3QgZGVwbG95LCAvUmlvZ2FtZS8gYW5kIGEgc3RhZ2luZyBwYXRoIG9uCi8vIHRoZSBzYW1lIGhvc3QgbXVzdCBub3Qgc2hhcmUgY2FjaGVzLCBhY2NvdW50aW5nIG9yIGFjdGl2YXRpb24KLy8gY2xlYW51cC4gQWN0aXZhdGUgZGVsZXRlcyBvbmx5IHRoaXMgc2NvcGUncyBvbGRlciBjYWNoZXMuCmNvbnN0IFZFUlNJT04gPSAndjEnCmNvbnN0IHNjb3BlUGF0aCA9IG5ldyBVUkwoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUpLnBhdGhuYW1lCmxldCBzY29wZUhhc2ggPSA1MzgxCmZvciAobGV0IGkgPSAwOyBpIDwgc2NvcGVQYXRoLmxlbmd0aDsgaSsrKQogIHNjb3BlSGFzaCA9ICgoc2NvcGVIYXNoICogMzMpIF4gc2NvcGVQYXRoLmNoYXJDb2RlQXQoaSkpID4+PiAwCmNvbnN0IFBSRUZJWCA9ICdyaW8tJyArIHNjb3BlSGFzaC50b1N0cmluZygzNikgKyAnLScKY29uc3QgREFUQV9DQUNIRSA9IFBSRUZJWCArICdkYXRhLScgKyBWRVJTSU9OCmNvbnN0IEFTU0VUX0NBQ0hFID0gUFJFRklYICsgJ2Fzc2V0cy0nICsgVkVSU0lPTgpjb25zdCBTSEVMTF9DQUNIRSA9IFBSRUZJWCArICdzaGVsbC0nICsgVkVSU0lPTgpjb25zdCBDVVJSRU5UID0gW0RBVEFfQ0FDSEUsIEFTU0VUX0NBQ0hFLCBTSEVMTF9DQUNIRV0KY29uc3QgREFUQV9DQVAgPSAyMDAgKiAxMDI0ICogMTAyNCAvLyB+MjAwIE1CIG9mIHZpc2l0ZWQgdGlsZXMvbWF0ZXJpYWxzCmNvbnN0IEFTU0VUX01BWF9FTlRSSUVTID0gNjQgLy8gaGFzaGVkIG5hbWVzOyBvbGQgZGVwbG95cyBhZ2Ugb3V0CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoJ2luc3RhbGwnLCAoKSA9PiB7CiAgLy8gU2FmZSB0byBhY3RpdmF0ZSBpbW1lZGlhdGVseTogbmF2aWdhdGlvbiBpcyBuZXR3b3JrLWZpcnN0IGFuZCBldmVyeQogIC8vIGNhY2hlLWZpcnN0IFVSTCBpcyB2ZXJzaW9uLXN0YW1wZWQgb3IgY29udGVudC1oYXNoZWQsIHNvIGEgbmV3IHdvcmtlcgogIC8vIGNhbiBuZXZlciBwYWlyIG5ldyBjb2RlIHdpdGggc3RhbGUgZGF0YS4KICBzZWxmLnNraXBXYWl0aW5nKCkKfSkKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcignYWN0aXZhdGUnLCAoZXZlbnQpID0+IHsKICBldmVudC53YWl0VW50aWwoCiAgICAoYXN5bmMgKCkgPT4gewogICAgICBmb3IgKGNvbnN0IG5hbWUgb2YgYXdhaXQgY2FjaGVzLmtleXMoKSkKICAgICAgICBpZiAobmFtZS5zdGFydHNXaXRoKFBSRUZJWCkgJiYgIUNVUlJFTlQuaW5jbHVkZXMobmFtZSkpIGF3YWl0IGNhY2hlcy5kZWxldGUobmFtZSkKICAgICAgYXdhaXQgc2VsZi5jbGllbnRzLmNsYWltKCkKICAgIH0pKCksCiAgKQp9KQoKLy8gLS0tIGRhdGEtY2FjaGUgc2l6ZSBib29ra2VlcGluZyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCi8vIFNpemVzL3RvdGFsIGFyZSByZWJ1aWx0IGxhemlseSBmcm9tIHRoZSBjYWNoZSBhZnRlciBhIHdvcmtlciByZXN0YXJ0Ci8vICh3b3JrZXJzIGFyZSBraWxsZWQgYW5kIHJldml2ZWQgcm91dGluZWx5OyBtb2R1bGUgc3RhdGUgaXMgbm90IGR1cmFibGUpLgovLyBBbGwgbXV0YXRpb25zIHJ1biB0aHJvdWdoIG9uZSBwcm9taXNlIGNoYWluIHNvIHBhcmFsbGVsIHRpbGUgZmV0Y2hlcwovLyBjYW5ub3QgcmFjZSB0aGUgYWNjb3VudGluZyBvciB0aGUgZXZpY3Rpb24gcGFzcy4KbGV0IHNpemVzID0gbnVsbCAvLyBNYXA8dXJsLCBieXRlcz4gb25jZSByZWJ1aWx0OyB1bmtub3duIHNpemVzIHNlcGFyYXRlCmxldCB1bmtub3duID0gbmV3IFNldCgpIC8vIHVybHMgd2hvc2Ugc2l6ZSBjb3VsZCBub3QgYmUgbWVhc3VyZWQKbGV0IHRvdGFsID0gMApsZXQgY2hhaW4gPSBQcm9taXNlLnJlc29sdmUoKQpjb25zdCB1bnN0b3JlYWJsZSA9IG5ldyBTZXQoKSAvLyBwdXQoKSBrZWVwcyBmYWlsaW5nIChlLmcuIFZhcnk6ICopOyBzdG9wIHJldHJ5aW5nCmNvbnN0IGVucXVldWUgPSAoam9iKSA9PiB7CiAgY2hhaW4gPSBjaGFpbi50aGVuKGpvYiwgam9iKQogIHJldHVybiBjaGFpbgp9CgovLyBCeXRlcywgb3IgbnVsbCB3aGVuIHVubWVhc3VyYWJsZS4gQ2FsbGVycyBtdXN0IG5vdCB0cmVhdCBudWxsIGFzIDA6Ci8vIHN1YnRyYWN0aW5nIDAgZm9yIGEgZGVsZXRlZCBlbnRyeSAob3IgYWRkaW5nIDAgZm9yIGEgc3RvcmVkIG9uZSkKLy8gY29ycnVwdHMgdGhlIGFjY291bnQgYW5kIGNhbiBtYXNzLWV2aWN0Lgphc3luYyBmdW5jdGlvbiByZXNwb25zZVNpemUocmVzKSB7CiAgY29uc3QgbGVuZ3RoID0gTnVtYmVyKHJlcy5oZWFkZXJzLmdldCgnY29udGVudC1sZW5ndGgnKSkKICBpZiAoTnVtYmVyLmlzRmluaXRlKGxlbmd0aCkgJiYgbGVuZ3RoID4gMCkgcmV0dXJuIGxlbmd0aAogIHRyeSB7CiAgICByZXR1cm4gKGF3YWl0IHJlcy5jbG9uZSgpLmJsb2IoKSkuc2l6ZQogIH0gY2F0Y2ggewogICAgcmV0dXJuIG51bGwKICB9Cn0KCi8vIEJ1aWxkIHRoZSBhY2NvdW50IGxvY2FsbHkgYW5kIHB1Ymxpc2ggaXQgb25seSB3aGVuIGNvbXBsZXRlLCBzbyBhCi8vIGNvbmN1cnJlbnQgc3RvcmUgbmV2ZXIgc2VlcyBhIGhhbGYtcmVidWlsdCBtYXAuCmFzeW5jIGZ1bmN0aW9uIHJlYnVpbGRTaXplcyhjYWNoZSkgewogIGNvbnN0IG5leHRTaXplcyA9IG5ldyBNYXAoKQogIGNvbnN0IG5leHRVbmtub3duID0gbmV3IFNldCgpCiAgbGV0IG5leHRUb3RhbCA9IDAKICBmb3IgKGNvbnN0IHJlcXVlc3Qgb2YgYXdhaXQgY2FjaGUua2V5cygpKSB7CiAgICBjb25zdCByZXMgPSBhd2FpdCBjYWNoZS5tYXRjaChyZXF1ZXN0KQogICAgaWYgKCFyZXMpIGNvbnRpbnVlCiAgICBjb25zdCBzaXplID0gYXdhaXQgcmVzcG9uc2VTaXplKHJlcykKICAgIGlmIChzaXplID09PSBudWxsKSBuZXh0VW5rbm93bi5hZGQocmVxdWVzdC51cmwpCiAgICBlbHNlIHsKICAgICAgbmV4dFNpemVzLnNldChyZXF1ZXN0LnVybCwgc2l6ZSkKICAgICAgbmV4dFRvdGFsICs9IHNpemUKICAgIH0KICB9CiAgc2l6ZXMgPSBuZXh0U2l6ZXMKICB1bmtub3duID0gbmV4dFVua25vd24KICB0b3RhbCA9IG5leHRUb3RhbAp9CgovLyBSZXN5bmMgaWYgdGhlIGNhY2hlIGNoYW5nZWQgdW5kZXIgdXMgKGV4dGVybmFsIHB1cmdlLCBhbm90aGVyIHdvcmtlcgovLyB2ZXJzaW9uIGR1cmluZyBhbiB1cGRhdGUpOiBhbnkga2V5LXNldCBtaXNtYXRjaCByZWJ1aWxkcyB0aGUgYWNjb3VudAovLyBpbnN0ZWFkIG9mIHRydXN0aW5nIHN0YWxlIHRvdGFscy4KYXN5bmMgZnVuY3Rpb24gc3luY1NpemVzKGNhY2hlKSB7CiAgaWYgKCFzaXplcykgcmV0dXJuIHJlYnVpbGRTaXplcyhjYWNoZSkKICBjb25zdCBrZXlzID0gYXdhaXQgY2FjaGUua2V5cygpCiAgaWYgKGtleXMubGVuZ3RoICE9PSBzaXplcy5zaXplICsgdW5rbm93bi5zaXplKSByZXR1cm4gcmVidWlsZFNpemVzKGNhY2hlKQogIGZvciAoY29uc3QgcmVxdWVzdCBvZiBrZXlzKQogICAgaWYgKCFzaXplcy5oYXMocmVxdWVzdC51cmwpICYmICF1bmtub3duLmhhcyhyZXF1ZXN0LnVybCkpIHJldHVybiByZWJ1aWxkU2l6ZXMoY2FjaGUpCn0KCi8vIEV2aWN0IG9sZGVzdCAoa2V5IG9yZGVyKSB1bnRpbCB1bmRlciBjYXA7IG5ldmVyIGV2aWN0IGBrZWVwVXJsYCwgdGhlCi8vIGVudHJ5IGp1c3Qgc3RvcmVkLCBhbmQgbmV2ZXIgZXZpY3QgdW5rbm93bi1zaXplIGVudHJpZXMg4oCUIGRlbGV0aW5nCi8vIG9uZSBjYW5ub3QgYmUgYWNjb3VudGVkLCBzbyBpdCB3b3VsZCBub3QgbW92ZSB0b3RhbCB0b3dhcmQgdGhlIGNhcC4KYXN5bmMgZnVuY3Rpb24gZXZpY3QoY2FjaGUsIGNhcCwga2VlcFVybCkgewogIGlmICh0b3RhbCA8PSBjYXApIHJldHVybgogIGZvciAoY29uc3QgcmVxdWVzdCBvZiBhd2FpdCBjYWNoZS5rZXlzKCkpIHsKICAgIGlmICh0b3RhbCA8PSBjYXApIGJyZWFrCiAgICBpZiAocmVxdWVzdC51cmwgPT09IGtlZXBVcmwgfHwgdW5rbm93bi5oYXMocmVxdWVzdC51cmwpKSBjb250aW51ZQogICAgY29uc3Qgc2l6ZSA9IHNpemVzLmdldChyZXF1ZXN0LnVybCkKICAgIGlmIChzaXplID09PSB1bmRlZmluZWQpIGNvbnRpbnVlCiAgICBpZiAoYXdhaXQgY2FjaGUuZGVsZXRlKHJlcXVlc3QpKSB7CiAgICAgIHRvdGFsIC09IHNpemUKICAgICAgc2l6ZXMuZGVsZXRlKHJlcXVlc3QudXJsKQogICAgfQogIH0KfQoKZnVuY3Rpb24gc3RvcmVEYXRhKHJlcXVlc3QsIHJlc3BvbnNlKSB7CiAgaWYgKHVuc3RvcmVhYmxlLmhhcyhyZXF1ZXN0LnVybCkpIHJldHVybiBQcm9taXNlLnJlc29sdmUoKQogIHJldHVybiBlbnF1ZXVlKGFzeW5jICgpID0+IHsKICAgIGNvbnN0IGNhY2hlID0gYXdhaXQgY2FjaGVzLm9wZW4oREFUQV9DQUNIRSkKICAgIGF3YWl0IHN5bmNTaXplcyhjYWNoZSkKICAgIGNvbnN0IHNpemUgPSBhd2FpdCByZXNwb25zZVNpemUocmVzcG9uc2UpCiAgICAvLyBLZWVwIGEgc2Vjb25kIGNvcHkgZm9yIHRoZSBxdW90YSByZXRyeTogYSByZWplY3RlZCBwdXQgbWF5IGFscmVhZHkKICAgIC8vIGhhdmUgY29uc3VtZWQgdGhlIGZpcnN0IGJvZHksIGFuZCBjbG9uZSgpIGFmdGVyIHRoYXQgdGhyb3dzLgogICAgY29uc3QgcmV0cnkgPSByZXNwb25zZS5jbG9uZSgpCiAgICB0cnkgewogICAgICBhd2FpdCBjYWNoZS5wdXQocmVxdWVzdCwgcmVzcG9uc2UpCiAgICB9IGNhdGNoIHsKICAgICAgLy8gUXVvdGEgcHJlc3N1cmUgKGRldmljZSBzdG9yYWdlIGZ1bGwgLyBicm93c2VyIGNhcCBiZWxvdyBvdXJzKToKICAgICAgLy8gc2hlZCB0byB0aHJlZS1xdWFydGVycyBvZiB0aGUgY2FwIGFuZCByZXRyeSBvbmNlLiBDYWNoaW5nIGlzIGFuCiAgICAgIC8vIG9wdGltaXNhdGlvbiDigJQgZmFpbHVyZSBtdXN0IG5ldmVyIGJyZWFrIHRoZSBmZXRjaCB0aGF0IGZlZCBpdC4KICAgICAgYXdhaXQgZXZpY3QoY2FjaGUsIChEQVRBX0NBUCAqIDMpIC8gNCwgcmVxdWVzdC51cmwpCiAgICAgIHRyeSB7CiAgICAgICAgYXdhaXQgY2FjaGUucHV0KHJlcXVlc3QsIHJldHJ5KQogICAgICB9IGNhdGNoIHsKICAgICAgICAvLyBTdGlsbCBmYWlsaW5nIGFmdGVyIHNoZWRkaW5nIChWYXJ5OiAqLCBvcGFxdWUgdmFyaWFudCwg4oCmKToKICAgICAgICAvLyByZW1lbWJlciBmb3IgdGhpcyB3b3JrZXIncyBsaWZldGltZSBpbnN0ZWFkIG9mIHNoZWRkaW5nIHRoZQogICAgICAgIC8vIGNhY2hlIG9uIGV2ZXJ5IGZldGNoIG9mIHRoaXMgdGlsZS4KICAgICAgICB1bnN0b3JlYWJsZS5hZGQocmVxdWVzdC51cmwpCiAgICAgICAgcmV0dXJuCiAgICAgIH0KICAgIH0KICAgIGlmIChzaXplID09PSBudWxsKSB7CiAgICAgIHRvdGFsIC09IHNpemVzLmdldChyZXF1ZXN0LnVybCkgPz8gMAogICAgICBzaXplcy5kZWxldGUocmVxdWVzdC51cmwpCiAgICAgIHVua25vd24uYWRkKHJlcXVlc3QudXJsKQogICAgfSBlbHNlIHsKICAgICAgdG90YWwgKz0gc2l6ZSAtIChzaXplcy5nZXQocmVxdWVzdC51cmwpID8/IDApCiAgICAgIHNpemVzLnNldChyZXF1ZXN0LnVybCwgc2l6ZSkKICAgICAgdW5rbm93bi5kZWxldGUocmVxdWVzdC51cmwpCiAgICB9CiAgICBhd2FpdCBldmljdChjYWNoZSwgREFUQV9DQVAsIHJlcXVlc3QudXJsKQogIH0pLmNhdGNoKCgpID0+IHt9KQp9Cgphc3luYyBmdW5jdGlvbiB0cmltRW50cmllcyhjYWNoZU5hbWUsIG1heCkgewogIGNvbnN0IGNhY2hlID0gYXdhaXQgY2FjaGVzLm9wZW4oY2FjaGVOYW1lKQogIGNvbnN0IGtleXMgPSBhd2FpdCBjYWNoZS5rZXlzKCkKICBmb3IgKGNvbnN0IHJlcXVlc3Qgb2Yga2V5cy5zbGljZSgwLCBNYXRoLm1heCgwLCBrZXlzLmxlbmd0aCAtIG1heCkpKQogICAgYXdhaXQgY2FjaGUuZGVsZXRlKHJlcXVlc3QpCn0KCi8vIFJlZGlyZWN0ZWQgcmVzcG9uc2VzIGFyZSBuZXZlciBjYWNoZWQ6IGEgcmVkaXJlY3QgdG8gYSBsb2dpbi9wb3J0YWwKLy8gcGFnZSBtdXN0IG5vdCBiZSBzdG9yZWQgdW5kZXIgdGhlIHRpbGUgb3Igc2hlbGwgVVJMIGl0IHJlcGxhY2VkLgpjb25zdCBjYWNoZWFibGUgPSAocmVzKSA9PgogIHJlcyAmJiByZXMub2sgJiYgcmVzLnN0YXR1cyA9PT0gMjAwICYmIHJlcy50eXBlID09PSAnYmFzaWMnICYmICFyZXMucmVkaXJlY3RlZAovLyBBIDIwMCB0ZXh0L2h0bWwgYm9keSBmb3IgYSBkYXRhL21hdGVyaWFscyBVUkwgaXMgYW4gU1BBIGZhbGxiYWNrIG9yCi8vIGNhcHRpdmUtcG9ydGFsIHBhZ2UsIG5vdCBhIHRpbGU7IGNhY2hpbmcgaXQgY2FjaGUtZmlyc3Qgd291bGQgc2VydmUKLy8gaXQgZm9yZXZlciB1bmRlciB0aGF0IHN0YW1wLgpjb25zdCBjYWNoZWFibGVEYXRhID0gKHJlcykgPT4KICBjYWNoZWFibGUocmVzKSAmJiAhKHJlcy5oZWFkZXJzLmdldCgnY29udGVudC10eXBlJykgPz8gJycpLmluY2x1ZGVzKCd0ZXh0L2h0bWwnKQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsIChldmVudCkgPT4gewogIGNvbnN0IHsgcmVxdWVzdCB9ID0gZXZlbnQKICBpZiAocmVxdWVzdC5tZXRob2QgIT09ICdHRVQnIHx8IHJlcXVlc3QuaGVhZGVycy5oYXMoJ3JhbmdlJykpIHJldHVybgogIGNvbnN0IHVybCA9IG5ldyBVUkwocmVxdWVzdC51cmwpCiAgaWYgKHVybC5vcmlnaW4gIT09IHNlbGYubG9jYXRpb24ub3JpZ2luKSByZXR1cm4KICBjb25zdCBzY29wZSA9IG5ldyBVUkwoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUpCiAgaWYgKCF1cmwucGF0aG5hbWUuc3RhcnRzV2l0aChzY29wZS5wYXRobmFtZSkpIHJldHVybgogIGNvbnN0IHJlbCA9IHVybC5wYXRobmFtZS5zbGljZShzY29wZS5wYXRobmFtZS5sZW5ndGgpCiAgaWYgKHJlbCA9PT0gJ3N3LmpzJykgcmV0dXJuCgogIC8vIFNjb3BlIHJvb3QgLyBpbmRleC5odG1sIG9ubHk6IG5ldHdvcmstZmlyc3Qgc28gZGVwbG95cyBsYW5kCiAgLy8gaW1tZWRpYXRlbHk7IHRoZSBjYWNoZWQgc2hlbGwgKGtleWVkIHdpdGhvdXQgcXVlcnkgc3RyaW5nLCBzbwogIC8vID9zdGFydD1mbGlnaHQgZXRjLiBhbGwgc2hhcmUgaXQpIGlzIG9ubHkgdGhlIG9mZmxpbmUgZmFsbGJhY2suCiAgLy8gQW55IG90aGVyIG5hdmlnYXRpb24gKGRhdGEgZmlsZSwgaW1hZ2Ugb3BlbmVkIGRpcmVjdGx5KSBwYXNzZXMKICAvLyB0aHJvdWdoIHVudG91Y2hlZCBhbmQgY2FuIG5ldmVyIG92ZXJ3cml0ZSB0aGUgc2hlbGwuCiAgaWYgKHJlbCA9PT0gJycgfHwgcmVsID09PSAnaW5kZXguaHRtbCcpIHsKICAgIGNvbnN0IHNoZWxsS2V5ID0gbmV3IFVSTCgnaW5kZXguaHRtbCcsIHNjb3BlKS5ocmVmCiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgKGFzeW5jICgpID0+IHsKICAgICAgICB0cnkgewogICAgICAgICAgY29uc3QgcmVzID0gYXdhaXQgZmV0Y2gocmVxdWVzdCkKICAgICAgICAgIGlmIChjYWNoZWFibGUocmVzKSkgewogICAgICAgICAgICBjb25zdCBjb3B5ID0gcmVzLmNsb25lKCkKICAgICAgICAgICAgZXZlbnQud2FpdFVudGlsKAogICAgICAgICAgICAgIGNhY2hlcwogICAgICAgICAgICAgICAgLm9wZW4oU0hFTExfQ0FDSEUpCiAgICAgICAgICAgICAgICAudGhlbigoY2FjaGUpID0+IGNhY2hlLnB1dChzaGVsbEtleSwgY29weSkpCiAgICAgICAgICAgICAgICAuY2F0Y2goKCkgPT4ge30pLAogICAgICAgICAgICApCiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzCiAgICAgICAgfSBjYXRjaCAoZXJyKSB7CiAgICAgICAgICBjb25zdCBjYWNoZWQgPSBhd2FpdCBjYWNoZXMubWF0Y2goc2hlbGxLZXksIHsgY2FjaGVOYW1lOiBTSEVMTF9DQUNIRSB9KQogICAgICAgICAgaWYgKGNhY2hlZCkgcmV0dXJuIGNhY2hlZAogICAgICAgICAgdGhyb3cgZXJyCiAgICAgICAgfQogICAgICB9KSgpLAogICAgKQogICAgcmV0dXJuCiAgfQoKICAvLyBNYXAgZGF0YS9tYXRlcmlhbHM6IGNhY2hlLWZpcnN0IHVuZGVyIHRoZSBieXRlIGNhcC4gVGhlID92PSBzdGFtcCBpcwogIC8vIHBhcnQgb2YgdGhlIFVSTCwgaGVuY2UgcGFydCBvZiB0aGUgY2FjaGUga2V5LgogIGlmIChyZWwuc3RhcnRzV2l0aCgnZGF0YS8nKSB8fCByZWwuc3RhcnRzV2l0aCgnbWF0ZXJpYWxzLycpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgKGFzeW5jICgpID0+IHsKICAgICAgICBjb25zdCBjYWNoZSA9IGF3YWl0IGNhY2hlcy5vcGVuKERBVEFfQ0FDSEUpCiAgICAgICAgY29uc3QgaGl0ID0gYXdhaXQgY2FjaGUubWF0Y2gocmVxdWVzdCwgeyBpZ25vcmVWYXJ5OiB0cnVlIH0pCiAgICAgICAgaWYgKGhpdCkgcmV0dXJuIGhpdAogICAgICAgIGNvbnN0IHJlcyA9IGF3YWl0IGZldGNoKHJlcXVlc3QpCiAgICAgICAgaWYgKGNhY2hlYWJsZURhdGEocmVzKSkgZXZlbnQud2FpdFVudGlsKHN0b3JlRGF0YShyZXF1ZXN0LCByZXMuY2xvbmUoKSkpCiAgICAgICAgcmV0dXJuIHJlcwogICAgICB9KSgpLAogICAgKQogICAgcmV0dXJuCiAgfQoKICAvLyBIYXNoZWQgSlMvQ1NTL3dvcmtlcnM6IHN0YWxlLXdoaWxlLXJldmFsaWRhdGUuCiAgaWYgKHJlbC5zdGFydHNXaXRoKCdhc3NldHMvJykpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoYXN5bmMgKCkgPT4gewogICAgICAgIGNvbnN0IGNhY2hlID0gYXdhaXQgY2FjaGVzLm9wZW4oQVNTRVRfQ0FDSEUpCiAgICAgICAgY29uc3QgaGl0ID0gYXdhaXQgY2FjaGUubWF0Y2gocmVxdWVzdCwgeyBpZ25vcmVWYXJ5OiB0cnVlIH0pCiAgICAgICAgY29uc3QgbmV0d29yayA9IGZldGNoKHJlcXVlc3QpCiAgICAgICAgICAudGhlbihhc3luYyAocmVzKSA9PiB7CiAgICAgICAgICAgIGlmIChjYWNoZWFibGUocmVzKSkgewogICAgICAgICAgICAgIGF3YWl0IGNhY2hlLnB1dChyZXF1ZXN0LCByZXMuY2xvbmUoKSkuY2F0Y2goKCkgPT4ge30pCiAgICAgICAgICAgICAgYXdhaXQgdHJpbUVudHJpZXMoQVNTRVRfQ0FDSEUsIEFTU0VUX01BWF9FTlRSSUVTKS5jYXRjaCgoKSA9PiB7fSkKICAgICAgICAgICAgfQogICAgICAgICAgICByZXR1cm4gcmVzCiAgICAgICAgICB9KQogICAgICAgICAgLmNhdGNoKCgpID0+IG51bGwpCiAgICAgICAgaWYgKGhpdCkgewogICAgICAgICAgZXZlbnQud2FpdFVudGlsKG5ldHdvcmspCiAgICAgICAgICByZXR1cm4gaGl0CiAgICAgICAgfQogICAgICAgIGNvbnN0IHJlcyA9IGF3YWl0IG5ldHdvcmsKICAgICAgICBpZiAocmVzKSByZXR1cm4gcmVzCiAgICAgICAgdGhyb3cgbmV3IEVycm9yKCdDYW5ub3QgbG9hZCAnICsgdXJsLnBhdGhuYW1lKQogICAgICB9KSgpLAogICAgKQogIH0KfSkK
+// Runtime-caching service worker (copied verbatim to dist/sw.js; registered
+// from src/main.ts in production builds only, scope = the build base, so the
+// same file works at a domain root and under /Riogame/).
+//
+// Why: the map corpus under data/ + materials/ is ~240 MB of stable-named
+// files streamed by tile. Without a service worker a returning visitor
+// re-downloads every tile they revisit; with one, tiles already seen load
+// from disk. This is runtime caching only — nothing is precached, so first
+// load cost is unchanged and storage grows only with places actually visited.
+//
+// Policy by path (relative to the registration scope):
+//   scope root / index.html  network-first, cached copy is offline fallback
+//                            only, so a deploy is picked up on next load.
+//                            Other navigations (a data file or image opened
+//                            directly) are not intercepted, so they can
+//                            never poison the offline shell.
+//   data/, materials/        cache-first. Safe because src/data.ts stamps
+//                            these URLs with ?v=<build data version>; a
+//                            data change is a new URL, never a stale hit.
+//                            Byte-capped (below), oldest entries evicted.
+//   assets/                  stale-while-revalidate. Vite content-hashes
+//                            these names, so a cached copy is never wrong
+//                            for its URL; revalidation is belt-and-braces.
+//   everything else          not intercepted (opening.jpg, fonts, … pass
+//                            through to the network / HTTP cache).
+// Non-GET, cross-origin, range, redirected and non-200 responses are
+// never cached; data/materials responses served as text/html (SPA
+// fallback or login page with a 200) are never cached either.
+//
+// Eviction is approximate LRU: entries evict in Cache Storage key order
+// (insertion order; hits do not promote), and sizes come from the
+// Content-Length header when present (the stored body is measured only
+// when the host sends no length; entries whose size cannot be measured
+// are never evicted by accounting). The cap is therefore a soft bound,
+// not an exact byte account. Bump VERSION to invalidate every cache at
+// once. Cache names carry a hash of the scope path: Cache Storage is
+// shared per origin, so a root deploy, /Riogame/ and a staging path on
+// the same host must not share caches, accounting or activation
+// cleanup. Activate deletes only this scope's older caches.
+const VERSION = 'v1'
+const scopePath = new URL(self.registration.scope).pathname
+let scopeHash = 5381
+for (let i = 0; i < scopePath.length; i++)
+  scopeHash = ((scopeHash * 33) ^ scopePath.charCodeAt(i)) >>> 0
+const PREFIX = 'rio-' + scopeHash.toString(36) + '-'
+const DATA_CACHE = PREFIX + 'data-' + VERSION
+const ASSET_CACHE = PREFIX + 'assets-' + VERSION
+const SHELL_CACHE = PREFIX + 'shell-' + VERSION
+const CURRENT = [DATA_CACHE, ASSET_CACHE, SHELL_CACHE]
+const DATA_CAP = 200 * 1024 * 1024 // ~200 MB of visited tiles/materials
+const ASSET_MAX_ENTRIES = 64 // hashed names; old deploys age out
+
+self.addEventListener('install', () => {
+  // Safe to activate immediately: navigation is network-first and every
+  // cache-first URL is version-stamped or content-hashed, so a new worker
+  // can never pair new code with stale data.
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const name of await caches.keys())
+        if (name.startsWith(PREFIX) && !CURRENT.includes(name)) await caches.delete(name)
+      await self.clients.claim()
+    })(),
+  )
+})
+
+// --- data-cache size bookkeeping -------------------------------------------
+// Sizes/total are rebuilt lazily from the cache after a worker restart
+// (workers are killed and revived routinely; module state is not durable).
+// All mutations run through one promise chain so parallel tile fetches
+// cannot race the accounting or the eviction pass.
+let sizes = null // Map<url, bytes> once rebuilt; unknown sizes separate
+let unknown = new Set() // urls whose size could not be measured
+let total = 0
+let chain = Promise.resolve()
+const unstoreable = new Set() // put() keeps failing (e.g. Vary: *); stop retrying
+const enqueue = (job) => {
+  chain = chain.then(job, job)
+  return chain
+}
+
+// Bytes, or null when unmeasurable. Callers must not treat null as 0:
+// subtracting 0 for a deleted entry (or adding 0 for a stored one)
+// corrupts the account and can mass-evict.
+async function responseSize(res) {
+  const length = Number(res.headers.get('content-length'))
+  if (Number.isFinite(length) && length > 0) return length
+  try {
+    return (await res.clone().blob()).size
+  } catch {
+    return null
+  }
+}
+
+// Build the account locally and publish it only when complete, so a
+// concurrent store never sees a half-rebuilt map.
+async function rebuildSizes(cache) {
+  const nextSizes = new Map()
+  const nextUnknown = new Set()
+  let nextTotal = 0
+  for (const request of await cache.keys()) {
+    const res = await cache.match(request)
+    if (!res) continue
+    const size = await responseSize(res)
+    if (size === null) nextUnknown.add(request.url)
+    else {
+      nextSizes.set(request.url, size)
+      nextTotal += size
+    }
+  }
+  sizes = nextSizes
+  unknown = nextUnknown
+  total = nextTotal
+}
+
+// Resync if the cache changed under us (external purge, another worker
+// version during an update): any key-set mismatch rebuilds the account
+// instead of trusting stale totals.
+async function syncSizes(cache) {
+  if (!sizes) return rebuildSizes(cache)
+  const keys = await cache.keys()
+  if (keys.length !== sizes.size + unknown.size) return rebuildSizes(cache)
+  for (const request of keys)
+    if (!sizes.has(request.url) && !unknown.has(request.url)) return rebuildSizes(cache)
+}
+
+// Evict oldest (key order) until under cap; never evict `keepUrl`, the
+// entry just stored, and never evict unknown-size entries — deleting
+// one cannot be accounted, so it would not move total toward the cap.
+async function evict(cache, cap, keepUrl) {
+  if (total <= cap) return
+  for (const request of await cache.keys()) {
+    if (total <= cap) break
+    if (request.url === keepUrl || unknown.has(request.url)) continue
+    const size = sizes.get(request.url)
+    if (size === undefined) continue
+    if (await cache.delete(request)) {
+      total -= size
+      sizes.delete(request.url)
+    }
+  }
+}
+
+function storeData(request, response) {
+  if (unstoreable.has(request.url)) return Promise.resolve()
+  return enqueue(async () => {
+    const cache = await caches.open(DATA_CACHE)
+    await syncSizes(cache)
+    const size = await responseSize(response)
+    // Keep a second copy for the quota retry: a rejected put may already
+    // have consumed the first body, and clone() after that throws.
+    const retry = response.clone()
+    try {
+      await cache.put(request, response)
+    } catch {
+      // Quota pressure (device storage full / browser cap below ours):
+      // shed to three-quarters of the cap and retry once. Caching is an
+      // optimisation — failure must never break the fetch that fed it.
+      await evict(cache, (DATA_CAP * 3) / 4, request.url)
+      try {
+        await cache.put(request, retry)
+      } catch {
+        // Still failing after shedding (Vary: *, opaque variant, …):
+        // remember for this worker's lifetime instead of shedding the
+        // cache on every fetch of this tile.
+        unstoreable.add(request.url)
+        return
+      }
+    }
+    if (size === null) {
+      total -= sizes.get(request.url) ?? 0
+      sizes.delete(request.url)
+      unknown.add(request.url)
+    } else {
+      total += size - (sizes.get(request.url) ?? 0)
+      sizes.set(request.url, size)
+      unknown.delete(request.url)
+    }
+    await evict(cache, DATA_CAP, request.url)
+  }).catch(() => {})
+}
+
+async function trimEntries(cacheName, max) {
+  const cache = await caches.open(cacheName)
+  const keys = await cache.keys()
+  for (const request of keys.slice(0, Math.max(0, keys.length - max)))
+    await cache.delete(request)
+}
+
+// Redirected responses are never cached: a redirect to a login/portal
+// page must not be stored under the tile or shell URL it replaced.
+const cacheable = (res) =>
+  res && res.ok && res.status === 200 && res.type === 'basic' && !res.redirected
+// A 200 text/html body for a data/materials URL is an SPA fallback or
+// captive-portal page, not a tile; caching it cache-first would serve
+// it forever under that stamp.
+const cacheableData = (res) =>
+  cacheable(res) && !(res.headers.get('content-type') ?? '').includes('text/html')
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  if (request.method !== 'GET' || request.headers.has('range')) return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
+  const scope = new URL(self.registration.scope)
+  if (!url.pathname.startsWith(scope.pathname)) return
+  const rel = url.pathname.slice(scope.pathname.length)
+  if (rel === 'sw.js') return
+
+  // Scope root / index.html only: network-first so deploys land
+  // immediately; the cached shell (keyed without query string, so
+  // ?start=flight etc. all share it) is only the offline fallback.
+  // Any other navigation (data file, image opened directly) passes
+  // through untouched and can never overwrite the shell.
+  if (rel === '' || rel === 'index.html') {
+    const shellKey = new URL('index.html', scope).href
+    event.respondWith(
+      (async () => {
+        try {
+          const res = await fetch(request)
+          if (cacheable(res)) {
+            const copy = res.clone()
+            event.waitUntil(
+              caches
+                .open(SHELL_CACHE)
+                .then((cache) => cache.put(shellKey, copy))
+                .catch(() => {}),
+            )
+          }
+          return res
+        } catch (err) {
+          const cached = await caches.match(shellKey, { cacheName: SHELL_CACHE })
+          if (cached) return cached
+          throw err
+        }
+      })(),
+    )
+    return
+  }
+
+  // Map data/materials: cache-first under the byte cap. The ?v= stamp is
+  // part of the URL, hence part of the cache key.
+  if (rel.startsWith('data/') || rel.startsWith('materials/')) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(DATA_CACHE)
+        const hit = await cache.match(request, { ignoreVary: true })
+        if (hit) return hit
+        const res = await fetch(request)
+        if (cacheableData(res)) event.waitUntil(storeData(request, res.clone()))
+        return res
+      })(),
+    )
+    return
+  }
+
+  // Hashed JS/CSS/workers: stale-while-revalidate.
+  if (rel.startsWith('assets/')) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(ASSET_CACHE)
+        const hit = await cache.match(request, { ignoreVary: true })
+        const network = fetch(request)
+          .then(async (res) => {
+            if (cacheable(res)) {
+              await cache.put(request, res.clone()).catch(() => {})
+              await trimEntries(ASSET_CACHE, ASSET_MAX_ENTRIES).catch(() => {})
+            }
+            return res
+          })
+          .catch(() => null)
+        if (hit) {
+          event.waitUntil(network)
+          return hit
+        }
+        const res = await network
+        if (res) return res
+        throw new Error('Cannot load ' + url.pathname)
+      })(),
+    )
+  }
+})
