@@ -1,3 +1,9 @@
+// Shared data loading for the main thread and workers. Tile ids are
+// row * 40 + col over 2 km cells; file names are col_row (cellName).
+// Paths are absolute (/data/...), so hosting must be at the domain root.
+// Every .bin read through read() is a gzip body decompressed in-page: the
+// host must serve it as-is, since a Content-Encoding: gzip header makes
+// the browser decompress first and DecompressionStream then fails.
 export const cellName = (id: number) => (id % 40) + '_' + Math.floor(id / 40)
 export const file = (kind: string, id: number, ext = 'bin') =>
   '/data/' + kind + '/' + cellName(id) + '.' + ext
@@ -7,6 +13,7 @@ export async function read(path: string) {
   const stream = res.body!.pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).arrayBuffer()
 }
+// Int16 heights are delta-coded along each row; cols is the row length.
 export async function elevation(path: string, cols: number) {
   const values = new Int16Array(await read(path))
   for (let i = 1; i < values.length; i++) if (i % cols) values[i] += values[i - 1]
@@ -15,6 +22,8 @@ export async function elevation(path: string, cols: number) {
 
 // Offsets reference the unmodified survey tile. Both workers consume the same
 // filtered records, including all LODs, collision outlines and facade anchors.
+// Regenerating building tiles without regenerating clearance.json shifts
+// every offset and silently removes the wrong parcels.
 let clearance: Promise<Record<number, number[]>> | undefined
 export async function parcels(id: number) {
   clearance ??= fetch('/data/clearance.json').then((r) => r.json())
