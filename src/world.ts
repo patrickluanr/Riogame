@@ -432,7 +432,9 @@ export class World {
       +car.visible,
     )
     const relative = pos.y - this.city.ground(pos.x, pos.z)
-    const close = !ground.flying && (!!ground.mode || relative < 185)
+    const close =
+      (!ground.flying && (!!ground.mode || relative < 185)) ||
+      (ground.flying && ground.flight.agl < 220)
     const x = ground.mode ? ground.pos.x : pos.x,
       z = ground.mode ? ground.pos.z : pos.z
     if (relative < 3400) this.forest.update(x, z, relative)
@@ -480,7 +482,11 @@ export class World {
       }
       const c = this.city.cells.get(Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000))
       if (c?.data) {
-        const lead = ground.driving && ground.avenue.ready ? clamp(ground.speed * 0.94, -9, 39) : 0
+        const lead = ground.flying
+          ? clamp(ground.speed * 4, 0, 320)
+          : ground.driving && ground.avenue.ready
+            ? clamp(ground.speed * 0.94, -9, 39)
+            : 0
         void ground.avenue.refresh(x + Math.sin(ground.yaw) * lead, z - Math.cos(ground.yaw) * lead)
       }
     }

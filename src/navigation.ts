@@ -195,6 +195,13 @@ const actions = new Set([
   'ShiftRight',
   'Space',
   'KeyQ',
+  'KeyE',
+  'KeyV',
+  'KeyM',
+  'Numpad4',
+  'Numpad5',
+  'Numpad6',
+  'Numpad8',
   'KeyF',
   'KeyC',
   'KeyR',
@@ -302,6 +309,8 @@ export class Pilot {
       for (const [i, code] of [
         [0, 'Space'],
         [4, 'KeyQ'],
+        [5, 'KeyE'],
+        [11, 'KeyV'],
         [10, 'ShiftLeft'],
       ] as const)
         if (down(i)) this.padKeys.add(code)

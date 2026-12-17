@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
 import type { Ground } from './ground'
+import { FlightAudio } from './audio'
 
 const { clamp } = T.MathUtils
 // Local nose -Z. Fuselage loft, fixed tricycle gear and braced high wing.
@@ -131,86 +132,486 @@ function skyhawk(material: T.Material) {
   const prop = new T.Mesh(blades.geo(), material)
   prop.position.set(0, -0.06, -3.36)
   plane.add(prop)
-  return { plane, prop }
+  const disc = new T.Mesh(
+    new T.CircleGeometry(0.95, 32),
+    new T.MeshBasicMaterial({
+      color: 0x1a1b1e,
+      transparent: true,
+      opacity: 0,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  disc.position.set(0, -0.06, -3.37)
+  plane.add(disc)
+  const surface = (x: number, y: number, z: number, w: number, d: number) => {
+    const pivot = new T.Group()
+    pivot.position.set(x, y, z)
+    const b2 = new Batch()
+    b2.box(0, 0, d / 2, w, 0.05, d, white, 0, 3)
+    pivot.add(new T.Mesh(b2.geo(), material))
+    plane.add(pivot)
+    return pivot
+  }
+  const aileronL = surface(-4.35, 1.19, 0.21, 2.1, 0.3)
+  const aileronR = surface(4.35, 1.19, 0.21, 2.1, 0.3)
+  const elevator = surface(0, 0.29, 4.48, 3.3, 0.34)
+  const rudderPivot = new T.Group()
+  rudderPivot.position.set(0, 1.05, 4.92)
+  const rb = new Batch()
+  rb.box(0, 0, 0.16, 0.06, 1.45, 0.32, white, 0, 3)
+  rudderPivot.add(new T.Mesh(rb.geo(), material))
+  plane.add(rudderPivot)
+  return { plane, prop, disc, aileronL, aileronR, elevator, rudderPivot }
 }
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 export class Flight {
   model?: ReturnType<typeof skyhawk>
   bank = 0
   climb = 0
-  nose = false
+  pitch = 0
+  throttle = 0.32
+  stall = 0
+  health = 100
+  agl = 400
+  vspeed = 0
+  state: 'air' | 'ground' | 'crashed' | 'ditched' = 'air'
+  crashReason = ''
+  warning = ''
+  view: 'chase' | 'nose' | 'rear' = 'chase'
   range = 16
+  private pitchRate = 0
+  private rollRate = 0
   private hold = 0
   private turning = false
+  private shake = 0
+  private time = 0
+  private camYaw = 0
+  private camPos = new T.Vector3()
+  private fov = 62
+  private audio = new FlightAudio()
+  private smoke?: T.Points
+  private smokeData: { life: number; vx: number; vy: number; vz: number }[] = []
+  private smokeCursor = 0
+  private emitAcc = 0
+  get nose() {
+    return this.view === 'nose'
+  }
   spawn(g: Ground, x: number, z: number) {
     if (!this.model) {
       this.model = skyhawk(g.avenue.material)
       g.avenue.city.root.add(this.model.plane)
+      const n = 220
+      const geo = new T.BufferGeometry()
+      geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3))
+      geo.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 3), 3))
+      const puff = typeof document === 'undefined' ? undefined : document.createElement('canvas')
+      if (puff) puff.width = puff.height = 64
+      const ctx = puff?.getContext('2d')
+      const grad = ctx?.createRadialGradient(32, 32, 2, 32, 32, 32)
+      grad?.addColorStop(0, 'rgba(255,255,255,0.85)')
+      grad?.addColorStop(1, 'rgba(255,255,255,0)')
+      if (ctx && grad) { ctx.fillStyle = grad; ctx.fillRect(0, 0, 64, 64) }
+      this.smoke = new T.Points(
+        geo,
+        new T.PointsMaterial({
+          size: 3.2,
+          ...(puff ? { map: new T.CanvasTexture(puff) } : {}),
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false,
+          sizeAttenuation: true,
+        }),
+      )
+      this.smoke.frustumCulled = false
+      this.smoke.renderOrder = 10
+      g.avenue.city.root.add(this.smoke)
+      this.smokeData = Array.from({ length: n }, () => ({ life: 0, vx: 0, vy: 0, vz: 0 }))
     }
     this.model.plane.visible = true
-    this.bank = this.climb = this.hold = 0
-    this.turning = this.nose = false
+    this.bank = this.climb = this.pitch = this.pitchRate = this.rollRate = this.hold = 0
+    this.throttle = 0.32
+    this.stall = 0
+    this.health = 100
+    this.state = 'air'
+    this.crashReason = ''
+    this.warning = ''
+    this.view = 'chase'
+    this.turning = false
+    this.shake = 0
+    for (const d of this.smokeData) d.life = 0
     g.pos.set(x, Math.max(570, g.p.city.ground(x, z) + 390), z)
     g.yaw = -1.15
     g.speed = 58
-    this.update(g, 0, 0, 0, 0, false)
+    this.camYaw = g.yaw
+    this.camPos.copy(g.pos)
+    this.update(g, 0, 0, 0, 0, false, 0, false)
   }
   look() {
     this.hold = 1.45
   }
-  update(g: Ground, dt: number, turn: number, lift: number, power: number, rear: boolean) {
+  private surface(g: Ground, x: number, z: number) {
+    const terrain = g.p.city.ground(x, z)
+    let y = terrain,
+      road = false
+    const a = g.avenue
+    if (a.ready && Math.hypot(a.center.x - x, a.center.y - z) < 320) {
+      const loc = a.locate(x, z, true, g.pos.y)
+      if (loc.off <= 1.5 && loc.ground > 0) {
+        y = Math.max(y, loc.ground)
+        road = loc.off <= 0
+      }
+    }
+    return { y, terrain, road }
+  }
+  private buildingHit(g: Ground, x: number, y: number, z: number) {
+    const a = g.avenue
+    if (!a.ready || Math.hypot(a.center.x - x, a.center.y - z) > 320) return false
+    const f = a.buildingAt(x, z, 0.6, undefined, y)
+    return !!f && y < f.y + f.h && y > f.y - 2
+  }
+  private emit(g: Ground, count: number, fire: boolean, spread = 3) {
+    if (!this.smoke) return
+    const pos = this.smoke.geometry.attributes.position as T.BufferAttribute
+    const col = this.smoke.geometry.attributes.color as T.BufferAttribute
+    for (let i = 0; i < count; i++) {
+      const k = this.smokeCursor
+      this.smokeCursor = (this.smokeCursor + 1) % this.smokeData.length
+      const h1 = Math.sin(k * 127.1 + this.time * 311.7) * 43758.5453
+      const h2 = Math.sin(k * 269.5 + this.time * 183.3) * 28001.8384
+      const r1 = h1 - Math.floor(h1),
+        r2 = h2 - Math.floor(h2)
+      pos.setXYZ(
+        k,
+        g.pos.x + (r1 - 0.5) * spread,
+        g.pos.y + (r2 - 0.5) * 1.5,
+        g.pos.z + (r2 - 0.5) * spread,
+      )
+      if (fire) col.setXYZ(k, 1, 0.42 + r1 * 0.3, 0.08)
+      else {
+        const grey = 0.16 + r1 * 0.2
+        col.setXYZ(k, grey, grey, grey)
+      }
+      this.smokeData[k] = {
+        life: fire ? 0.7 + r1 * 0.8 : 3 + r1 * 4,
+        vx: (r1 - 0.5) * 4,
+        vy: fire ? 5 + r2 * 5 : 3 + r2 * 3,
+        vz: (r2 - 0.5) * 4,
+      }
+    }
+  }
+  private updateSmoke(dt: number) {
+    if (!this.smoke) return
+    const pos = this.smoke.geometry.attributes.position as T.BufferAttribute
+    for (let k = 0; k < this.smokeData.length; k++) {
+      const d = this.smokeData[k]
+      if (d.life <= 0) {
+        pos.setY(k, -100)
+        continue
+      }
+      d.life -= dt
+      pos.setXYZ(k, pos.getX(k) + d.vx * dt, pos.getY(k) + d.vy * dt, pos.getZ(k) + d.vz * dt)
+    }
+    pos.needsUpdate = true
+    ;(this.smoke.geometry.attributes.color as T.BufferAttribute).needsUpdate = true
+  }
+  private crash(g: Ground, reason: string, severity: number) {
+    if (this.state === 'crashed') return
+    this.state = reason === 'water' && severity < 0.5 ? 'ditched' : 'crashed'
+    this.crashReason = reason
+    this.health = Math.min(this.health, this.state === 'ditched' ? 40 : 0)
+    this.shake = clamp(severity, 0.4, 1.6)
+    this.emit(g, this.state === 'ditched' ? 30 : 90, this.state === 'crashed')
+    this.emit(g, 70, false, 6)
+  }
+  update(
+    g: Ground,
+    dt: number,
+    rollIn: number,
+    pitchIn: number,
+    power: number,
+    rear: boolean,
+    rudder: number,
+    brake: boolean,
+  ) {
     const { p, pos } = g,
       { camera, city } = p
-    const { plane, prop } = this.model!
-    const smooth = (rate: number) => 1 - Math.exp(-dt * rate)
-    g.speed = clamp(g.speed + power * dt * 18, 31, 91)
-    // Begin the turn with room for a full arc at top speed.
-    const margin = Math.min(40000 - Math.abs(pos.x), 24000 - Math.abs(pos.z))
-    if (margin < 1150) this.turning = true
-    if (margin > 1350) this.turning = false
-    if (this.turning) {
-      const delta = Math.atan2(-pos.x, pos.z) - g.yaw
-      turn = clamp(Math.atan2(Math.sin(delta), Math.cos(delta)) * 2, -1, 1)
+    const { plane, prop, disc, aileronL, aileronR, elevator, rudderPivot } = this.model!
+    this.time += dt
+    const steps = Math.max(1, Math.min(12, Math.ceil(dt * 120)))
+    const h = dt / steps
+    for (let step = 0; step < steps; step++) {
+      const v = g.speed
+      const surf = this.surface(g, pos.x, pos.z)
+      this.agl = pos.y - 1.28 - surf.y
+      if (this.state === 'air') {
+        this.throttle = clamp(this.throttle + power * h * 0.55, 0, 1)
+        const margin = Math.min(40000 - Math.abs(pos.x), 24000 - Math.abs(pos.z))
+        if (margin < 1150) this.turning = true
+        if (margin > 1350) this.turning = false
+        let roll = rollIn
+        if (this.turning) {
+          const delta = wrap(Math.atan2(-pos.x, pos.z) - g.yaw)
+          roll = clamp((clamp(delta * 1.2, -0.9, 0.9) - this.bank) * 2, -1, 1)
+        }
+        const n = 1 / Math.max(Math.cos(this.bank), 0.35)
+        const vStall = 24 * Math.sqrt(Math.min(n, 2.8))
+        this.stall = clamp((vStall + 4 - v) / 8, 0, 1)
+        const authority = clamp((v - 18) / 22, 0.25, 1) * (1 - 0.55 * this.stall)
+        const groundEffect = this.agl < 12 ? 1.15 : 1
+        this.pitchRate +=
+          (pitchIn * 0.55 * authority - this.pitchRate) * (1 - Math.exp(-h * 6))
+        if (!pitchIn && Math.abs(this.bank) < 1.2 && Math.abs(this.pitch) < 1.2)
+          this.pitchRate += wrap(this.climb - this.pitch) * h * 0.35
+        if (this.stall > 0 && Math.abs(this.bank) < 1.2) this.pitchRate -= this.stall * 0.9 * h
+        this.pitch = wrap(this.pitch + this.pitchRate * h)
+        this.rollRate += (roll * 1.9 - this.rollRate) * (1 - Math.exp(-h * 5))
+        if (!roll) this.bank -= Math.sin(this.bank) * h * 1.1
+        this.bank = wrap(this.bank + this.rollRate * h)
+        const liftAuth = clamp(v / 45, 0.35, 1) * (1 - 0.75 * this.stall) * groundEffect
+        this.climb += wrap(this.pitch - this.climb) * Math.min(1, h * 1.8 * liftAuth)
+        this.climb -=
+          h *
+          (0.3 * this.stall +
+            0.22 * Math.max(0, 1 - Math.cos(this.bank)) * (pitchIn <= 0 ? 1 : 0.3))
+        this.climb = wrap(this.climb)
+        const yawRate =
+          clamp((1.5 * 9.81 * Math.tan(clamp(this.bank, -1.35, 1.35))) / Math.max(v, 25), -0.65, 0.65) +
+          this.pitchRate * Math.sin(this.bank) * 0.85 +
+          rudder * 0.18 * authority
+        g.yaw = wrap(g.yaw + yawRate * h)
+        const induced = (0.9 * (24 / Math.max(v, 12)) ** 2 * Math.min(n, 2.8) ** 2) / groundEffect
+        const accel =
+          7.5 * this.throttle * (1 - v / 160) -
+          0.0004 * v * v -
+          induced -
+          9.81 * Math.sin(this.climb) -
+          2.5 * this.stall
+        g.speed = clamp(v + accel * h, 0, 108)
+        if (pos.y > 2200) this.climb = Math.min(this.climb, (2400 - pos.y) * 0.01)
+        this.vspeed = Math.sin(this.climb) * g.speed
+        const travel = Math.cos(this.climb) * g.speed * h
+        pos.x = clamp(pos.x + Math.sin(g.yaw) * travel, -39980, 39980)
+        pos.z = clamp(pos.z - Math.cos(g.yaw) * travel, -23980, 23980)
+        pos.y += this.vspeed * h
+        // Contact: nose and wingtips against buildings, gear against surface.
+        const s = Math.sin(g.yaw),
+          c = Math.cos(g.yaw)
+        const noseHit = this.buildingHit(g, pos.x + s * 3.6, pos.y, pos.z - c * 3.6)
+        const tipL = this.buildingHit(
+          g,
+          pos.x - c * 5.5,
+          pos.y + 1.17 + Math.sin(this.bank) * 5.5,
+          pos.z - s * 5.5,
+        )
+        const tipR = this.buildingHit(
+          g,
+          pos.x + c * 5.5,
+          pos.y + 1.17 - Math.sin(this.bank) * 5.5,
+          pos.z + s * 5.5,
+        )
+        if (noseHit || tipL || tipR) {
+          if (g.speed > 12 || noseHit) this.crash(g, 'building', 1.2)
+          else {
+            this.health -= 35
+            g.yaw = wrap(g.yaw + (tipL ? 0.5 : -0.5))
+            this.shake = Math.max(this.shake, 0.7)
+            this.emit(g, 16, false, 2)
+            if (this.health <= 0) this.crash(g, 'building', 0.8)
+          }
+        }
+        const contact = this.surface(g, pos.x, pos.z)
+        this.agl = pos.y - 1.28 - contact.y
+        if (this.state === 'air' && this.agl <= 0) {
+          const sink = -this.vspeed
+          const water = contact.terrain <= 0.02 && !contact.road
+          pos.y = contact.y + 1.28
+          if (water) {
+            this.crash(g, 'water', sink <= 3 && g.speed <= 42 && Math.abs(this.bank) < 0.2 ? 0.3 : 1.1)
+          } else if (
+            sink > 8 ||
+            Math.abs(this.bank) > 0.65 ||
+            g.speed > 58 ||
+            this.pitch < -0.35
+          ) {
+            this.crash(g, 'terrain', clamp(sink / 10, 0.6, 1.6))
+          } else if (sink > 3.5 && g.speed > 27 && Math.abs(this.bank) < 0.4) {
+            // Bounce: gear springs back, health pays for it.
+            this.health -= sink * 5
+            this.climb = Math.asin(clamp(2.2 / Math.max(g.speed, 20), 0, 0.2))
+            this.pitch = Math.max(this.pitch, 0.06)
+            pos.y += 0.4
+            this.shake = Math.max(this.shake, 0.55)
+            this.emit(g, 14, false, 4)
+            if (this.health <= 0) this.crash(g, 'hard-landing', 0.8)
+          } else {
+            this.state = 'ground'
+            if (sink > 2.5) {
+              this.health -= (sink - 2.5) * 9
+              this.shake = Math.max(this.shake, 0.45)
+              this.emit(g, 18, false, 4)
+              if (this.health <= 0) this.crash(g, 'hard-landing', 0.8)
+            }
+            this.climb = 0
+            this.vspeed = 0
+          }
+        }
+      } else if (this.state === 'ground') {
+        this.throttle = clamp(this.throttle + power * h * 0.55, 0, 1)
+        const surf2 = this.surface(g, pos.x, pos.z)
+        if (surf2.y < pos.y - 3.3 && g.speed > 8) {
+          this.state = 'air'
+          this.climb = -0.05
+        } else {
+          pos.y = surf2.y + 1.28
+          this.agl = 0
+          this.vspeed = 0
+          this.pitch += (0.02 - this.pitch) * (1 - Math.exp(-h * 6))
+          this.bank -= Math.sin(this.bank) * h * 4
+          const friction = surf2.road ? 0.35 : 1.6
+          const accel =
+            7.5 * this.throttle * (1 - v / 160) -
+            0.0004 * v * v -
+            friction -
+            (brake ? (surf2.road ? 4.5 : 2.5) : 0)
+          g.speed = clamp(v + accel * h, 0, 108)
+          if (g.speed < 0.4 && this.throttle < 0.05) g.speed = 0
+          const steer = rollIn + rudder
+          g.yaw = wrap(g.yaw + steer * clamp(g.speed / 12, 0, 1) * 0.55 * h)
+          pos.x = clamp(pos.x + Math.sin(g.yaw) * g.speed * h, -39980, 39980)
+          pos.z = clamp(pos.z - Math.cos(g.yaw) * g.speed * h, -23980, 23980)
+          const ahead = this.surface(
+            g,
+            pos.x + Math.sin(g.yaw) * 3.6,
+            pos.z - Math.cos(g.yaw) * 3.6,
+          )
+          if (ahead.y > pos.y - 0.4 && g.speed > 6) this.crash(g, 'terrain', 0.9)
+          if (this.buildingHit(g, pos.x + Math.sin(g.yaw) * 3.6, pos.y, pos.z - Math.cos(g.yaw) * 3.6))
+            this.crash(g, g.speed > 12 ? 'building' : 'terrain', g.speed > 12 ? 1 : 0.7)
+          if (g.speed > 28 && pitchIn > 0.35 && this.state === 'ground') {
+            this.state = 'air'
+            this.climb = 0.14
+            this.pitch = 0.18
+            pos.y += 0.3
+          }
+        }
+      } else {
+        // Crashed or ditched: slide, settle, controls dead.
+        g.speed *= Math.exp(-2.2 * h)
+        if (g.speed < 0.3) g.speed = 0
+        pos.x = clamp(pos.x + Math.sin(g.yaw) * g.speed * h, -39980, 39980)
+        pos.z = clamp(pos.z - Math.cos(g.yaw) * g.speed * h, -23980, 23980)
+        const surf3 = this.surface(g, pos.x, pos.z)
+        const restY = this.state === 'ditched' ? 0.45 : surf3.y + 0.75
+        pos.y += (restY - pos.y) * (1 - Math.exp(-h * 3))
+        const restBank = this.state === 'ditched' ? 0.12 : (this.bank < 0 ? -1 : 1) * 1.05
+        this.bank += (restBank - this.bank) * (1 - Math.exp(-h * 2.5))
+        this.pitch += (-0.1 - this.pitch) * (1 - Math.exp(-h * 2.5))
+        this.climb = 0
+        this.vspeed = 0
+        this.throttle = 0
+        this.emitAcc += h
+        if (this.state === 'crashed' && this.emitAcc > 0.12) {
+          this.emitAcc = 0
+          this.emit(g, 3, false, 2)
+          this.emit(g, 1, true, 1.5)
+        }
+      }
     }
-    this.bank += (turn * 0.94 - this.bank) * smooth(4)
-    g.yaw += (Math.sin(this.bank) * dt * 31) / g.speed
-    const s = Math.sin(g.yaw),
-      c = Math.cos(g.yaw)
-    // Look ahead across the elevation grid. Reserve space for the skyline.
-    let floor = 0
-    for (let d = 0; d <= 400; d += 40)
-      floor = Math.max(floor, city.ground(pos.x + s * d, pos.z - c * d) + 250 - d * 0.32)
-    const assist = clamp((floor + 46 - pos.y) / 78, 0, 1)
-    this.climb += (Math.max(0.55 * lift, assist > 0 ? assist * 0.51 : -1) - this.climb) * smooth(3.7)
-    if (pos.y > 2350) this.climb = Math.min(this.climb, (2400 - pos.y) * 0.01)
-    pos.y = clamp(pos.y + Math.sin(this.climb) * g.speed * dt, floor, 2400)
-    const travel = Math.cos(this.climb) * g.speed * dt
-    pos.x = clamp(pos.x + s * travel, -39980, 39980)
-    pos.z = clamp(pos.z - c * travel, -23980, 23980)
+    if (this.health < 60 && this.state === 'air') {
+      this.emitAcc += dt
+      if (this.emitAcc > 0.08) {
+        this.emitAcc = 0
+        this.emit(g, 2, false, 1)
+      }
+    }
+    this.updateSmoke(dt)
+    this.warning =
+      this.state === 'crashed'
+        ? 'CRASHED — R RECOVER · P ROAD'
+        : this.state === 'ditched'
+          ? 'DITCHED — R RECOVER · P ROAD'
+          : this.stall > 0.45
+            ? 'STALL'
+            : this.state === 'air' && this.agl < 80 && this.vspeed < -10
+              ? 'PULL UP'
+              : g.speed > 92
+                ? 'OVERSPEED'
+                : this.health < 60
+                  ? 'ENGINE SMOKING'
+                  : ''
+    const buffet = this.stall * 0.03 * Math.sin(this.time * 37)
     plane.position.copy(pos)
-    plane.rotation.set(this.climb, -g.yaw, -this.bank, 'YXZ')
-    plane.visible = !this.nose || rear
-    prop.rotation.z += dt * (34 + 0.46 * g.speed)
+    plane.rotation.set(this.pitch, -g.yaw, -this.bank + buffet, 'YXZ')
+    const rearView = rear || this.view === 'rear'
+    plane.visible = this.view !== 'nose' || rearView || this.state === 'crashed'
+    const engineOn = this.state === 'air' || this.state === 'ground'
+    prop.rotation.z += dt * (engineOn ? 6 + 55 * this.throttle : 0)
+    prop.visible = !engineOn || this.throttle < 0.25
+    ;(disc.material as T.MeshBasicMaterial).opacity = engineOn
+      ? clamp(this.throttle * 0.22 + g.speed / 91 * 0.06, 0, 0.3)
+      : 0
+    aileronL.rotation.x = -rollIn * 0.45
+    aileronR.rotation.x = rollIn * 0.45
+    elevator.rotation.x = -pitchIn * 0.5
+    rudderPivot.rotation.y = rudder * 0.4
+    this.audio.update(this.throttle, g.speed, this.stall, this.state, true)
     this.hold -= dt
     if (this.hold <= 0 && !p.pointers.size) {
-      g.look *= 1 - smooth(3)
-      g.pitch *= 1 - smooth(3)
+      g.look *= 1 - (1 - Math.exp(-dt * 3))
+      g.pitch *= 1 - (1 - Math.exp(-dt * 3))
     }
-    const yaw = g.yaw + g.look + (rear ? Math.PI : 0)
-    const tilt = clamp(g.pitch + 0.295 - this.climb * 0.63, -1.18, 1.42)
+    // GTA chase camera: heading lag, vertical lag, look-at, partial roll.
+    const targetYaw = g.yaw + (rearView ? Math.PI : 0)
+    if (rearView || dt === 0) this.camYaw = targetYaw
+    else this.camYaw += wrap(targetYaw - this.camYaw) * (1 - Math.exp(-dt * 2.2))
+    const yaw = this.camYaw + g.look
+    const tilt = clamp(g.pitch + 0.295 - this.climb * 0.5, -1.18, 1.42)
+    this.shake *= Math.exp(-dt * 6)
+    if (this.stall > 0.4 && this.state === 'air') this.shake = Math.max(this.shake, 0.3)
     if (plane.visible) {
-      const r = this.range * Math.max(1, 0.93 / camera.aspect)
-      camera.position.set(
+      const r =
+        (this.state === 'crashed' ? Math.max(this.range, 24) : this.range) *
+        Math.max(1, 0.93 / camera.aspect)
+      const desired = new T.Vector3(
         pos.x - Math.sin(yaw) * r * Math.cos(tilt),
         pos.y + r * Math.sin(tilt),
         pos.z + Math.cos(yaw) * r * Math.cos(tilt),
       )
-      camera.rotation.set(-tilt + 0.087, -yaw, -this.bank * 0.16, 'YXZ')
+      if (dt === 0) this.camPos.copy(desired)
+      else {
+        const kh = 1 - Math.exp(-dt * 5),
+          kv = 1 - Math.exp(-dt * 2.8)
+        this.camPos.x += (desired.x - this.camPos.x) * kh
+        this.camPos.z += (desired.z - this.camPos.z) * kh
+        this.camPos.y += (desired.y - this.camPos.y) * kv
+      }
+      const floorY = city.ground(this.camPos.x, this.camPos.z) + 2.5
+      if (this.camPos.y < floorY) this.camPos.y = floorY
+      camera.position.copy(this.camPos)
+      camera.lookAt(
+        pos.x + Math.sin(g.yaw) * 6,
+        pos.y + 1.2,
+        pos.z - Math.cos(g.yaw) * 6,
+      )
+      camera.rotateZ(-this.bank * 0.22)
     } else {
       camera.position.copy(pos)
-      camera.rotation.set(this.climb - 0.105 - g.pitch, -yaw, -this.bank * 0.49, 'YXZ')
+      camera.rotation.set(this.pitch - 0.105 - g.pitch, -yaw, -this.bank * 0.65, 'YXZ')
     }
-    camera.fov = 62 + g.speed * 0.107
+    if (this.shake > 0.01) {
+      camera.rotateX(this.shake * 0.02 * Math.sin(this.time * 47))
+      camera.rotateZ(this.shake * 0.016 * Math.sin(this.time * 39 + 1.7))
+    }
+    const fovTarget =
+      this.state === 'crashed'
+        ? 50
+        : 62 + clamp((g.speed - 31) / 60, 0, 1) * 14 + clamp(-this.vspeed / 25, 0, 1) * 6
+    this.fov += (fovTarget - this.fov) * (dt === 0 ? 1 : 1 - Math.exp(-dt * 2.5))
+    camera.fov = this.fov
     camera.near = 1
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
@@ -222,7 +623,16 @@ export class Flight {
       bearing: T.MathUtils.radToDeg(yaw),
       tilt: T.MathUtils.radToDeg(tilt),
     })
-    g.street = this.turning ? 'Returning to Rio' : assist > 0 ? 'Terrain assist' : 'Cessna 172'
+    g.street =
+      this.state === 'crashed'
+        ? 'CRASHED — R recover · P road'
+        : this.state === 'ditched'
+          ? 'DITCHED — R recover · P road'
+          : this.state === 'ground'
+            ? 'Cessna 172 · ground'
+            : this.turning
+              ? 'Returning to Rio'
+              : 'Cessna 172'
     g.streetText()
   }
 }

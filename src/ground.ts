@@ -31,7 +31,8 @@ export class Ground {
   }
   toggleCamera() {
     if (this.flying) {
-      this.flight.nose = !this.flight.nose
+      const f = this.flight
+      f.view = f.view === 'chase' ? 'nose' : f.view === 'nose' ? 'rear' : 'chase'
       this.pitch = this.look = 0
       return
     }
@@ -292,10 +293,22 @@ export class Ground {
           this.keys.has(a),
       )
     if (this.flying) {
-      const roll = bound(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + p.move.x, -1, 1)
-      const lift = bound(key('ArrowUp') - key('ArrowDown') + p.move.z, -1, 1)
+      const roll = bound(
+        key('KeyD', 'ArrowRight') + key('Numpad6') - key('KeyA', 'ArrowLeft') - key('Numpad4') + p.move.x,
+        -1,
+        1,
+      )
+      // GTA-style inverted pitch: Down / pull-back climbs, Up / push-forward
+      // dives. p.move.z is + for stick-up on touch and gamepad, so negating
+      // the sum inverts keyboard, touch stick and gamepad together.
+      const pitch = bound(
+        key('ArrowDown', 'Numpad5') - key('ArrowUp', 'Numpad8') - p.move.z,
+        -1,
+        1,
+      )
       const throttle = bound(key('KeyW') - key('KeyS') + p.move.y, -1, 1)
-      this.flight.update(this, dt, roll, lift, throttle, !!key('KeyQ'))
+      const rudder = bound(key('KeyE') - key('KeyQ'), -1, 1)
+      this.flight.update(this, dt, roll, pitch, throttle, !!key('KeyV'), rudder, !!key('Space'))
       return
     }
     const forward = bound(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + p.move.z, -1, 1)

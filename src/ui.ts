@@ -38,8 +38,8 @@ export function interfaceFor(w: World) {
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246"></canvas><span id="street"></span></button>
- <div id="altimeter"></div>
- <div id="flightHint"><span>W S speed · A D bank · ↑ ↓ climb / dive · Drag to look</span><span>Stick to fly · Arrows for speed · Drag to look</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
+ <div id="altimeter"></div><div id="horizon"><i></i></div><div id="flightWarn" aria-live="polite"></div>
+ <div id="flightHint"><span>W S throttle · A D bank · ↓ climb · ↑ dive · Q E rudder</span><span>Pull stick to climb · Push to dive · Arrows throttle · P brake</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
  <div class="touch" id="steer">${action('left', 'Steer left', ChevronLeft)}${action('rightTurn', 'Steer right', ChevronRight)}</div>
  <div class="touch" id="stick"><i></i></div>
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
@@ -54,9 +54,9 @@ export function interfaceFor(w: World) {
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
  </div><details><summary>Controls</summary>
- <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Speed · A D &nbsp; Bank · ↑ ↓ &nbsp; Climb / descend<br>Drag to look · Scroll to zoom · C nose view · Q rear view<br>Touch: steer and climb with the stick, adjust speed with the arrows. Gamepad: left stick to fly, triggers for speed, right stick to look.</p>
+ <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↓ climb · ↑ dive (inverted, GTA-style) · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: pull the stick to climb, push to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (pull to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause</p>
- <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB rear view, Start pause.</p>
+ <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
  <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · <a href="https://www.data.rio/" target="_blank" rel="noreferrer">IPP / Data.Rio</a> · Copernicus</footer>
@@ -217,7 +217,7 @@ export function interfaceFor(w: World) {
     el('flight').title = g.flying ? 'Return to road · P' : 'Fly Cessna 172 · P'
     el('flight').setAttribute('aria-label', el('flight').title)
     el('reverse').setAttribute('aria-label', g.flying ? 'Slow down' : 'Brake and reverse')
-    el('stick').setAttribute('aria-label', g.flying ? 'Bank and climb or descend' : 'Walk')
+    el('stick').setAttribute('aria-label', g.flying ? 'Bank; pull to climb, push to descend' : 'Walk')
     for (const mode of ['drive', 'walk', 'flight'])
       el(mode).setAttribute('aria-pressed', String(g.mode === mode))
   }
@@ -227,7 +227,7 @@ export function interfaceFor(w: World) {
     gas: 'KeyW',
     reverse: 'KeyS',
     brake: 'Space',
-    rear: 'KeyQ',
+    rear: 'KeyV',
   })) {
     const button = el(id)
     button.onpointerdown = (e) => {
@@ -366,9 +366,27 @@ export function interfaceFor(w: World) {
       if (now - stamp < 65) return
       stamp = now
       const heading = ((Math.round((g.yaw * 180) / Math.PI) % 360) + 360) % 360
+      const f = g.flight
       el('altimeter').textContent =
-        g.street + '   /   ' + Math.round(g.pos.y) + ' m   /   ' + String(heading).padStart(3, '0') + '°'
-      el('rev').style.setProperty('--load', ((g.speed - 31) / 60) * 100 + '%')
+        'AGL ' +
+        Math.max(0, Math.round(f.agl)) +
+        ' m · ALT ' +
+        Math.round(g.pos.y) +
+        ' m · HDG ' +
+        String(heading).padStart(3, '0') +
+        '°\nVS ' +
+        (f.vspeed >= 0 ? '+' : '') +
+        f.vspeed.toFixed(1) +
+        ' m/s · THR ' +
+        Math.round(f.throttle * 100) +
+        '%'
+      const warn = el('flightWarn')
+      if (warn.textContent !== f.warning) warn.textContent = f.warning
+      warn.className = f.warning.startsWith('STALL') || f.warning.startsWith('ENGINE') ? 'amber' : ''
+      const ball = el('horizon').firstElementChild as HTMLElement
+      ball.style.transform =
+        'translateY(' + Math.round(f.pitch * 34) + 'px) rotate(' + f.bank + 'rad)'
+      el('rev').style.setProperty('--load', f.throttle * 100 + '%')
       return
     }
     if (!a.ready || now - stamp < 65) return
