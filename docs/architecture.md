@@ -1,1 +1,201 @@
-IyBBcmNoaXRlY3R1cmUKCkhvdyBSaW9nYW1lIGlzIHB1dCB0b2dldGhlci4gU3RhcnQgd2l0aCBbQUdFTlRTLm1kXSguLi9BR0VOVFMubWQpIGZvciBjb21tYW5kcwphbmQgaW52YXJpYW50czsgdXNlci9BUEkgZG9jcyBhcmUgaW4gW1JFQURNRS5tZF0oLi4vUkVBRE1FLm1kKSwgZGF0YSBwcm92ZW5hbmNlCmluIFtEQVRBLm1kXSguLi9EQVRBLm1kKSwgR0xTTCBpbiBbc2hhZGVycy5tZF0oc2hhZGVycy5tZCksIG9mZmxpbmUgZ2VuZXJhdGlvbgppbiBbZGF0YS1waXBlbGluZS5tZF0oZGF0YS1waXBlbGluZS5tZCksIHRlc3RzL2hvc3RpbmcgaW4KW3Rlc3RpbmctZGVwbG95bWVudC5tZF0odGVzdGluZy1kZXBsb3ltZW50Lm1kKS4KCiMjIERlcGVuZGVuY3kgZmxvdwoKYGBgCmluZGV4Lmh0bWwg4pSA4pSA4pa6IG1haW4g4pSA4pSA4pa6IFdvcmxkIOKUgOKUgOKUrOKUgOKWuiBDaXR5IOKUgOKUgOKUgOKUgOKUgOKUgOKWuiBibG9ja3Mgd29ya2VyIChidWlsZGluZ3MpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg4pSCICAgICAgICDilJzilIDilIDilIDilIDilIDilrogcmVsaWVmIHdvcmtlciAodGVycmFpbikKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICDilIIgICAgICAgIOKUlOKUgOKUgOKUgOKUgOKUgOKWuiBlYXJ0aC9mYWNhZGUgbWF0ZXJpYWxzCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg4pSc4pSA4pa6IFBpbG90IOKUgOKWuiBHcm91bmQg4pSA4pa6IEF2ZW51ZSDilIDilrogcGF2aW5nIHdvcmtlcgogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIOKUgiAgICAgICAgICAgICAgICAgICAgICAgICAgKHN0cmVldHMsIGZhY2FkZXMsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg4pSCICAgICAgICAgICAgICAgICAgICAgICAgICAgcHJvcHMsIGNvbGxpc2lvbikKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICDilJzilIDilrogRm9yZXN0IC8gUGVkZXN0cmlhbnMgLyBTdHJlZXRMaWdodCAvIHJhaW4KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICDilJTilIDilrogc2hhcmVkIHVuaWZvcm1zIOKUgOKWuiBldmVyeSBTaGFkZXJNYXRlcmlhbAp1aSDilIDilIDilrogV29ybGQvUGlsb3QvR3JvdW5kICAgICAgICAgIGdhbWUgKHdpbmRvdy5yaW8pIOKUgOKUgOKWuiBXb3JsZApkYXRhIChnemlwIGZldGNoKSDil4TilIDilIAgd29ya2VycyArIENpdHkgKyBSb2FkcyArIFN0cmVldHNjYXBlICsgVUkKcm9hZHMvc3VyZmFjZS9qdW5jdGlvbnMvZGVja3Mvcm9hZGJlZDogcHVyZSBnZW9tZXRyeSwgc2hhcmVkIGJ5IG1haW4gdGhyZWFkLApwYXZpbmcgd29ya2VyIGFuZCBOb2RlIHRlc3RzIChubyBET00vVGhyZWUuanMgZGVwZW5kZW5jeSBpbiB0aGUgbWF0aCBjb3JlKQpgYGAKCktleSBkaXJlY3Rpb24gcnVsZXM6CgotIFRoZSByb2FkL3N1cmZhY2UgbWF0aCBjb3JlIGlzIGVudmlyb25tZW50LWFnbm9zdGljIHNvIHRoZSBwYXZpbmcgd29ya2VyIGFuZAogIE5vZGUgdGVzdHMgaW1wb3J0IHRoZSBzYW1lIGNvZGUgdGhlIGdhbWUgcnVucy4gS2VlcCBET00vVGhyZWUuanMgb3V0IG9mIGl0LgotIFdvcmtlcnMgcmV0dXJuIHRyYW5zZmVyYWJsZSB0eXBlZCBhcnJheXM7IHRoZSBtYWluIHRocmVhZCBvbmx5IHdyYXBzIHRoZW0KICBpbiBgQnVmZmVyR2VvbWV0cnlgL21lc2hlcy4gR2VvbWV0cnkgY29uc3RydWN0aW9uIGRvZXMgbm90IGhhcHBlbiBvbiB0aGUKICBtYWluIHRocmVhZCBmb3Igc3RyZWFtZWQgY29udGVudC4KLSBPbmUgc2hhcmVkIHVuaWZvcm1zIG9iamVjdCBmbG93cyBmcm9tIFdvcmxkIGludG8gQ2l0eSwgQXZlbnVlLCBmb3Jlc3QsCiAgcGVkZXN0cmlhbnMgYW5kIGVmZmVjdHM7IHNlZSBzaGFkZXJzLm1kIGZvciB0aGUgcmVnaXN0cnkgYW5kIHRoZQogIG11dGF0ZS1gLnZhbHVlYC1vbmx5IHJ1bGUuCi0gVGhlIHB1YmxpYyBBUEkgd3JhcHMgV29ybGQ7IG5vdGhpbmcgaW50ZXJuYWwgZGVwZW5kcyBvbiB0aGUgQVBJIGxheWVyLgoKIyMgTG9hZGluZywgcmV0cnkgYW5kIGNhY2hpbmcKCkFsbCBydW50aW1lIGZldGNoZXMgZ28gdGhyb3VnaCBgc3JjL2RhdGEudHNgOiBgYXNzZXQoKWAgcmVzb2x2ZXMgcGF0aHMKYWdhaW5zdCB0aGUgYnVpbGQgYmFzZSBhbmQgc3RhbXBzIGRhdGEvbWF0ZXJpYWwgVVJMcyB3aXRoIGEgYnVpbGQKdmVyc2lvbiAoYD92PeKApmApLCBiZWNhdXNlIGRhdGEgZmlsZXMga2VlcCBzdGFibGUgbmFtZXMgYWNyb3NzIGRlcGxveXMKd2hpbGUgSlMvQ1NTIGFyZSBoYXNoZWQgYW5kIHRoZSB0aWxlIGxheW91dCBpcyBjb3VwbGVkIHRvCmBjbGVhcmFuY2UuanNvbmAgb2Zmc2V0cy4gRWFjaCBmZXRjaCBjYXJyaWVzIGEgdGltZW91dCBhbmQgdHJhbnNpZW50CmZhaWx1cmVzIChuZXR3b3JrIGVycm9yLCB0aW1lb3V0LCA1eHgpIHJldHJ5IHR3aWNlIHdpdGggYmFja29mZjsgNHh4CnJldHVybnMgaW1tZWRpYXRlbHkgc28gYSBtaXNzaW5nIHRpbGUgZGVncmFkZXMgaW5zdGVhZCBvZiBoYW1tZXJpbmcgdGhlCmhvc3QuIENhY2hlZCBjYXRhbG9ndWUgcHJvbWlzZXMgcmVzZXQgb24gcmVqZWN0LCBzbyBvbmUgdHJhbnNpZW50CmZhaWx1cmUgZG9lcyBub3QgZGlzYWJsZSBhIHN1YnN5c3RlbSBmb3IgdGhlIHNlc3Npb24g4oCUIHRoZSBuZXh0IGNhbGxlcgpyZXRyaWVzLiBQcm9kdWN0aW9uIGJ1aWxkcyBhbHNvIHJlZ2lzdGVyIGEgcnVudGltZS1jYWNoaW5nIHNlcnZpY2UKd29ya2VyIChgcHVibGljL3N3LmpzYCwgZnJvbSBgc3JjL21haW4udHNgIGFmdGVyIGxvYWQsIHNjb3BlID0gYnVpbGQKYmFzZSkgc28gcmV2aXNpdGVkIHRpbGVzIGxvYWQgZnJvbSBkaXNrOyByZWdpc3RyYXRpb24gaXMgZmlyZS1hbmQtZm9yZ2V0CmFuZCBuZXZlciBibG9ja3Mgc3RhcnR1cC4gQ2FjaGUgcG9saWN5IGFuZCB0aGUga2lsbCBzd2l0Y2ggbGl2ZSBpbgpbdGVzdGluZy1kZXBsb3ltZW50Lm1kXSh0ZXN0aW5nLWRlcGxveW1lbnQubWQpLgoKIyMgTW9kdWxlIHRhYmxlCgpFdmVyeSBUeXBlU2NyaXB0IG1vZHVsZSB1bmRlciBgc3JjL2AsIGV4YWN0bHkgb25jZS4KCnwgTW9kdWxlIHwgUm9sZSB8CnwgLS0tIHwgLS0tIHwKfCBgYWVyaWFscy50c2AgfCBCdWlsZHMgcm9vZi1tb3VudGVkIGRpc2hlcywgVFYgYW50ZW5uYXMgYW5kIGZsYWcgbWVzaGVzLiB8CnwgYHJhaWwudHNgIHwgUmVjb25zdHJ1Y3RzIHN1cmZhY2UgcmFpbCBhbmQgdHJhbSB0cmFja3MsIHRoZWlyIGNvbnRhY3Qgd2lyZXMgYW5kIGNsZWFyYW5jZXMuIHwKfCBgcmVndWxhdGlvbi50c2AgfCBQbGFjZXMgc3VydmV5ZWQgYW5kIGluZmVycmVkIHNpZ25zIGFuZCBhc3NvY2lhdGVzIHRoZW0gd2l0aCBpbmNvbWluZyB0cmFmZmljLiB8CnwgYHRyYW5zbWlzc2lvbi50c2AgfCBCdWlsZHMgbGF0dGljZSB0b3dlcnMgYW5kIGNvbmR1Y3RvcnMgYWxvbmcgbWFwcGVkIHRyYW5zbWlzc2lvbiBzcGFucy4gfAp8IGB1dGlsaXRpZXMudHNgIHwgSW5kZXhlcyB0aGUgc3VwcGxlbWVudGFyeSBzdXJ2ZXkgYW5kIGJ1aWxkcyBmb290cGF0aHMsIHN0YWlycywgdXRpbGl0eSBwb2xlcyBhbmQgc2VydmljZSBkcm9wcy4gfAp8IGBhdmVudWUudHNgIHwgTG9jYWwgc3RyZWV0IHNjZW5lIG93bmVyOiBwYXZpbmctd29ya2VyIGNsaWVudCwgYXRvbWljIG5laWdoYm91cmhvb2Qgc3dhcCwgdHJhZmZpYy90cmVlcy9wYXJraW5nIHJvb3RzLCBzdHJlZXQgdmlzaWJpbGl0eS4gfAp8IGBibG9ja3Mud29ya2VyLnRzYCB8IEJ1aWxkaW5nIHdvcmtlcjogZGVjb2RlcyBzdXJ2ZXkgcmVjb3JkcywgZWFyY3V0LXRyaWFuZ3VsYXRlcyByaW5ncyBpbnRvIGhlaWdodC1iYW5kIGNodW5rcyB3aXRoIGJvdW5kcy4gfAp8IGBjb2xsaXNpb24udHNgIHwgUm90YXRlZC1ib3ggdmVoaWNsZSBib2RpZXMgKG1ldHJlcywgdmVoaWNsZS1sb2NhbCBheGVzKSBhbmQgb3ZlcmxhcC90b3VjaCB0ZXN0cyBmb3IgY2FyIGNvbGxpc2lvbi4gfAp8IGBjaXR5LnRzYCB8IFRpbGUgc3RyZWFtaW5nIG1hbmFnZXI6IGNlbGxzLCB0ZXJyYWluL2J1aWxkaW5nL3N0cmVldC1tYXNrIHJlc2lkZW5jeSwgTE9EIGdvYWxzLCBoeXN0ZXJlc2lzIGV2aWN0aW9uLCBlYXJ0aC9mYWNhZGUgbWF0ZXJpYWxzLiB8CnwgYGRhdGEudHNgIHwgVGlsZSBwYXRoIGhlbHBlcnMgKGBhc3NldCgpYCBiYXNlIHJlc29sdXRpb24gKyBkYXRhLXZlcnNpb24gc3RhbXApLCBnemlwIGByZWFkKClgIHZpYSBgRGVjb21wcmVzc2lvblN0cmVhbWAsIGZldGNoIHRpbWVvdXQvcmV0cnksIGVsZXZhdGlvbiBkZWx0YSBkZWNvZGUsIGJ1aWxkaW5nIGNsZWFyYW5jZSBmaWx0ZXJpbmcuIHwKfCBgZGVja3MudHNgIHwgQnJpZGdlIGRlY2sgcHJvZmlsZXMgZnJvbSBgZGVja3MuYmluYDsgc3RhdGlvbiBwcm9maWxlIGxvb2t1cCBzaGFyZWQgYnkgcGh5c2ljcy9BSS9yZW5kZXJpbmcuIHwKfCBgZGVsYXRpbi5kLnRzYCB8IFR5cGUgZGVjbGFyYXRpb25zIGZvciB0aGUgdW50eXBlZCBgZGVsYXRpbmAgdGVycmFpbiB0cmlhbmd1bGF0b3IuIHwKfCBgZGV0YWlscy50c2AgfCBJbGx1c3RyYXRpdmUgYXJjaGl0ZWN0dXJhbCBkZXRhaWwgZ2VvbWV0cnkgKHJvb2Z0b3AvbGFuZG1hcmsgZHJlc3NpbmcpIGFkZGVkIGFmdGVyIGxvYWQuIHwKfCBgZW52aXJvbm1lbnQudHNgIHwgV2VhdGhlciBwcmVzZXRzIChgY2xpbWF0ZXNgKSwgc3RyZWV0LWxpZ2h0IHBvb2wgdGV4dHVyZSArIGxhbXAgcG9pbnRzLCByYWluIHBhcnRpY2xlcy4gfAp8IGBlc3BhY29zLnRzYCB8IFB1YmxpYy1zcGFjZSBkYXRhIChgZXNwYWNvcy5iaW5gKTogZmFjaWxpdGllcywgc3BvcnRzIGNvdXJ0cywgY291cnQgcGFpbnQvZXF1aXBtZW50IHBsYWNlbWVudC4gfAp8IGBmbGlnaHQudHNgIHwgQ2Vzc25hIDE3MiBtZXNoLCBHVEEtc3R5bGUgYXJjYWRlIGVuZXJneSBmbGlnaHQgbW9kZWwgKHBpdGNoLCB0aHJvdHRsZSwgc3RhbGwpLCBsYW5kaW5nL2NyYXNoL2RpdGNoaW5nIHN0YXRlcywgc21va2UvZmlyZSBhbmQgY2FtZXJhcy4gfAp8IGBhdWRpby50c2AgfCBTeW50aGVzaXplZCBmbGlnaHQgYXVkaW86IGVuZ2luZSwgcHJvcCwgd2luZCwgc3RhbGwgaG9ybiBhbmQgaW1wYWN0IHNvdW5kczsgbm8gYXVkaW8gYXNzZXRzLiB8CnwgYGZvbGlhZ2UudHNgIHwgUHJvY2VkdXJhbCBsZWFmLXNwcmF5IGN1dG91dCB0ZXh0dXJlIGFuZCB0cmVlIG1hdGVyaWFscyAoY2Fub3B5L3RydW5rL3NoYWRvdyB2YXJpYW50cykuIHwKfCBgZnVybml0dXJlLnRzYCB8IFN0cmVldCBmdXJuaXR1cmUgZ2VvbWV0cnkgYnVpbGRlcnM6IGxhbXBzLCBiZW5jaGVzLCBiaW5zLCBwYXJhc29scywga2lvc2tzLCBwbGFudGVycy4gfAp8IGBnYW1lLnRzYCB8IFB1YmxpYyBpbnRlZ3JhdGlvbiBBUEkgKGB3aW5kb3cucmlvYCk6IHByb2o0IGNvbnZlcnNpb25zLCBlbnRlci9zdXJmYWNlL2Jsb2NrZWQvbGFuZXMvdGljay4gfAp8IGBncm91bmQudHNgIHwgUGxheWVyIHN0YXRlIG1hY2hpbmU6IHdhbGsvZHJpdmUgbW9kZXMsIGNhciBwbGFjZW1lbnQvcmVjYWxsLCBjb2xsaXNpb24tYXdhcmUgbW92ZW1lbnQuIHwKfCBgaW5zdGFuY2VzLnRzYCB8IFBlci1pbnN0YW5jZSBmcnVzdHVtL29jY2x1c2lvbiBjdWxsaW5nIGZvciBpbnN0YW5jZWQgdHJlZXMgYW5kIHBhcmtlZCBjYXJzLCByZXN0b3JlZCBmb3Igb3RoZXIgcGFzc2VzLiB8CnwgYGp1bmN0aW9ucy50c2AgfCBKdW5jdGlvbiBjb3JuZXIgZmlsbGV0cywgY3VyYiBvZmZzZXRzIGFuZCBjb3JuZXIgY29uc3RydWN0aW9uIGZyb20gcm9hZCBzdHJpcHMuIHwKfCBgbG9qYXMudHNgIHwgU2hvcCByZWNvcmRzOiBicmFuZCBjb2xvdXJzIGZyb20gbmFtZXMsIHN0b3JlZnJvbnQgaW50ZXJpb3IgY2F0ZWdvcnkgc2VsZWN0aW9uLiB8CnwgYG1haW4udHNgIHwgQm9vdDogY29uc3RydWN0IFdvcmxkLCBleHBvc2UgYHdpbmRvdy53b3JsZGAvYHdpbmRvdy5yaW9gLCBhdHRhY2ggVUksIGZhZGUgbG9hZGluZyBjYXJkLCByZWdpc3RlciB0aGUgc2VydmljZSB3b3JrZXIgKHByb2R1Y3Rpb24gb25seSkuIHwKfCBgbWFyYWNhbmEudHNgIHwgTW9kZWxsZWQgTWFyYWNhbsOjIHN0YWRpdW0gZ2VvbWV0cnkgYW5kIGZpdHRlZCBwaXRjaCBmcmFtZSBjb25zdGFudHMuIHwKfCBgbWFyaW5hLnRzYCB8IFdhdGVyZnJvbnQgcGllcnMvYnJlYWt3YXRlcnMvYm9hdHMvYnVveXMgZnJvbSBgbWFyaW5hLmpzb25gLiB8CnwgYG1lc2gudHNgIHwgYEJhdGNoYCBnZW9tZXRyeSBidWlsZGVyIChwb3NpdGlvbi90aW50L3V2L2Z4KSBhbmQgYGF0dGFjaCgpYCBmb3IgcGFja2V0IGRyYXcgcmFuZ2VzLiB8CnwgYG5hdmlnYXRpb24udHNgIHwgUGlsb3Q6IGNhbWVyYSByaWcsIGRlc3RpbmF0aW9ucy9mYXN0LXRyYXZlbCB2aWV3cywgcGF1c2UgYW5kIG1vZGUgdHJhbnNpdGlvbnMuIHwKfCBgcGFja2V0cy50c2AgfCBXb3JrZXItc2lkZSBzcGF0aWFsIGJpbm5pbmcgb2YgdHJpYW5nbGVzIGludG8gZHJhdyByYW5nZXMgd2l0aCBleGFjdCBib3VuZHMuIHwKfCBgcGF2aW5nLnRzYCB8IFBhdmVtZW50IGJ1aWxkZXI6IGNhcnJpYWdld2F5L3NpZGV3YWxrL2N1cmIvY3Jvc3NpbmcgZ2VvbWV0cnkgYW5kIHRlcnJhaW4gY3V0IHBvbHlnb25zLiB8CnwgYHBhdmluZy53b3JrZXIudHNgIHwgU3RyZWV0IHdvcmtlcjogbG9hZHMgcm91dGVzL0RUTS9jYW5vcHkvYnVpbGRpbmdzLCBidWlsZHMgcGF2ZW1lbnQgKyBzdHJlZXRzY2FwZSwgcmV0dXJucyBwYWNrZXRzICsgbWFzayBiaXRtYXAuIHwKfCBgcGVkZXN0cmlhbnMudHNgIHwgQW5pbWF0ZWQgaW5zdGFuY2VkIHBlZGVzdHJpYW5zIHdpdGggc2tpbm5lZC1wYXJ0IHNoYWRlciBhbmQgc2lkZXdhbGsgcm91dGluZy4gfAp8IGBwaHlzaWNhbC50c2AgfCBTdHJlZXQvcHJvcHMgYFNoYWRlck1hdGVyaWFsYCAoaW5jbC4gc3RvcmVmcm9udCBzaGFkZXIpLCBtYXRlcmlhbCB0ZXh0dXJlIHJlZ2lzdHJ5LCBzaWduL3Nob3AgYXRsYXNlcy4gfAp8IGBwbGF0ZXMudHNgIHwgQnJhemlsaWFuIHJlZ3VsYXRvcnkvd2FybmluZyBzaWduIHN5bWJvbHMgcGFpbnRlZCBvbmNlIGludG8gdGhlIGxvd2VyIHNpZ24tYXRsYXMgcm93LiB8CnwgYHJlbGllZi50c2AgfCBUZXJyYWluIG1lc2hpbmcgZnJvbSBlbGV2YXRpb24gZ3JpZHMgKERlbGF0aW4gYWRhcHRpdmUgdHJpYW5ndWxhdGlvbiwgbm9ybWFscykuIHwKfCBgcmVsaWVmLndvcmtlci50c2AgfCBUZXJyYWluIHdvcmtlcjogZGVjb2Rlcy9jYWNoZXMgZWxldmF0aW9uIHRpbGVzLCByZXR1cm5zIGZpbmUgbWVzaCArIGhlaWdodHMuIHwKfCBgcmVzb2x1dGlvbi50c2AgfCBBZGFwdGl2ZSByZW5kZXItcmVzb2x1dGlvbiBjb250cm9sbGVyIGRyaXZlbiBieSBzdXN0YWluZWQgZnJhbWUgY2FkZW5jZS4gfAp8IGByb2FkYmVkLnRzYCB8IFJvYWQtZml0dGVkIGVsZXZhdGlvbiBncmlkOiByZXNhbXBsZXMgREVNIGFsb25nIHN0cmVldCBheGVzLCB3ZWxkcyBqdW5jdGlvbnMuIHwKfCBgcm9hZHMudHNgIHwgUm91dGUgZGF0YSBtb2RlbC9sb2FkaW5nLCBzZWVkZWQgYHJuZ2AsIGludGVnZXIgYG5vZGVLZXlgLCBjdXJ2ZSBzb2Z0ZW5pbmcsIGxhbmUgZ2VvbWV0cnkuIHwKfCBgcm9vZi50c2AgfCBIaXAtcm9vZiBlbGlnaWJpbGl0eS9nZW9tZXRyeSBkZWNpc2lvbiBmb3Igc2ltcGxlIG5lYXItcmVjdGFuZ3VsYXIgc3VydmV5ZWQgaG91c2VzIChkZWNpbWV0cmUgaW50ZWdlcnMpLiB8CnwgYHNoYWRlcnMudHNgIHwgQ29yZSBHTFNMOiBzaGFyZWQgdmVydGV4LCBhdG1vc3BoZXJlIGNodW5rLCBza3kvZWFydGgvZmFjYWRlL29jZWFuIGZyYWdtZW50cywgbm9pc2UvbGVhZiB0ZXh0dXJlcy4gfAp8IGBzaG93cm9vbS50c2AgfCBTaGFyZWQgcmF5LWJveCBpbnRlcnNlY3Rpb24sIHN0b3JlZnJvbnQgaW50ZXJpb3IgR0xTTCwgYXBlcnR1cmUgcGFja2luZyBhbmQgSXBhbmVtYSB3YWxrIHN0YXJ0LiB8CnwgYHNvbGFyLnRzYCB8IFJpbyBzdW4gZGlyZWN0aW9uIGZyb20gY2l2aWwgdGltZS9kYXRlIChmcmFjdGlvbmFsLXllYXIgYXBwcm94aW1hdGlvbiwgVVRD4oiSMykuIHwKfCBgc3RyZWV0TWFwLnRzYCB8IFNoYXJlcyBmb290cHJpbnRzLCBzdGFpciB0cmVhZHMgYW5kIHN0cmVldCBjb2xsaXNpb24gaGVpZ2h0cyBiZXR3ZWVuIHRoZSB3b3JrZXIgYW5kIHNpbXVsYXRpb24uIHwKfCBgc3RyZWV0TWFzay50c2AgfCBUZXJyYWluIGN1dC1tYXNrIHBhaW50aW5nIChjYW52YXMvT2Zmc2NyZWVuQ2FudmFzKTogY3V0cywgY291cnRzLCBicmlkZ2VzLCB0dW5uZWwgY2VpbGluZ3MuIHwKfCBgc3RyZWV0c2NhcGUudHNgIHwgU3RyZWV0LXNjZW5lIGFzc2VtYmx5IGluIHdvcmtlcjogZmFjYWRlcywgc2hvcHMsIHNpZ25zLCB0cmVlcywgcHJvcHMsIGNvbGxpc2lvbiBmb290cHJpbnRzLiB8CnwgYHN1cmZhY2UudHNgIHwgUm9hZCBzdHJpcHMvZ3JhZGVzOiBoZWlnaHRzLCBjcm9zc2luZ3MsIGN1cmIvd2FsayB3aWR0aHMsIHNwYXRpYWwgYnVja2V0cywgc3VyZmFjZSBxdWVyaWVzLiB8CnwgYHRyYWZmaWMudHNgIHwgQW1iaWVudCBBSSB0cmFmZmljOiBsYW5lIGZvbGxvd2luZywgc2lnbmFscywgcXVldWVzLCBsZXZlbC1hd2FyZSBibG9ja2luZy4gfAp8IGB0cmVlcy50c2AgfCBUcmVlIGZvcm1zL0xPRCwgY2Fub3B5LXRpbGUgZm9yZXN0IHN0cmVhbWluZyBhbmQgbmVhci10cmVlIHBsYWNlbWVudCAoTnVyc2VyeS9Gb3Jlc3QpLiB8CnwgYHR1bm5lbHMudHNgIHwgVHVubmVsIGxpbmVyIGdlb21ldHJ5IGZvbGxvd2luZyBkZWNrIHN0YXRpb25zLiB8CnwgYHVpLnRzYCB8IEhVRCwgcmFkYXIsIHBhdXNlIG1lbnUsIHNlYXJjaC9mYXN0IHRyYXZlbCwgdG91Y2ggY29udHJvbHMsIHRpbWUvd2VhdGhlciBjb250cm9scy4gfAp8IGB2ZWhpY2xlLnRzYCB8IFBsYXllciBjb3VwZSArIHBhcmtlZC1jYXIgZ2VvbWV0cnksIHdoZWVsIG1vZGVsLCBwYXJraW5nIHBsYWNlbWVudC4gfAp8IGB2aXNpYmlsaXR5LnRzYCB8IENvbnNlcnZhdGl2ZSBhbmd1bGFyIHdhbGwtb2NjbHVzaW9uIHRlc3QgZm9yIGN1bGxpbmcgZGlzdGFudCBwYWNrZXRzLiB8CnwgYHdvcmxkLnRzYCB8IFJlbmRlcmVyLCBzaGFyZWQgdW5pZm9ybXMsIHNreS9zZWEsIGZyYW1lIGxvb3AsIHNoYWRvdy9yZWZsZWN0aW9uL3dldCBwYXNzZXMsIHdlYXRoZXIvdGltZS4gfAoKTm9uLVR5cGVTY3JpcHQgc291cmNlOiBgc3JjL3N0eWxlLmNzc2AgKEhVRC9tZW51IHN0eWxpbmcpLCBgaW5kZXguaHRtbGAKKGNhbnZhcywgbG9hZGluZyBjYXJkLCBmb250L2ltYWdlIHByZWxvYWRzKS4KCiMjIEZyYW1lIGxvb3AgYW5kIHBhc3NlcwoKV29ybGQgb3ducyBhIHJlbmRlci1vbi1kZW1hbmQgbG9vcCAoYHJlbmRlcmVyLnNldEFuaW1hdGlvbkxvb3AoZHJhdylgKToKCi0gRWFjaCB0aWNrOiBwaWxvdC9wbGF5ZXIgdXBkYXRlLCBleHRlcm5hbCBgdGlja2AgY2FsbGJhY2tzLCBzdHJlYW1pbmcKICByZWZyZXNoIChvbmx5IGFmdGVyIG1lYW5pbmdmdWwgY2FtZXJhIG1vdGlvbiksIHRyYWZmaWMvcGVkZXN0cmlhbi9zaWduYWwKICB1cGRhdGVzIGF0IHRocm90dGxlZCByYXRlcyAoc2xvd2VyIHVuZGVyIFN3aWZ0U2hhZGVyL2BzbG93YCBkZXRlY3Rpb24pLgotIEEgZnVsbCBzY2VuZSByZW5kZXIgaGFwcGVucyBvbmx5IHdoZW4gdGhlIGNhbWVyYSBtb3ZlZCwgc3RyZWFtZWQgY29udGVudAogIGNoYW5nZWQgKGBjaXR5LmNoYW5nZWRgKSwgc3RhdGUgaXMgZGlydHksIG9yIGFuIGFuaW1hdGVkIHN5c3RlbSByZXF1ZXN0cwogIHJlZHJhdyAoc2lnbmFscywgdHJhZmZpYywgc2t5IGNsb2NrLCByYWlu4oCmKS4gT3RoZXJ3aXNlLCBhdCBtb3N0IH4zMCBIegogICg0MDAgbXMgd2hlbiBzbG93KSwgb25seSB0aGUgd2F0ZXItb25seSBzY2VuZSBpcyByZWRyYXduIG92ZXIgdGhlIHByZXNlcnZlZAogIGNvbG91ci9kZXB0aCBidWZmZXIg4oCUIGhlbmNlIGBwcmVzZXJ2ZURyYXdpbmdCdWZmZXI6IHRydWVgICsgTVNBQS4KLSBQYXVzZWQgd2l0aCBhdCBsZWFzdCBvbmUgZnJhbWUgZHJhd246IHRoZSBsb29wIHJldHVybnMgZWFybHkuCi0gQWRhcHRpdmUgcmVzb2x1dGlvbiBzYW1wbGVzIHN1c3RhaW5lZCBjYWRlbmNlIGFuZCByZXNpemVzIHRoZSBkcmF3aW5nCiAgYnVmZmVyIChDU1MvSFVEIHNpemUgdW5jaGFuZ2VkKTsgYSByZXNpemUgZm9yY2VzIGEgZnVsbCByZWRyYXcuCgpBdXhpbGlhcnkgcGFzc2VzLCBlYWNoIHdpdGggaXRzIG93biBjYW1lcmEvdGFyZ2V0IGFuZCB1cGRhdGUgcG9saWN5OgoKfCBQYXNzIHwgVGFyZ2V0IHwgV2hlbiB8IE5vdGVzIHwKfCAtLS0gfCAtLS0gfCAtLS0gfCAtLS0gfAp8IFN1biBzaGFkb3cgfCBEZXB0aCB0ZXh0dXJlIDE1MzbCsi8yMDQ4wrIgfCBTY2VuZSBjaGFuZ2VkLCB2aWV3IHNoaWZ0ZWQvcmVzaXplZCwgdGhyb3R0bGVkIHwgT3J0aG9ncmFwaGljLCB0ZXhlbC1zbmFwcGVkOyBvdmVycmlkZSBkZXB0aCBtYXRlcmlhbDsgY2FyL3RyYWZmaWMvcGVkZXN0cmlhbnMvcmFpbiBleGNsdWRlZDsgZm9yZXN0IGV4Y2x1ZGVkIGF0IHN0cmVldCBsZXZlbC4gfAp8IFdhdGVyIHJlZmxlY3Rpb24gfCA3NjjDlzQ0OCAoc2NhbGVkKSB8IH42NTAgbXMgY29hc3RhbCAvIDUuNSBzIGlubGFuZCwgb3Igb24gZGVtYW5kIHwgUGxhbmFyIG1pcnJvciBhYm91dCBZPTA7IGJ1aWxkaW5ncy9zdHJlZXQgbGF5ZXIgaGlkZGVuOyBkaXN0YW50IHRlcnJhaW4gc3dhcHBlZCB0byBiYXNlIGdlb21ldHJ5OyBgcmVmbGVjdGluZz0xYCwgZ3JhZGluZyBvZmYuIHwKfCBXZXQtcm9hZCByZWZsZWN0aW9uIHwg4omkNjQwIHB4IHdpZGUgfCBSYWluL2NsZWFyaW5nIChgd2VhdGhlci55ID4gMC40YCksIH44NSBtcyB3aGlsZSBtb3ZpbmcgfCBNaXJyb3JlZCBhYm91dCBsb2NhbCByb2FkIHBsYW5lOyByZWNlaXZpbmcgcGF2ZW1lbnQvdGVycmFpbiBoaWRkZW47IHByb2plY3RpdmUgbG9va3VwIGluIHN0cmVldCBzaGFkZXIuIHwKfCBNYWluIHwgQ2FudmFzIHwgT24gY2hhbmdlL3JlZHJhdyB8IEZydXN0dW0gKyB3YWxsLW9jY2x1c2lvbiBjdWxsaW5nIG9mIHBhY2tldHMsIHBlci1pbnN0YW5jZSBjdWxsaW5nOyBib3RoIHJlc3RvcmVkIGFmdGVyd2FyZHMgc28gb3RoZXIgcGFzc2VzIHNlZSB0aGUgZnVsbCBzZXQuIHwKClNpZ25hbCBjbG9jayBhZHZhbmNlcyBjb250aW51b3VzbHkgKDM2IHMgY3ljbGUpIGJ1dCBvbmx5IGZvcmNlcyByZWRyYXdzIGF0CnBoYXNlIGJvdW5kYXJpZXMuIFNreSB0aW1lIHVwZGF0ZXMgYXQgOCBIeiAoc2xvd2VyIHdoZW4gc2xvdykgdG8gZHJpZnQgY2xvdWRzLgoKIyMgU3RyZWFtaW5nLCB3b3JrZXJzLCBjYWNoZXMsIGZhaWx1cmUgYmVoYXZpb3VyCgpUaHJlZSBtb2R1bGUgd29ya2VycywgYWxsIGdlb21ldHJ5LWJ1aWxkaW5nLCBhbGwgcmV0dXJuaW5nIHRyYW5zZmVyYWJsZXM6CgotICoqQnVpbGRpbmdzKiogKENpdHkg4oaSIGJsb2NrcyB3b3JrZXIpOiBwZXIgdGlsZSwgcmVjb3JkcyBzb3J0ZWQgYnkgaGVpZ2h0OwogIHJlcXVlc3QgY2FycmllcyBgdGhyZXNob2xkYCAoZ29hbCkgYW5kIGBjZWlsaW5nYCAoYWxyZWFkeSByZXNpZGVudCksIHdvcmtlcgogIHJldHVybnMgb25seSBtaXNzaW5nIGhlaWdodCBiYW5kcyAoMC84LzE1LzMyIG0pLiBEZWNvZGVkIHRpbGUgY2FjaGUgY2FwcGVkCiAgYXQgfjQyIHRpbGVzLiBNYXggMiBjb25jdXJyZW50IHJlcXVlc3RzLgotICoqVGVycmFpbioqIChDaXR5IOKGkiByZWxpZWYgd29ya2VyKTogZmluZSA1IG0gdGlsZSBtZXNoIGF0IHRvbGVyYW5jZSAzLzgKICAoRGVsYXRpbikgcGx1cyBkZWNvZGVkIGhlaWdodHMgZm9yIGdyb3VuZCBxdWVyaWVzLiBMUlUgb2YgMjAgZGVjb2RlZCB0aWxlcy4KICBNYXggMyBjb25jdXJyZW50LiBDb2Fyc2UgYmFzZSBnZW9tZXRyeSBmcm9tIHRoZSByZWdpb25hbCBncmlkIGlzIGFsd2F5cwogIGF2YWlsYWJsZSBhcyBmYWxsYmFjay4KLSAqKlN0cmVldHMqKiAoQXZlbnVlIOKGkiBwYXZpbmcgd29ya2VyKTogMzg0IG0gcmFkaXVzIG5laWdoYm91cmhvb2Q7IHJlZnJlc2gKICB0cmlnZ2VyZWQgYWZ0ZXIgNjggbSBtb3ZlbWVudCwgbGVhZC1zaGlmdGVkIGFoZWFkIG9mIGEgbW92aW5nIGNhci4gQnVpbGRzCiAgcGF2ZW1lbnQsIGZhY2FkZXMsIHByb3BzLCB0cmVlcywgY29sbGlzaW9uIGFuZCB0aGUgdGVycmFpbiBjdXQgbWFzawogIChPZmZzY3JlZW5DYW52YXMgYml0bWFwIHdoZW4gYXZhaWxhYmxlLCBlbHNlIHJhdyBjdXQgcG9seWdvbnMgZm9yIHRoZSBtYWluCiAgdGhyZWFkIHRvIHBhaW50KS4gRWxldmF0aW9uIGNhY2hlIGNhcHBlZCBhdCAxNiB0aWxlcy4gT25lIHJlcXVlc3QgYXQgYQogIHRpbWU7IGEgdmVyc2lvbiBjb3VudGVyIGRpc2NhcmRzIHN0YWxlIHJlcGxpZXMuCgpDaXR5IHJlc2lkZW5jeSBwb2xpY3k6IGNlbGxzIHJhbmtlZCBieSBkaXN0YW5jZS9kaXJlY3Rpb24gcHJpb3JpdHkgZWFjaCBzY2FuOwp0ZXJyYWluIHByZWNpc2lvbiwgYnVpbGRpbmcgYmFuZCBnb2FscyBhbmQgc3RyZWV0LW1hc2sgbG9hZGluZyBhcmUKZGlzdGFuY2UvYWx0aXR1ZGUgZGVwZW5kZW50OyB1bmxvYWQgdXNlcyBoeXN0ZXJlc2lzIChrZWVwIHJlc2lkZW50IHRocm91Z2gKc21hbGwgZGlyZWN0aW9uIGNoYW5nZXM7IGV2aWN0IG9ubHkgbG93ZXIgYnVpbGRpbmcgYmFuZHMgZmlyc3QpLiBTdHJlZXQKbWFza3MgbG9hZCB3aXRoaW4gMy40IGttIChtYXggMiBjb25jdXJyZW50KSwgY29sb3VyIHRpbGVzIHdpdGggZmluZSB0ZXJyYWluLgoKRmFpbHVyZSBkZWdyYWRhdGlvbiAoYnkgZGVzaWduIOKAlCBhIG1pc3NpbmcgbGF5ZXIgbXVzdCBub3QgYmxhbmsgdGhlIGNpdHkpOgoKLSBXb3JrZXIgZXJyb3IgKGJ1aWxkaW5ncyk6IHRpbGUgbWFya2VkIGBjYW5CdWlsZD1mYWxzZWAsIHdhcm5pbmcgbG9nZ2VkLAogIG90aGVyIGxheWVycyBjb250aW51ZS4gVGVycmFpbiBlcnJvcjogdG9sZXJhbmNlIHBpbm5lZCwgY29hcnNlIGJhc2Ugc3RheXMuCiAgU3RyZWV0LW1hc2sgZmV0Y2ggZXJyb3I6IGBjYW5Sb2FkPWZhbHNlYCwgZGlzdGFudCByb2FkIHBhaW50IG9taXR0ZWQuCi0gUGF2aW5nLXdvcmtlciBlcnJvcjogcHJldmlvdXMgbmVpZ2hib3VyaG9vZCBzdGF5cyBsaXZlOyBgcmVhZHlgIHVuY2hhbmdlZC4KLSBObyBPZmZzY3JlZW5DYW52YXMgMkQ6IG1hc2sgcGFpbnRlZCBvbiBtYWluIHRocmVhZCBmcm9tIGN1dCBwb2x5Z29ucy4KLSBNaXNzaW5nIG9wdGlvbmFsIGRhdGEgZmlsZXMgZ2VuZXJhbGx5IHJlamVjdCBvbmx5IHRoZWlyIG93biBsYXllcjsKICBgcmVnaW9uLmJpbmAvYGhvcml6b24uYmluYC9pbmRleCBKU09Ocy9gY2l0eS53ZWJwYCBhcmUgbG9hZC1jcml0aWNhbAogIChpbml0IGF3YWl0cyB0aGVtKS4KClVudmVyaWZpZWQ6IGV4YWN0IGJlaGF2aW91ciB3aGVuIGEgd29ya2VyIHNjcmlwdCBpdHNlbGYgZmFpbHMgdG8gbG9hZAoobW9kdWxlLXdvcmtlciBsb2FkIGVycm9yIHBhdGgpIOKAlCBub3QgZXhlcmNpc2VkIGJ5IHRoZSB0ZXN0IHN1aXRlcy4KCiMjIENvb3JkaW5hdGVzLCB0aWxlcywgdW5pdHMKCi0gU0lSR0FTIDIwMDAgLyBVVE0gMjNTIChFUFNHOjMxOTgzKS4gYFggPSBlYXN0aW5nIOKIkiA2NjAwMDBgLAogIGBaID0gNzQ2NDAwMCDiiJIgbm9ydGhpbmdgICgrWiBzb3V0aCksIGBZYCBlbGV2YXRpb24sIGFsbCBtZXRyZXMuCiAgWWF3IHJhZGlhbnMgY2xvY2t3aXNlIGZyb20gbm9ydGguIEdlb2dyYXBoaWMgQVBJIGxhdGl0dWRlLWZpcnN0LgotIFRpbGUgZ3JpZDogNDAgY29sdW1ucyDDlyAyNCByb3dzIG9mIDIga20gdGlsZXMsIE5XIGNvcm5lciAo4oiSNDAwMDAsIOKIkjI0MDAwKTsKICBpZCBgNDBqICsgaWAsIGZpbGUgYGlfai5iaW5gLiBDZW50cmFsIGdyaWQgODDDlzQ4IGttOyBob3Jpem9uIGNvbnRleHQKICAxNzbDlzE0NCBrbSBpbiAxNiBrbSBvdXRlciBtZXNoZXMuIE9ubHkgcG9wdWxhdGVkIHRpbGVzIGV4aXN0IG9uIGRpc2sKICAoaW5kZXhlczogYHJlZ2lvbi5qc29uYCwgYGJ1aWxkaW5ncy5qc29uYCwgYHN0cmVldHMuanNvbmAsIGByb3V0ZXMuanNvbmAsCiAgYHRyZWVzLmpzb25gKS4KLSBGaW5lIGVsZXZhdGlvbiB0aWxlOiA0MDHDlzQwMSBzYW1wbGVzIGF0IDUgbSwgcXVhcnRlci1tZXRyZSBJbnQxNiwKICByb3ctd2lzZSBob3Jpem9udGFsIGRlbHRhcy4gQnVpbGRpbmcgcmVjb3JkcyBpbiBkZWNpbWV0cmVzIChkcmF3biDDlzAuMSkuCiAgUm91dGUgY29vcmRpbmF0ZXMgZmxhdHRlbmVkIHdvcmxkIFgvWiBtZXRyZXMuIFNlZSBkYXRhLXBpcGVsaW5lLm1kLgotIFBsYXllciBzdXJmYWNlL29ic3RhY2xlIHF1ZXJpZXMgYXJlIHZhbGlkIHdpdGhpbiB+MjMwIG0gb2YgdGhlIGxvYWRlZAogIHN0cmVldCBjZW50cmU7IG91dHNpZGUgdGhhdCB0aGV5IHJldHVybiBudWxsICh1bmF2YWlsYWJsZSwgbm90ICJlbXB0eSIpLgo=
+# Architecture
+
+How Riogame is put together. Start with [AGENTS.md](../AGENTS.md) for commands
+and invariants; user/API docs are in [README.md](../README.md), data provenance
+in [DATA.md](../DATA.md), GLSL in [shaders.md](shaders.md), offline generation
+in [data-pipeline.md](data-pipeline.md), tests/hosting in
+[testing-deployment.md](testing-deployment.md).
+
+## Dependency flow
+
+```
+index.html ──► main ──► World ──┬─► City ──────► blocks worker (buildings)
+                                │        ├─────► relief worker (terrain)
+                                │        └─────► earth/facade materials
+                                ├─► Pilot ─► Ground ─► Avenue ─► paving worker
+                                │                          (streets, facades,
+                                │                           props, collision)
+                                ├─► Forest / Pedestrians / StreetLight / rain
+                                └─► shared uniforms ─► every ShaderMaterial
+ui ──► World/Pilot/Ground          game (window.rio) ──► World
+data (gzip fetch) ◄── workers + City + Roads + Streetscape + UI
+roads/surface/junctions/decks/roadbed: pure geometry, shared by main thread,
+paving worker and Node tests (no DOM/Three.js dependency in the math core)
+```
+
+Key direction rules:
+
+- The road/surface math core is environment-agnostic so the paving worker and
+  Node tests import the same code the game runs. Keep DOM/Three.js out of it.
+- Workers return transferable typed arrays; the main thread only wraps them
+  in `BufferGeometry`/meshes. Geometry construction does not happen on the
+  main thread for streamed content.
+- One shared uniforms object flows from World into City, Avenue, forest,
+  pedestrians and effects; see shaders.md for the registry and the
+  mutate-`.value`-only rule.
+- The public API wraps World; nothing internal depends on the API layer.
+
+## Loading, retry and caching
+
+All runtime fetches go through `src/data.ts`: `asset()` resolves paths
+against the build base and stamps data/material URLs with a build
+version (`?v=…`), because data files keep stable names across deploys
+while JS/CSS are hashed and the tile layout is coupled to
+`clearance.json` offsets. Each fetch carries a timeout and transient
+failures (network error, timeout, 5xx) retry twice with backoff; 4xx
+returns immediately so a missing tile degrades instead of hammering the
+host. Cached catalogue promises reset on reject, so one transient
+failure does not disable a subsystem for the session — the next caller
+retries. Production builds also register a runtime-caching service
+worker (`public/sw.js`, from `src/main.ts` after load, scope = build
+base) so revisited tiles load from disk; registration is fire-and-forget
+and never blocks startup. Cache policy and the kill switch live in
+[testing-deployment.md](testing-deployment.md).
+
+## Module table
+
+Every TypeScript module under `src/`, exactly once.
+
+| Module | Role |
+| --- | --- |
+| `aerials.ts` | Builds roof-mounted dishes, TV antennas and flag meshes. |
+| `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |
+| `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
+| `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
+| `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
+| `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
+| `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
+| `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
+| `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
+| `data.ts` | Tile path helpers (`asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, fetch timeout/retry, elevation delta decode, building clearance filtering. |
+| `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
+| `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
+| `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
+| `environment.ts` | Weather presets (`climates`), street-light pool texture + lamp points, rain particles. |
+| `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
+| `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
+| `audio.ts` | Synthesized flight audio: engine, prop, wind, stall horn and impact sounds; no audio assets. |
+| `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
+| `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
+| `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. |
+| `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement. |
+| `instances.ts` | Per-instance frustum/occlusion culling for instanced trees and parked cars, restored for other passes. |
+| `junctions.ts` | Junction corner fillets, curb offsets and corner construction from road strips. |
+| `lojas.ts` | Shop records: brand colours from names, storefront interior category selection. |
+| `main.ts` | Boot: construct World, expose `window.world`/`window.rio`, attach UI, fade loading card, register the service worker (production only). |
+| `maracana.ts` | Modelled Maracanã stadium geometry and fitted pitch frame constants. |
+| `marina.ts` | Waterfront piers/breakwaters/boats/buoys from `marina.json`. |
+| `mesh.ts` | `Batch` geometry builder (position/tint/uv/fx) and `attach()` for packet draw ranges. |
+| `navigation.ts` | Pilot: camera rig, destinations/fast-travel views, pause and mode transitions. |
+| `packets.ts` | Worker-side spatial binning of triangles into draw ranges with exact bounds. |
+| `paving.ts` | Pavement builder: carriageway/sidewalk/curb/crossing geometry and terrain cut polygons. |
+| `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
+| `pedestrians.ts` | Animated instanced pedestrians with skinned-part shader and sidewalk routing. |
+| `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry, sign/shop atlases. |
+| `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
+| `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
+| `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
+| `resolution.ts` | Adaptive render-resolution controller driven by sustained frame cadence. |
+| `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
+| `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
+| `roof.ts` | Hip-roof eligibility/geometry decision for simple near-rectangular surveyed houses (decimetre integers). |
+| `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
+| `showroom.ts` | Shared ray-box intersection, storefront interior GLSL, aperture packing and Ipanema walk start. |
+| `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
+| `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
+| `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
+| `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, collision footprints. |
+| `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
+| `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking. |
+| `trees.ts` | Tree forms/LOD, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
+| `tunnels.ts` | Tunnel liner geometry following deck stations. |
+| `ui.ts` | HUD, radar, pause menu, search/fast travel, touch controls, time/weather controls. |
+| `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
+| `visibility.ts` | Conservative angular wall-occlusion test for culling distant packets. |
+| `world.ts` | Renderer, shared uniforms, sky/sea, frame loop, shadow/reflection/wet passes, weather/time. |
+
+Non-TypeScript source: `src/style.css` (HUD/menu styling), `index.html`
+(canvas, loading card, font/image preloads).
+
+## Frame loop and passes
+
+World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
+
+- Each tick: pilot/player update, external `tick` callbacks, streaming
+  refresh (only after meaningful camera motion), traffic/pedestrian/signal
+  updates at throttled rates (slower under SwiftShader/`slow` detection).
+- A full scene render happens only when the camera moved, streamed content
+  changed (`city.changed`), state is dirty, or an animated system requests
+  redraw (signals, traffic, sky clock, rain…). Otherwise, at most ~30 Hz
+  (400 ms when slow), only the water-only scene is redrawn over the preserved
+  colour/depth buffer — hence `preserveDrawingBuffer: true` + MSAA.
+- Paused with at least one frame drawn: the loop returns early.
+- Adaptive resolution samples sustained cadence and resizes the drawing
+  buffer (CSS/HUD size unchanged); a resize forces a full redraw.
+
+Auxiliary passes, each with its own camera/target and update policy:
+
+| Pass | Target | When | Notes |
+| --- | --- | --- | --- |
+| Sun shadow | Depth texture 1536²/2048² | Scene changed, view shifted/resized, throttled | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
+| Water reflection | 768×448 (scaled) | ~650 ms coastal / 5.5 s inland, or on demand | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
+| Wet-road reflection | ≤640 px wide | Rain/clearing (`weather.y > 0.4`), ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
+| Main | Canvas | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
+
+Signal clock advances continuously (36 s cycle) but only forces redraws at
+phase boundaries. Sky time updates at 8 Hz (slower when slow) to drift clouds.
+
+## Streaming, workers, caches, failure behaviour
+
+Three module workers, all geometry-building, all returning transferables:
+
+- **Buildings** (City → blocks worker): per tile, records sorted by height;
+  request carries `threshold` (goal) and `ceiling` (already resident), worker
+  returns only missing height bands (0/8/15/32 m). Decoded tile cache capped
+  at ~42 tiles. Max 2 concurrent requests.
+- **Terrain** (City → relief worker): fine 5 m tile mesh at tolerance 3/8
+  (Delatin) plus decoded heights for ground queries. LRU of 20 decoded tiles.
+  Max 3 concurrent. Coarse base geometry from the regional grid is always
+  available as fallback.
+- **Streets** (Avenue → paving worker): 384 m radius neighbourhood; refresh
+  triggered after 68 m movement, lead-shifted ahead of a moving car. Builds
+  pavement, facades, props, trees, collision and the terrain cut mask
+  (OffscreenCanvas bitmap when available, else raw cut polygons for the main
+  thread to paint). Elevation cache capped at 16 tiles. One request at a
+  time; a version counter discards stale replies.
+
+City residency policy: cells ranked by distance/direction priority each scan;
+terrain precision, building band goals and street-mask loading are
+distance/altitude dependent; unload uses hysteresis (keep resident through
+small direction changes; evict only lower building bands first). Street
+masks load within 3.4 km (max 2 concurrent), colour tiles with fine terrain.
+
+Failure degradation (by design — a missing layer must not blank the city):
+
+- Worker error (buildings): tile marked `canBuild=false`, warning logged,
+  other layers continue. Terrain error: tolerance pinned, coarse base stays.
+  Street-mask fetch error: `canRoad=false`, distant road paint omitted.
+- Paving-worker error: previous neighbourhood stays live; `ready` unchanged.
+- No OffscreenCanvas 2D: mask painted on main thread from cut polygons.
+- Missing optional data files generally reject only their own layer;
+  `region.bin`/`horizon.bin`/index JSONs/`city.webp` are load-critical
+  (init awaits them).
+
+Unverified: exact behaviour when a worker script itself fails to load
+(module-worker load error path) — not exercised by the test suites.
+
+## Coordinates, tiles, units
+
+- SIRGAS 2000 / UTM 23S (EPSG:31983). `X = easting − 660000`,
+  `Z = 7464000 − northing` (+Z south), `Y` elevation, all metres.
+  Yaw radians clockwise from north. Geographic API latitude-first.
+- Tile grid: 40 columns × 24 rows of 2 km tiles, NW corner (−40000, −24000);
+  id `40j + i`, file `i_j.bin`. Central grid 80×48 km; horizon context
+  176×144 km in 16 km outer meshes. Only populated tiles exist on disk
+  (indexes: `region.json`, `buildings.json`, `streets.json`, `routes.json`,
+  `trees.json`).
+- Fine elevation tile: 401×401 samples at 5 m, quarter-metre Int16,
+  row-wise horizontal deltas. Building records in decimetres (drawn ×0.1).
+  Route coordinates flattened world X/Z metres. See data-pipeline.md.
+- Player surface/obstacle queries are valid within ~230 m of the loaded
+  street centre; outside that they return null (unavailable, not "empty").
