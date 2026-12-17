@@ -254,3 +254,32 @@ export function trafficPlate(b: Batch, x: number, y: number, z: number, angle: n
   b.bar([x, y - 0.2, z], [x, y + 2.67, z], 0.038, 0x969891, 3)
   b.quad(face(-r, -r), face(r, -r), face(r, r), face(-r, r), 0xffffff, 44, 1, 1, kind)
 }
+
+// Follow the actual outline of the upper lifeguard station. Trim and glazing
+// replace generic apartment detailing without replacing the measured roof.
+export function posto(b: Batch, v: number[], roof: number, slot: number) {
+  const last = v.length - 2
+  for (let i = 0, j = last; i < v.length; j = i, i += 2) {
+    const dx = v[i] - v[j],
+      dz = v[i + 1] - v[j + 1],
+      len = Math.hypot(dx, dz)
+    if (len < 0.18) continue
+    const c = dx / len,
+      s = dz / len
+    const x = (v[j] + v[i]) * 0.5,
+      z = (v[j + 1] + v[i + 1]) * 0.5
+    const a = -Math.atan2(s, c)
+    const frame = (h: number, depth: number, height: number, color: number, k = 0) =>
+      b.box(x + s * depth * 0.46, roof - h, z - c * depth * 0.46, len + 0.025, height, depth, color, a, k)
+    frame(0.34, 0.24, 0.71, 0xf2f0e7)
+    frame(0.75, 0.201, 0.124, 0xbc4228)
+    frame(1.47, 0.116, 1.32, 0x356678, 2)
+    frame(2.24, 0.35, 0.208, 0xeee5d4)
+    for (let u = -len * 0.5; u < len * 0.5 - 0.04; u += 1.19) {
+      b.box(x + c * u + s * 0.112, roof - 1.47, z + s * u - c * 0.112, 0.077, 1.33, 0.092, 0xe5e1cb, a, 3)
+    }
+    if (slot < 0 || len < 2.07) continue
+    const p = (u: number, h: number): XYZ => [x + c * u + s * 0.245, roof - h, z + s * u - c * 0.245]
+    b.quad(p(0.99, 0.61), p(-0.99, 0.61), p(-0.99, 0.087), p(0.99, 0.087), 0xffffff, 30, 1, 1, slot)
+  }
+}

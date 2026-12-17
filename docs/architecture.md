@@ -41,6 +41,11 @@ Every TypeScript module under `src/`, exactly once.
 
 | Module | Role |
 | --- | --- |
+| `aerials.ts` | Builds roof-mounted dishes, TV antennas and flag meshes. |
+| `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |
+| `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
+| `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
+| `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
@@ -78,7 +83,7 @@ Every TypeScript module under `src/`, exactly once.
 | `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
 | `showroom.ts` | Storefront interior GLSL (ray-traced room) and aperture packing; Ipanema walk start. |
 | `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
-| `streetMap.ts` | Base class for street layers: footprints, collision/surface queries over strips. |
+| `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
 | `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, collision footprints. |
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |

@@ -113,7 +113,7 @@ export function interfaceFor(w: World) {
       const meters = Math.hypot(x - g.pos.x, z - g.pos.z)
       distance.textContent = meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1) + ' km'
       distance.title = 'Straight-line distance'
-      btn.append(label, distance, icon(ChevronRight))
+      btn.append(label, distance, createElement(ChevronRight, { 'aria-hidden': 'true' }))
       btn.onclick = () => {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'

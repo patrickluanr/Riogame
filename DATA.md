@@ -46,12 +46,27 @@ The supplementary OpenStreetMap-derived data in `public/data/streetscape.bin` an
 
 After the initial clearance pass, the preprocessing step checks 2,267,585 exposed roof records against the rendered at-grade roads of tier 1 and up, including junction curves. It trims 135,925 records, omits 14,850 records with insufficient remaining area and retains 2,253,110 parts after splits. A 16 cm clearance accounts for the 10 cm storage grid. This resolves conflicts between survey years and estimated carriageway widths. It can also remove legitimate overhangs or roadside structures. Bridges, tunnels and service lanes are excluded from automatic subtraction. An unchanged source tile plus its compact context tile produce the same shapes for drawing and collisions.
 
+### Power, rail and local streets
+
+The supplementary survey in `public/data/ruas.bin` comes from the same BBBike
+[OpenStreetMap](https://www.openstreetmap.org/copyright) extract, © OpenStreetMap
+contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The snapshot covers the working map rectangle. Counts refer to records before
+runtime distance, safety and overlap filters.
+
+- 11,485 additional outdoor footways and 2,649 stairways fill gaps in the driving graph. Tread sizes follow estimated terrain heights.
+- 2,459 street lamps, 242 bollards, 48 postboxes and 114 additional stop or yield points supplement the street furniture layer. School, rail, hospital, parking and bus markers inform sign placement. Signs at unsigned intersections are estimates. Neither sign positions nor implied traffic rules are navigation data.
+- 265 pole points, six local distribution ways and 2,659 screened high-voltage spans inform the electrical network. Lower-voltage coverage is sparse. The game estimates additional spans along low-rise blocks, service drops, crossarms, clearance, equipment and heights. It does not map household connections.
+- Surface rail includes VLT Carioca, Santa Teresa, Corcovado and suburban rail. Mapping distinguishes gauge and electrification. Yards, tunnels and raised railway sections are excluded. Track materials, supports and overhead lines are illustrative.
+- Numbered beach facilities use the municipal roofs where available. In their absence, nine mapped outlines are candidates for infill, subject to clearance checks. Signage, flags, facade finishes and rooftop equipment are modeled details.
+
 ### Regeneration
 
 Use Node 24 and the Python dependencies in `scripts/requirements.txt`. After rebuilding the source road, speed, overlap and building datasets, run the following from the project root. Set RIO_DATA to the directory containing the original BBBike extract named rio.osm.pbf. Its default is ../scratch/data. The parent of that directory caches bairros.json and favelas.json. Preserve both files to repeat the same boundary snapshot.
 
 ```sh
 python scripts/streetscape.py
+python scripts/ruas.py "$RIO_DATA/rio.osm.pbf"
 node scripts/roadClearance.mjs
 python scripts/context.py
 ```

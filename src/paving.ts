@@ -173,6 +173,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     used = new Bucket<Patch>(40),
     index = roadIndex(segments.filter((s) => s.road.tier >= 0))
 
+  const approaches = new Map<Strip, number[]>()
   const recorded: V[] = []
   for (const [x, z, kind] of items) {
     if (kind !== 1 || recorded.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 12)) continue
@@ -289,15 +290,23 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     const finish =
       material === 10
         ? (r.surface ?? 0)
-        : material === 13 && r.name
-          ? r.surface === 3
-            ? 3
-            : r.surface === 2
-              ? 2
-              : Math.abs(Math.imul(r.id, 15973) >>> 8) % 4
-          : 0
+        : material === 13 && r.footway
+          ? (r.surface ?? 0)
+          : material === 13 && r.name
+            ? r.surface === 3
+              ? 3
+              : r.surface === 2
+                ? 2
+                : Math.abs(Math.imul(r.id, 15973) >>> 8) % 4
+            : 0
+    const approach =
+      !patch.corner && material === 10 && !r.kind && r.tier > 0 && r.surface !== 4
+        ? ([] as number[])
+        : undefined
+    if (approach) approaches.set(s, approach)
     const face = (p: Polygon) => {
       const base = batch.p.length / 3
+      approach?.push(base, p.length)
       const mid = lines ? p.reduce((t, [x, z]) => t + station(x, z), 0) / p.length : 0
       const center = lines ? mid - nearestCrossing(s, mid) : 0
       for (const [x, z] of p) {
@@ -390,13 +399,43 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       }
     }
   }
+  const uv = new Float32Array(batch.uv)
   return {
+    ...stopPaint(approaches, uv),
     p: new Float32Array(batch.p),
     fx: new Float32Array(batch.fx),
-    uv: new Float32Array(batch.uv),
+    uv,
     rgb: new Uint8Array(batch.rgb),
     ix: batch.p.length < 3 * 65535 ? new Uint16Array(batch.ix) : new Uint32Array(batch.ix),
     cuts: new Float32Array(cuts),
     crossings: recorded,
   }
+}
+
+// Retain only typed UVs and face ranges while placing roadside signs. Do not
+// capture the full geometry builder through this callback. Both directions
+// store signed distances in cm. The same line must own an entire clipped
+// polygon or interpolation between consecutive signs paints a third stop.
+function stopPaint(approaches: Map<Strip, number[]>, uv: Float32Array) {
+  const stops = new Int16Array(uv.length).fill(20000)
+  function markStop(list: Strip[], station: number, dir: number) {
+    for (const s of list) {
+      const ranges = approaches.get(s)
+      const delta = station - s.offset
+      if (!ranges || delta < -6 || delta > s.length + 6) continue
+      const line = station + (s.phase ?? 0)
+      const lane = dir < 0 ? 1 : 0
+      for (let i = 0; i < ranges.length; i += 2) {
+        const start = 2 * ranges[i],
+          end = start + 2 * ranges[i + 1]
+        let sum = 0
+        for (let j = start; j < end; j += 2) sum += uv[j + 1]
+        const center = sum / ranges[i + 1]
+        const old = stops[start + lane] * 0.01 * dir + uv[start + 1]
+        if (Math.abs(old - center) <= Math.abs(line - center)) continue
+        for (let j = start; j < end; j += 2) stops[j + lane] = Math.round(100 * dir * (line - uv[j + 1]))
+      }
+    }
+  }
+  return { stops, markStop }
 }

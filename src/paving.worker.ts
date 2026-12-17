@@ -1,3 +1,4 @@
+import { footways } from './utilities'
 import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
 import { roadbed } from './roadbed'
@@ -154,6 +155,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
     roads.local(x, z, 384),
     streets.prepare(cells, x, z),
   ])
+  footways(local.segments, map.survey, x, z)
   const bridges = await deckProfiles(local.segments, g)
   const raw = roadbed(g, local.segments)
   const segments: Strip[] = local.segments

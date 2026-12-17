@@ -1,5 +1,6 @@
 import type { Batch } from './mesh'
 type Geometry = {
+  stops?: Int16Array
   p: Float32Array
   rgb: Uint8Array
   uv: Float32Array
@@ -66,7 +67,14 @@ export function packets(source: Batch | Geometry, span: number): Packets {
     sorted[k + 2] = ix[i + 2]
     r.count += 3
   }
-  return { p: g.p, rgb: g.rgb, fx: g.fx, uv: g.uv, ix: sorted, ranges }
+  return { stops: g.stops, p: g.p, rgb: g.rgb, fx: g.fx, uv: g.uv, ix: sorted, ranges }
 }
 
-export const buffers = (g: Packets) => [g.p.buffer, g.rgb.buffer, g.fx.buffer, g.uv.buffer, g.ix.buffer]
+export const buffers = (g: Packets) => [
+  g.p.buffer,
+  g.rgb.buffer,
+  g.fx.buffer,
+  g.uv.buffer,
+  g.ix.buffer,
+  ...(g.stops ? [g.stops.buffer] : []),
+]

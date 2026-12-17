@@ -1,9 +1,9 @@
 import { curbOffset, type Corner } from './junctions'
-import { bound, closest, chainage, type Segment } from './roads'
+import { isPromenade, bound, closest, chainage, type Segment } from './roads'
 
 export const waterfront = (s: Segment) =>
-  /Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa/.test(s.road.name)
-export const promenade = (s: Segment) => s.road.name.includes('Calçadão')
+  /^Avenida (Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa)$/.test(s.road.name)
+export const promenade = (s: Segment) => isPromenade(s.road.name)
 export function walkWidth(s: Segment, side = 0) {
   const r = s.road,
     bits = r.walks ?? 0
@@ -15,6 +15,7 @@ export const rise = (s: Segment) => (s.road.tier < 0 ? 0.115 : 0)
 export type Grade = { x: number; z: number; n: number; values: Float32Array }
 export type Strip = Segment & {
   heights: number[]
+  rules?: { station: number; dir: number; kind: number; id: number }[]
   signals?: { d: number; axis: number }[]
   corners?: Corner[]
   crossings?: number[]

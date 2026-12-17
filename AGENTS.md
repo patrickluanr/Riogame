@@ -45,7 +45,8 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/paving.ts`, `src/surface.ts`, `src/roads.ts`, `src/roadbed.ts`,
   `src/junctions.ts`, `src/decks.ts`, `src/tunnels.ts`, `src/streetMap.ts`,
   `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,
-  `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
+  `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
+  `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
 - Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
   `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`.
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
@@ -134,13 +135,6 @@ Every module, one line each: docs/architecture.md.
 3. `npm run build && npm run preview`, then the Playwright suites above
    (SwiftShader; set `CHROME` if needed).
 4. Real device for GPU perf/thermals/touch — automation cannot prove these.
-
-## Known bug (do not rediscover)
-
-`src/ui.ts:110` (approx.): pause-menu fast-travel list appends
-`icon(ChevronRight)`, but `icon()` returns an `outerHTML` **string**, so raw
-SVG markup renders as text over place names. Fix by appending the element (or
-using `innerHTML` deliberately); not yet fixed.
 
 ## Docs maintenance
 

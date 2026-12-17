@@ -91,7 +91,7 @@ tileColor/streets/atlas` in City).
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |
 | `haze` | float | Aerial density multiplier per weather preset. |
 | `weather` | vec3 | Climate vector from `climates`: x=overcast, y=wetness, z=rainfall (streaks/ripples). |
-| `clock`, `skySeconds` | float | Frame time / throttled sky-drift time. |
+| `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
 | `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt(+n), paving(+n), wall(+n), tiles, brick, terracotta, rock(+n), sand(+n), grass, bark, shop atlases/rooms. |
 | `shadowMapRio`, `sunVP`, `bias` | sampler/mat4/float | Sun shadow pass outputs. |
@@ -105,7 +105,7 @@ tileColor/streets/atlas` in City).
 | `screenHeight` | float | Drawing-buffer height for point sizing. |
 | `braking`, `autoBody` | float/vec4 | Player brake-light state; car x/z/yaw/visible for contact shadow. |
 | `signalClock` | float | 36 s traffic-signal cycle (from `surfaces()`). |
-| `shopAtlas`, `localShops`, `streetAtlas` | sampler2D | Canvas atlases rewritten per neighbourhood (`writeShops`/`writeSigns`). |
+| `shopAtlas`, `localShops`, `streetAtlas` | sampler2D | The street canvas uses 1,536 rows for names and two 256-row bands of 8 × 3 cells for speed limits and sign faces. Sign cell 23 holds the PARE asphalt stencil. |
 
 Adding a uniform: declare it in the chunk/fragment that uses it, register it
 once in `World.uniforms` or `surfaces()`, and update this table. A uniform
@@ -148,6 +148,7 @@ swap casually.
 | --- | --- | --- |
 | `position`, `normal`, `uv` | vec3/vec3/vec2 | Three.js built-ins; shared `vertex` outputs world `P`, `N`. |
 | `tint` | vec3 (Uint8 normalised) | `Batch`/packets → physical & foliage fragments (authored albedo). |
+| `stopDistances` | vec2 (Int16) | Pavement only. Carries forward and reverse distances to the nearest stop line in centimetres. The default is 20,000. |
 | `fx` | vec2 | `Batch` kind/tag → material selection in physical/foliage shaders (kind = surface class, tag = variant/seed data; glass quads pack aperture via `showroom.ts: aperture()`). |
 | `metrics`, `axis` | vec3, vec2 | Building worker → `vertex` under `BUILDINGS`: decimetre dims/type unpacked to `dim`, flat `direction`, `variant`. Details geometry supplies zeroed `axis`. |
 | `bindPart`, `complexion`, `topColor`, `pantsColor`, `hairColor`, `legs`, `motion` | vec2/vec3×4/vec4×2 | Pedestrian instancing → skinned vertex shader. |
@@ -169,3 +170,14 @@ Only two, both set at material construction:
 
 Prefer uniforms over new defines: each define forks a program and every
 material sharing the chunk must agree. If you add one, document it here.
+
+### Street materials
+
+Material 47 expands each pair of wire vertices across the camera ray in the
+vertex shader. Its tag is the horizontal tangent angle. The UVs hold the signed
+half-width and vertical tangent. Materials 48–52 cover concrete poles, stair
+treads, satellite dishes, electricity meters and clay awnings. Materials 53–55
+use the track gauge in the tag, negative for flush grooves and positive for
+ballast. Flags use materials 56 and 57 with motion weighted by distance from
+the mast. The facade fragment limits detailed patterned tiles, flutes, shutters
+and blinds by distance and pixel footprint.

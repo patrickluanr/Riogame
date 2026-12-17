@@ -6,7 +6,7 @@ constants worth knowing before tuning. Commands summary: [AGENTS.md](../AGENTS.m
 ## Test inventory
 
 Node suites (`npm test` = `npm run check:docs` + `tsc --noEmit` +
-`node --test tests/*.mjs`; 36 tests at time of writing). The docs check
+`node --test tests/*.mjs`). The docs check
 (`scripts/checkDocs.mjs`, zero dependencies) validates markdown
 links/anchors, backticked repo paths, the architecture module table and
 documented npm scripts. The suites import the real `src/` math/worker code
@@ -15,6 +15,8 @@ no network.
 
 | Suite | Covers |
 | --- | --- |
+| `tests/utilities.mjs` | Footways, signs, PARE interpolation, wire clearance, stair heights, rail gauges and shared pylons. |
+| `tests/districts.js` | Run separately with `node --experimental-transform-types tests/districts.js` to stream real districts and check road samples, geometry and spawns. |
 | `tests/tiles.mjs` | All published map cells/materials present; building ring lengths, winding, descending height; waterfront roads/fixtures; marina clearances. |
 | `tests/paving.mjs` | Crossing planarity/no duplicate overdraw, parallel lanes, grade sharing road↔physics, curve endpoints, junction corners, zebra phantoms, traffic splits/signals, lane lookup = rendered road, instance culling restore, worker packet partitioning. |
 | `tests/decks.mjs` | Shared bridge stations, bay profile routing, crossing decks above surface roads, Rio–Niterói joins, storefront categories, viaduct traffic blocking, open space under bridge. |
@@ -24,7 +26,7 @@ no network.
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
 | `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
-| `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (18 forms), storefront materials. |
+| `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (22 forms), storefront materials. |
 
 Playwright suites (Python; `pip install playwright`; run against preview
 server on port 3000; screenshots in `/tmp/rio-check`):

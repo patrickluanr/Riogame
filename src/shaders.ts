@@ -728,6 +728,33 @@ void main(){
         if(style==4.||style==7.)plaster=mix(plaster,trim,.8*smoothstep(.39,.408+aa*.3,m.x));
         if(style==2.||style==8.||style==3.)plaster=mix(plaster,trim,.87*smoothstep(.394,.433+aa*.2,m.y));
       }
+      if(patina>0.&&!store){
+        if(oldQuarter){
+          // Painted timber shutters flank tall sash windows in sobrados.
+          float panel=max(abs(m.x-.356)-.089,m.y-.351);
+          float louver=q.y*38.;
+          float slat=fract(louver)*(1.-smoothstep(.24,.86,fwidth(louver)));
+          vec3 wood=mix(vec3(.127,.295,.257),vec3(.293,.168,.101),step(.5,v));
+          float bevel=smoothstep(-.024,.0,panel);
+          wood*=.67+slat*.49+bevel*.51;
+          plaster=mix(plaster,wood,patina*(1.-smoothstep(-aa,aa,panel)));
+        }else if((house||laje&&!masonry)&&materialSeed>.29&&dim.y<1.13){
+          // Repeating two-tone azulejos below the street-facing windows.
+          vec2 tile=vec2(x,dim.y)*4.95;
+          vec2 cell=abs(fract(tile)-.5);
+          float fade=1.-smoothstep(.14,.64,max(fwidth(tile.x),fwidth(tile.y)));
+          float petal=abs(length(cell-.5)-.382);
+          float joint=smoothstep(.459,.499,max(cell.x,cell.y));
+          vec3 ink=mix(vec3(.09,.255,.432),vec3(.086,.382,.32),step(.64,materialSeed));
+          vec3 glaze=mix(ink,vec3(.85,.834,.733),smoothstep(.045,.089,petal)*smoothstep(.064,.144,length(cell)));
+          glaze=mix(glaze,vec3(.52,.53,.474),joint);
+          plaster=mix(plaster,glaze,patina*fade*(.84+.15*age));
+        }else if(beach&&profile==3.&&style>=5.){
+          float flute=q.x*25.;
+          float striation=cos(flute*6.283)*(1.-smoothstep(.13,.64,fwidth(flute)));
+          plaster*=1.+.162*striation*patina*smoothstep(.412,.44,m.x);
+        }
+      }
       if(curtainWall)plaster=trim*.71;
       // Mildew streaks below sills and chalky bands at the top of the wall.
       float spill=texture2D(noiseTex,wallUV*vec2(1.62,.111)).a;
@@ -787,6 +814,16 @@ void main(){
       float edge=step(.937,coords.y);
       plaster*=.923+.077*edge;
       plaster*=.856+.144*smoothstep(.0,.166,coords.y);
+      if(profile==4.&&beach&&!store){
+        // Solar-control glazing and selectively lowered exterior blinds.
+        tint=mix(tint,vec3(.051,.224,.21),.26);
+        if(room>.58&&patina>0.){
+          float slat=q.y*52.;
+          float shutter=smoothstep(.34+.39*fract(room*24.),.36+.39*fract(room*24.),coords.y);
+          float fold=cos(6.283*slat)*(1.-smoothstep(.14,.78,fwidth(slat)));
+          tint=mix(tint,vec3(.723,.744,.711)*(.85+.147*fold),shutter*patina);
+        }
+      }
       if(curtainWall)tint=mix(tint,vec3(.039,.117,.166),.451);
       if(store)tint+=vec3(.143,.081,.026)*step(.421,room);
       vec3 wallColor=mix(plaster,frame,border);

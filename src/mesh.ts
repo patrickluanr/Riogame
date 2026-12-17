@@ -114,11 +114,13 @@ export function attach(data: import('./packets').Packets, mat: T.Material, root:
     uv = new T.BufferAttribute(data.uv, 2),
     fx = new T.BufferAttribute(data.fx, 2),
     ix = new T.BufferAttribute(data.ix, 1)
+  const stops = data.stops && new T.BufferAttribute(data.stops, 2)
   for (const { box, first, count } of data.ranges) {
     const g = new T.BufferGeometry()
     g.setAttribute('position', p)
     g.setAttribute('tint', rgb)
     g.setAttribute('fx', fx)
+    if (stops) g.setAttribute('stopDistances', stops)
     g.setAttribute('uv', uv)
     g.setIndex(ix)
     g.setDrawRange(first, count)

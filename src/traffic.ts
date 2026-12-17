@@ -65,8 +65,10 @@ export class Traffic {
     const starts = new Map<number, Strip[][]>()
     for (const [id, path] of this.paths) {
       const first = path[0]
+      const signs = path.flatMap((s) => s.rules ?? [])
+      if (signs.length) this.regulatory.set(id, signs)
       for (const [x, z, kind, dir] of first.road.controls ?? []) {
-        if (kind > 3) continue
+        if (kind > 3 || signs.some((rule) => rule.id === nodeKey(x, z) && rule.kind === kind)) continue
         let dist = 2.5,
           station = -1
         for (const s of path) {
@@ -113,10 +115,25 @@ export class Traffic {
     // A stop line can fall on the preceding way when an OSM way is split
     // at its traffic signal. Carry only those nearby lights across the join.
     const controls = new Map(this.signals)
+    const regulations = new Map(this.regulatory)
     for (const [id, next] of this.connections) {
       const tail = this.paths.get(id)!.at(-1)!,
         end = tail.offset + tail.length
       const dest = next[0].road.id
+      // Braking must start on the previous way when a rule is just after a split.
+      for (const rule of regulations.get(dest) ?? [])
+        if (rule.station < 32 && rule.dir > 0)
+          this.regulatory.set(id, [
+            ...(this.regulatory.get(id) ?? []),
+            { ...rule, station: end + rule.station },
+          ])
+      if (!tail.road.one)
+        for (const rule of regulations.get(id) ?? [])
+          if (end - rule.station < 32 && rule.dir < 0)
+            this.regulatory.set(dest, [
+              ...(this.regulatory.get(dest) ?? []),
+              { ...rule, station: rule.station - end },
+            ])
       for (const v of controls.get(dest) ?? [])
         if (v.d < 30) this.signals.set(id, [...(this.signals.get(id) ?? []), { d: v.d + end, axis: v.axis }])
       if (!tail.road.one)

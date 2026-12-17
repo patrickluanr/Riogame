@@ -35,6 +35,7 @@ async function stream(x, z) {
 
   return scene
 }
+const { locate } = await import('../src/surface.ts')
 const { Roads, at } = await import('../src/roads.ts')
 const { carBody } = await import('../src/collision.ts')
 const roads = new Roads()
@@ -51,13 +52,17 @@ for (const [place, x, z] of [
   ['Ipanema', 24090, 6930],
   ['Copacabana', 26352, 5360],
   ['São Conrado', 19402, 7875],
+  ['Posto 5', 25615, 6526],
+  ['Posto 6', 9895, 9653],
+  ['Posto 9', 24076, 7182],
+  ['Posto 11', 22581, 7168],
 ]) {
   const near = await roads.nearest(x, z)
   assert(near, place)
 
   const scene = await stream(near.x, near.z)
   const av = new StreetMap()
-  av.bind(tile.segments, tile.g, scene.obstacles, scene.fixed, scene.bodies)
+  av.bind(tile.segments, tile.g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
   const counts = {}
   let collisions = 0,
     points = 0
@@ -73,15 +78,66 @@ for (const [place, x, z] of [
   }
   for (const packet of [tile.geo, scene.props, scene.facades]) {
     assert(packet.p.every(Number.isFinite))
+    assert(packet.fx.every(Number.isFinite))
+    assert(packet.uv.every(Number.isFinite))
+    assert.equal(packet.p.length * 2, packet.fx.length * 3)
+    assert.equal(packet.fx.length, packet.uv.length)
     assert(packet.ix.every((i) => i < packet.p.length / 3))
   }
+  const wires = scene.props.fx.filter((v, i) => !(i % 2) && v === 47).length / 2
+  let min = Infinity,
+    n = 0
+  for (let i = 0; i < scene.props.fx.length; i += 2) {
+    if (scene.props.fx[i] !== 47 || scene.props.uv[i] < 0) continue
+    const k = i * 1.5,
+      u = scene.props.p[k],
+      h = scene.props.p[k + 1],
+      v = scene.props.p[k + 2]
+    const road = locate(tile.g, av.index, u, v, true, h - 6)
+    if (road.off < -0.05 && road.nearest?.road.kind === 0 && road.nearest.road.tier > 0) {
+      min = Math.min(min, h - road.ground)
+      n++
+    }
+  }
+  if (n) {
+    assert(min > 4.9, place + ' low wire')
+    console.log('clearance', place, n, min.toFixed(2))
+  }
+  const stop = scene.props.fx.filter((v, i) => !(i % 2) && v === 44 && scene.props.fx[i + 1] === 0).length / 4
   const sign = scene.props.fx.filter((v, i) => !(i % 2) && v === 44).length / 4
+  assert.equal(tile.geo.stops.length, tile.geo.uv.length)
+  if (stop > 0)
+    assert(
+      tile.geo.stops.some((v) => Math.abs(v) < 520),
+      place + ' stencil',
+    )
+  if (['Rocinha', 'Cidade de Deus', 'Bangu', 'Madureira'].includes(place)) {
+    assert(wires > 100, place + ' missing wiring')
+    assert(
+      scene.facades.fx.some((k, i) => !(i % 2) && k === 50),
+      place + ' missing dishes',
+    )
+  }
+  if (place === 'Santa Teresa' || place === 'Madureira') assert(scene.steps.length > 20)
+  if (place === 'Centro')
+    assert(
+      scene.props.fx.some((k, i) => !(i % 2) && k === 54),
+      'VLT',
+    )
+  const label = place === 'Copacabana' ? 'POSTO 3' : place.startsWith('Posto') ? place.toUpperCase() : ''
+  if (label) {
+    assert.equal(scene.signs.filter((v) => v === label).length, 1, label)
+    assert.equal(scene.facades.fx.filter((k, i) => !(i % 2) && k === 56).length, 22, label + ' rescue flag')
+  }
   const blocked = av.vehicleBlocked(carBody(near.x, near.z, near.bearing))
   assert(!blocked, place + ' spawn is obstructed')
   assert.equal(collisions, 0, place + ' road/building overlap')
   assert(points > 100)
   console.log(
     place,
+    stop + ' PARE',
+    wires + ' cable stations',
+    scene.steps.length + ' steps',
     near.s.road.name,
     points + ' road samples',
     sign + ' signs',

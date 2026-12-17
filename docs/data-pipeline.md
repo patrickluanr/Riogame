@@ -47,6 +47,7 @@ All `.bin` payloads are gzip streams the app inflates itself
 | `trees/i_j.bin` | 200×200 uint8 canopy candidates (10 m/px). |
 | `color/i_j.webp`, `city.webp`, `surrounds.webp`, `chart.webp` | Satellite/land-cover imagery tiles + citywide/regional composites. |
 | `decks.bin` | Gzip JSON: bridge id → `[width, first, last, layer, samples…]`, sample = `[station, height, …]` profile for the full way. |
+| `ruas.bin` | Gzip JSON `[nodes, paths, spans, walks, posts]`. Nodes are X/Z/type. Paths hold a type, width or gauge and point pairs. A span stores the cable count and two [X, Z, tower height, ground height] tuples. Walks hold source ID, width, surface code and flat coordinates. Beach posts store a label, floor count and outline. |
 | `espacos.bin` | Gzip JSON facilities + sports courts (position/size/orientation/sport/surface). |
 | `lojas.bin` | Gzip JSON shop rows `[x, z, name, category]` (ODbL). |
 | `limites.bin` | Gzip JSON way-id → speed limit km/h. |
@@ -72,6 +73,11 @@ From README (canonical), grouped by dependency:
 5. **Supplemental OSM layers** (same extract, after new route tiles):
    `shops.py`, `publicSpaces.py`, `limits.py`, `overlaps.py`,
    `bridgeLayers.py`, `decks.py`, then `node scripts/roadClearance.mjs`.
+6. Regenerate `scripts/streetscape.py` and the context layer as described in
+   [DATA.md](../DATA.md). Run `python scripts/ruas.py "$RIO_DATA/rio.osm.pbf"`
+   after the land tiles and streetscape controls are current. This combines the
+   street and rail survey with terrain heights for tower spans. Rebuild it when
+   changing any of those inputs.
 
 Then rebuild and run the full test tiers (testing-deployment.md). Snapshot
 count checks in tests may need deliberate updating when switching datasets.

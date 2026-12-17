@@ -1,3 +1,4 @@
+import type { Step } from './utilities'
 import { type Body, overlaps, touches, crosses } from './collision'
 import { bound, closest } from './roads'
 import {
@@ -35,6 +36,7 @@ export abstract class StreetMap {
   private buildings = new Bucket<Footprint>()
   bodies: Body[] = []
   private solids = new Bucket<Body>()
+  protected steps = new Bucket<Step>(4)
   private fixtures = new Bucket<XYZ>()
   protected bind(
     segments: Strip[],
@@ -42,7 +44,9 @@ export abstract class StreetMap {
     buildings: Footprint[],
     fixed: XYZ[] = [],
     bodies: Body[] = [],
+    steps: Step[] = [],
   ) {
+    this.setSteps(steps)
     this.profiles = segments
     this.hasTunnels = segments.some((s) => s.road.kind === -1)
     this.grade = g
@@ -89,6 +93,10 @@ export abstract class StreetMap {
     const d = 6 + r
     this.fixtures.add(f, x - d, z - d, x + d, z + d)
   }
+  protected setSteps(steps: Step[]) {
+    this.steps = new Bucket<Step>(4)
+    for (const s of steps) this.steps.add(s, s[0] - 2.5, s[1] - 2.5, s[0] + 2.5, s[1] + 2.5)
+  }
   trackHeight(s: Strip, x: number, z: number) {
     return roadHeight(this.grade!, s, x, z, closest(s, x, z).t)
   }
@@ -123,6 +131,11 @@ export abstract class StreetMap {
     const width = p.nearest ? walkWidth(p.nearest, side) : 0
     const edge = width && side < 0 && p.nearest && waterfront(p.nearest) ? 2.83 : width
     if (!p.nearest || p.off > edge + 0.01) p.ground = this.terrain(x, z)
+    if (!car && !p.nearest?.road.kind)
+      for (const [u, v, h, dx, dz, l, w] of this.steps.near(x, z)) {
+        if (Math.abs((x - u) * dx + (z - v) * dz) <= l + 0.0001 && Math.abs((z - v) * dx - (x - u) * dz) <= w)
+          p.ground = Math.max(p.ground, h)
+      }
     return p
   }
   buildingAt(x: number, z: number, margin: number, except?: Footprint, minimumTop = -Infinity) {

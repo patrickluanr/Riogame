@@ -16,6 +16,7 @@ export interface Road {
   surface?: number
   walks?: number
   noPark?: number
+  footway?: boolean
   controls?: number[][]
   portals?: [number, number]
   joinStart?: boolean
@@ -87,10 +88,11 @@ function indexTile(rows: Raw[]) {
   }
   return rows.map((row) => route(row, anchors))
 }
+export const isPromenade = (name: string) => /^Calçadão (de Copacabana|do Leme|de Camboinhas)$/.test(name)
 function route([id, name, tier, lanes, one, w, kind, points]: Raw, fixed: Set<number>): IndexedRoad {
   const width =
     tier === -2
-      ? name.includes('Calçadão')
+      ? isPromenade(name)
         ? 7.4
         : 2.8
       : tier < 0
@@ -214,6 +216,45 @@ export function connect(segments: Segment[]) {
   }
 }
 export const along = (s: Segment) => Math.atan2(s.dx, -s.dz)
+export function appendSegments(segments: Segment[], road: Road, x: number, z: number, radius: number) {
+  let offset = 0
+  const v = road.points
+  for (let k = 2; k < v.length; k += 2) {
+    const a = v[k - 2],
+      b = v[k - 1],
+      u = v[k] - a,
+      w = v[k + 1] - b,
+      length = Math.hypot(u, w)
+    if (length < 0.05) continue
+    // The shared miter at each bend keeps both edges of neighboring strips coincident.
+    const dx = u / length,
+      dz = w / length
+    const miter = (ex: number, ez: number) => {
+      const l = Math.hypot(ex, ez)
+      if (l < 0.05) return 0
+      return bound((dz * ex - dx * ez) / Math.max(0.001, l + dx * ex + dz * ez), -0.8, 0.8)
+    }
+    const start = k > 2 ? miter(a - v[k - 4], b - v[k - 3]) : 0
+    const end = k < v.length - 2 ? miter(v[k + 2] - v[k], v[k + 3] - v[k + 1]) : 0
+    const count = Math.ceil(length / 65)
+    for (let step = 0; step < count; step++) {
+      const t = step / count
+      const s = {
+        a: a + t * u,
+        b: b + t * w,
+        dx,
+        dz,
+        length: length / count,
+        offset: offset + t * length,
+        road,
+        start: step ? 0 : start,
+        end: step === count - 1 ? end : 0,
+      }
+      if (closest(s, x, z).dist < radius) segments.push(s)
+    }
+    offset += length
+  }
+}
 // Tile promises are cached (FIFO, 24); a failed tile load stays failed
 // for the session rather than retrying on every refresh.
 export class Roads {
@@ -273,43 +314,7 @@ export class Roads {
         const [left, top, right, bottom] = road.bounds
         if (left > x + radius || right < x - radius || top > z + radius || bottom < z - radius) continue
         seen.add(road.id)
-        let offset = 0
-        const v = road.points
-        for (let k = 2; k < v.length; k += 2) {
-          const a = v[k - 2],
-            b = v[k - 1],
-            u = v[k] - a,
-            w = v[k + 1] - b,
-            length = Math.hypot(u, w)
-          if (length < 0.05) continue
-          // The shared miter at each bend keeps both edges of neighboring strips coincident.
-          const dx = u / length,
-            dz = w / length
-          const miter = (ex: number, ez: number) => {
-            const l = Math.hypot(ex, ez)
-            if (l < 0.05) return 0
-            return bound((dz * ex - dx * ez) / Math.max(0.001, l + dx * ex + dz * ez), -0.8, 0.8)
-          }
-          const start = k > 2 ? miter(a - v[k - 4], b - v[k - 3]) : 0
-          const end = k < v.length - 2 ? miter(v[k + 2] - v[k], v[k + 3] - v[k + 1]) : 0
-          const count = Math.ceil(length / 65)
-          for (let step = 0; step < count; step++) {
-            const t = step / count
-            const s = {
-              a: a + t * u,
-              b: b + t * w,
-              dx,
-              dz,
-              length: length / count,
-              offset: offset + t * length,
-              road,
-              start: step ? 0 : start,
-              end: step === count - 1 ? end : 0,
-            }
-            if (closest(s, x, z).dist < radius) segments.push(s)
-          }
-          offset += length
-        }
+        appendSegments(segments, road, x, z, radius)
       }
     }
     connect(segments)

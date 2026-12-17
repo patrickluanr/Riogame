@@ -5,8 +5,13 @@ import * as T from 'three'
 import { atmosphere } from './shaders'
 import { asset } from './data'
 const vertex = /*glsl*/ `
+uniform float clock;
 attribute vec3 tint;
 attribute vec2 fx;
+#ifdef PAVEMENT
+attribute vec2 stopDistances;
+varying vec2 stopAhead;
+#endif
 varying vec3 P,N,dim;
 varying vec2 st;
 flat out vec2 tag;
@@ -17,6 +22,22 @@ void main(){
     world=instanceMatrix*world;
   #endif
   world=modelMatrix*world;
+  #ifdef PAVEMENT
+  stopAhead=stopDistances*.01;
+  #else
+  if(fx.x==56.||fx.x==57.){
+    float phase=uv.x*9.7-clock*4.67+position.x*.03;
+    float fold=(sin(phase)*.156+.053*sin(phase*2.1+uv.y*.76))*uv.x;
+    world.xyz+=vec3(.23*fold,uv.x*(.052*cos(phase)-.085*uv.x),fold);
+  }
+  if(fx.x==47.){
+    vec3 view=cameraPosition-world.xyz;
+    vec3 along=vec3(sin(fx.y),uv.y,cos(fx.y));
+    vec3 side=cross(view,along);
+    float width=max(abs(uv.x),min(.058,length(view)*.00045));
+    world.xyz+=side*(sign(uv.x)*width*inversesqrt(max(.000001,dot(side,side))));
+  }
+  #endif
   P=world.xyz;
   local=(viewMatrix*world).xyz;
   paint=tint;
@@ -37,6 +58,9 @@ const fragment =
 varying vec3 paint,local;
 varying vec2 st;
 flat in vec2 tag;
+#ifdef PAVEMENT
+varying vec2 stopAhead;
+#endif
 uniform sampler2D shopAtlas;
 uniform sampler2D localShops;
 uniform sampler2D shopRooms;
@@ -140,6 +164,21 @@ void main(){
         float head=stripe(abs(centerLane)-(.65-arrowY)*.48,.13,aa)*stripe(arrowY-.12,.6,aa);
         float stem=stripe(centerLane,.127,aa)*stripe(arrowY+1.01,1.72,aa);
         float arrow=max(head,stem)*step(2.,span)*step(.01,tag.y)*step(1.12,margin)*smoothstep(3.8,7.,abs(crossOffset));
+        float toStop=approach>0.?stopAhead.x:stopAhead.y;
+        if(toStop>-.34 && toStop<5.4 && d<105. && k<10.5 && finish<3.5){
+          // Mark the approaching lanes only. Single-lane two-way streets
+          // have no directional lane division, so keep text on their half.
+          float divided=tag.y<0.&&span<1.5?1.:0.;
+          float breadth=mix(laneWidth,w*.5,divided);
+          float center=mix(centerLane,mid-approach*w*.25,divided);
+          vec2 paper=vec2(center*approach/min(2.68,breadth*.89)+.5,(4.84-toStop)/3.58);
+          float stencil=0.;
+          if(all(greaterThan(paper,vec2(.012)))&&all(lessThan(paper,vec2(.988))))
+            stencil=texture2D(streetAtlas,(vec2(7.,0.)+paper)*vec2(.125,1./24.)).a;
+          float paintStop=max(stencil,stripe(toStop,.181,aa)*smoothstep(.14,.31,margin));
+          band=max(band,paintStop*(1.-smoothstep(64.,103.,d)));
+          arrow=0.;
+        }
         float track=1.-smoothstep(.105,.35,abs(abs(centerLane)-min(.82,.243*laneWidth)));
         float aggregate=texture2D(noiseTex,P.xz*.86).b;
         col*=.90+.20*aggregate-.101*track;
@@ -188,7 +227,10 @@ void main(){
       if(k>13.01&&k<13.5){
         float motif=floor((k-13.)*16.+.5);
         vec2 t=vec2(abs(st.x)-abs(tag.y)*.5,st.y);
-        if(motif>2.5){
+        if(motif>3.5){
+          float grit=texture2D(noiseTex,P.xz*.37).r;
+          col=vec3(.584,.452,.30)*(.44+.72*pavement.r+.42*grit);
+        }else if(motif>2.5){
           // Black basalt diamonds in a field of pale Portuguese limestone.
           vec2 diamond=abs(fract((t-vec2(.98,0.))*.66+.5)-.5);
           float black=1.-smoothstep(.079-aa,.094+aa,abs(diamond.x+diamond.y-.293));
@@ -242,7 +284,88 @@ void main(){
     }
   }
   #else
-  if(k>14.5&&k<15.5){
+  if(k>46.5&&k<47.5){
+    vec3 skin=mix(vec3(.092,.098,.105),vec3(.207,.217,.225),smoothstep(25.,145.,d));
+    gl_FragColor=vec4(aerial(skin*(.38+.62*day)),1.);
+    return;
+  }
+  if(k>55.5&&k<57.5){
+    if(k<56.5)col=mix(vec3(.984,.79,.063),vec3(.863,.151,.089),step(.5,st.y));
+    else{
+      vec2 flag=(st-.5)*vec2(1.42857,1.);
+      float edge=abs(flag.x)*.69+abs(flag.y);
+      col=mix(vec3(.034,.512,.238),vec3(.99,.847,.039),1.-smoothstep(.366,.384,edge));
+      if(length(flag)<.247){
+        col=vec3(.045,.162,.369);
+        float sash=flag.y-.042+.36*flag.x+.46*flag.x*flag.x;
+        if(abs(sash)<.018)col=vec3(.98);
+        if(sash<-.025 && length(fract(flag*11.5)-.5)<.096)col=vec3(.82);
+      }
+    }
+    col*=.9+.1*cos(st.x*9.7-clock*4.67+P.x*.03);
+  }else if(k>52.5&&k<55.5){
+    // Rail head at the recorded gauge. Embedded tramway flangeways leave
+    // the surrounding street material visible, including road stencils.
+    float rail=abs(st.x)-abs(tag.y)*.5;
+    float aa=clamp(fwidth(st.x)*.49,.003,.069);
+    bool groundPower=k>53.5&&k<54.5;
+    bool rack=k>54.5;
+    float head=stripe(rail-.033,.035,aa);
+    float edge=stripe(rail,.099,aa);
+    float feed=(groundPower||rack)?stripe(st.x,.087,aa):0.;
+    if(tag.y<0.){
+      if(edge+feed<.29)discard;
+      col=vec3(.112,.12,.116);
+    }else{
+      vec3 gravel=texture2D(paving,P.xz*.727).rgb;
+      float sleeper=stripe(mod(st.y,.642)-.321,.123,min(fwidth(st.y)*.45,.157));
+      float pad=stripe(rail,.152,aa);
+      col=vec3(.284,.249,.216)*(.36+gravel*1.64);
+      col=mix(col,vec3(.429,.392,.344)*(.72+.62*gravel),sleeper);
+      col=mix(col,vec3(.219,.146,.096),max(edge,sleeper*pad));
+    }
+    float teeth=rack?step(.42,fract(st.y*12.)):.61;
+    col=mix(col,vec3(.274,.251,.217)*(.48+.64*teeth),feed);
+    col=mix(col,vec3(.607,.605,.561),head);
+    spec=.72*head;
+    roughness=.26;
+  }else if(k>51.5&&k<52.5){
+    // Overlapping clay barrel tiles with filtered troughs and chipped lips.
+    vec2 row=st*vec2(6.3,3.13);
+    float fade=1.-smoothstep(.22,.85,max(fwidth(row.x),fwidth(row.y)));
+    float lip=1.-smoothstep(.0,.12,fract(row.y));
+    float rib=cos(6.2832*row.x);
+    col=paint*(.72+.48*texture2D(noiseTex,st*.93).r+fade*(.21*rib-.32*lip));
+    roughness=.78;
+  }else if(k>50.5&&k<51.5){
+    // Wall-mounted electricity meter, glass cover and recessed breaker.
+    vec2 p=(st-vec2(.5,.65))*vec2(.69,1.);
+    float r=length(p);
+    col=mix(paint,vec3(.133,.14,.132),1.-smoothstep(.194,.217,r));
+    col=mix(col,vec3(.74,.75,.66),1.-smoothstep(.155,.17,r));
+    if(abs(p.x)<.108&&abs(p.y)<.044)col=vec3(.096,.111,.121);
+    if(st.y<.295&&abs(p.x)<.22)col=vec3(.112,.123,.127)+.18*step(.62,fract(st.x*7.));
+    spec=.47;
+    roughness=.28;
+  }else if(k>49.5&&k<50.5){
+    col*=.86+.23*texture2D(noiseTex,P.xz*.49+P.y).g;
+    spec=.25;
+    roughness=.41;
+  }else if(k>47.5&&k<48.5){
+    vec2 coord=vec2(st.x*1.16,P.y);
+    float pits=texture2D(paving,coord*.87).r;
+    float damp=texture2D(noiseTex,coord*vec2(1.7,.04)).g;
+    col*=.55+.72*pits+.186*damp;
+    col*=mix(.66,1.,smoothstep(.013,.197,st.y));
+    float band=1.-smoothstep(.007,.02+min(.09,d*.00045),abs(fract(P.y*.84)-.5));
+    col*=1.-.134*band;
+  }else if(k>48.5&&k<49.5){
+    vec3 grit=texture2D(paving,P.xz*.86).rgb;
+    float wear=1.-smoothstep(.001,.038+min(.03,d*.0006),st.y);
+    col=paint*(.58+.86*grit)+vec3(.132,.12,.094)*wear;
+    col*=.85+.15*smoothstep(0.,.15,st.x);
+    roughness=.82;
+  }else if(k>14.5&&k<15.5){
     col=vec3(.67,.64,.585)*(.7+.5*texture2D(paving,P.xz*.32).r);
   }else if(k>30.5&&k<36.5){
     float phase=mod(signalClock+floor((k-31.)/3.)*18.,36.);
@@ -287,7 +410,7 @@ void main(){
     col*=.79+.21*smoothstep(.0,.11,st.y);
     spec=.151;
   }else if(k>43.5&&k<44.5){
-    vec4 icon=texture2D(streetAtlas,(vec2(tag.y,0.)+st)*vec2(1./12.,.0625));
+    vec4 icon=texture2D(streetAtlas,(vec2(mod(tag.y,8.),2.-floor(tag.y/8.))+st)*vec2(.125,1./24.));
     if(icon.a<.46)discard;
     col=gl_FrontFacing?icon.rgb:vec3(.427,.441,.445);
     spec=.18;
@@ -295,7 +418,7 @@ void main(){
   }else if(k>42.5&&k<43.5){
     float radius=length(st-.5);
     if(radius>.497)discard;
-    vec2 uv=(vec2(mod(tag.y,8.),3.-floor(tag.y/8.))+st)*vec2(.125,.0625);
+    vec2 uv=(vec2(mod(tag.y,8.),5.-floor(tag.y/8.))+st)*vec2(.125,1./24.);
     float printInk=texture2D(streetAtlas,uv).r;
     col=mix(mix(vec3(.97,.95,.91),vec3(.072),printInk),vec3(.805,.064,.054),smoothstep(.374,.384,radius));
     spec=.25;
@@ -539,14 +662,18 @@ export function writeSigns(texture: T.CanvasTexture, names: string[]) {
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 1536, 1024, 512)
     ctx.fillStyle = '#fff'
+    ctx.save()
+    ctx.translate(0, 1536)
+    ctx.scale(1, 2 / 3)
     for (let i = 0; i < 24; i++) {
       const u = 64 + (i % 8) * 128,
-        v = 1600 + Math.floor(i / 8) * 128
+        v = 64 + Math.floor(i / 8) * 128
       ctx.font = 'bold 61px Arial, sans-serif'
       ctx.fillText(String((i + 1) * 5), u, v - 4, 84)
       ctx.font = 'bold 16px Arial, sans-serif'
       ctx.fillText('km/h', u, v + 26)
     }
+    ctx.restore()
     paintPlates(ctx)
     texture.userData.plates = true
   }
