@@ -206,7 +206,8 @@ export class World {
   async init() {
     await this.city.init()
     const start = new URLSearchParams(location.search).get('start')
-    if (start === 'ipanema')
+    if (start === 'flight') await this.pilot.ground.enter('flight')
+    else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
     else if (start === 'maracana')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...pitch }, pitch.angle + Math.PI * 0.5)
@@ -220,7 +221,7 @@ export class World {
     const begin = performance.now()
     while ((this.city.cityBusy || this.city.landBusy) && performance.now() - begin < (this.slow ? 2300 : 450))
       await new Promise((res) => setTimeout(res, 24))
-    if (this.pilot.ground.mode)
+    if (this.pilot.ground.mode && !this.pilot.ground.flying)
       await this.pilot.ground.avenue.refresh(this.pilot.ground.pos.x, this.pilot.ground.pos.z)
     this.renderer.setAnimationLoop(this.draw)
   }
@@ -256,7 +257,11 @@ export class World {
     traffic.visible = false
     car.visible = false
     const { nursery, trees } = this.pilot.ground.avenue
-    const animated = [this.pedestrians.group, this.lighting.lamps, this.drops].filter((obj) => obj.visible)
+    const animated: T.Object3D[] = [this.pedestrians.group, this.lighting.lamps, this.drops].filter(
+      (obj) => obj.visible,
+    )
+    const aircraft = this.pilot.ground.flight.model?.plane
+    if (aircraft?.visible) animated.push(aircraft)
     animated.forEach((obj) => (obj.visible = false))
     for (const obj of trees.children)
       if (obj instanceof T.InstancedMesh && obj.material === nursery.mat) obj.material = nursery.shadow
@@ -371,7 +376,7 @@ export class World {
     this.occlusion.prepare(
       cam.position,
       this.pilot.ground.avenue,
-      !!this.pilot.ground.mode && this.city.blocks.visible,
+      !!this.pilot.ground.mode && !this.pilot.ground.flying && this.city.blocks.visible,
     )
     this.frustum.setFromProjectionMatrix(
       this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
@@ -427,7 +432,7 @@ export class World {
       +car.visible,
     )
     const relative = pos.y - this.city.ground(pos.x, pos.z)
-    const close = !!ground.mode || relative < 185
+    const close = !ground.flying && (!!ground.mode || relative < 185)
     const x = ground.mode ? ground.pos.x : pos.x,
       z = ground.mode ? ground.pos.z : pos.z
     if (relative < 3400) this.forest.update(x, z, relative)

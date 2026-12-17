@@ -130,3 +130,5 @@ and the three module workers under `assets/`.
 
 Changing any of these affects streaming pop-in, memory or battery; measure
 on a real device and note the evidence in the change description.
+
+The controls simulation also exercises Cessna flight, camera transitions, altitude protection, boundary recovery and return to driving. For manual checks open `?start=flight` and try the touch stick and speed arrows together.

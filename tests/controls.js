@@ -175,3 +175,43 @@ for (const mesh of clusters) {
   assert(g.boundingBox && g.boundingSphere)
 }
 console.log('Forest streaming counts', nearCount, farCount, total())
+
+// Airborne transitions do not depend on the street worker being ready.
+pilot.city = av.city
+av.ready = false
+await g.enter('flight', { x: 28000, z: 5400 })
+assert(g.flying && g.speed > 0 && g.pos.y > 400 && !g.car.group.visible)
+const model = g.flight.model.plane
+assert(model.visible)
+model.geometry.computeBoundingBox()
+const span = model.geometry.boundingBox.getSize(new T.Vector3()).x
+assert(span > 11 && span < 11.3)
+assert(model.geometry.attributes.position.array.every(Number.isFinite))
+const initial = g.yaw
+frames(90, 'KeyW', 'KeyD', 'ArrowUp')
+assert(g.yaw > initial && g.pos.y > 590 && g.speed > 75)
+frames(120)
+assert(Math.abs(g.flight.bank) < 0.01 && Math.abs(g.flight.climb) < 0.01)
+const heading = g.yaw
+g.drag(260, 51)
+frames(10)
+assert(g.look > 1 && Math.abs(g.yaw - heading) < 0.01)
+frames(210)
+assert(Math.abs(g.look) < 0.01)
+g.toggleCamera()
+frames(1)
+assert(!model.visible)
+frames(1, 'KeyQ')
+assert(model.visible)
+av.city.ground = () => 870
+frames(300, 'ArrowDown', 'KeyS')
+assert(g.pos.y >= 1120 && g.speed === 31)
+await g.enter('flight', { x: 39900, z: 5100 })
+g.yaw = Math.PI / 2
+frames(600, 'KeyW')
+assert(g.pos.x < 39800 && g.pos.x > 38000)
+assert.equal(g.flight.model.plane, model)
+av.roads = { nearest: async () => undefined }
+await g.enter('drive')
+assert(!model.visible && g.driving && g.car.group.visible && g.pos.y === 0)
+console.log('Cessna airborne spawn, pitch, bank, throttle, cameras, clearance, turnback and exit OK')

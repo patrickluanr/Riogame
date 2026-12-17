@@ -742,3 +742,102 @@ details[open] summary {
     font-size: 11px;
   }
 }
+#altimeter,
+.flying #mini,
+.flying #steer,
+.flying #walk,
+.flying #brake {
+  display: none;
+}
+.flying #flight {
+  color: var(--signal);
+}
+.flying #altimeter {
+  display: block;
+  position: absolute;
+  top: var(--t);
+  left: var(--x);
+  padding: 10px 12px;
+  background: #080909d9;
+  color: white;
+  font: 600 12px monospace;
+  white-space: pre;
+  text-transform: uppercase;
+}
+#takeoff {
+  white-space: nowrap;
+}
+@media (pointer: coarse), (max-width: 670px) {
+  .flying #stick {
+    display: flex;
+    bottom: var(--y);
+  }
+  .flying #rear {
+    right: 0;
+  }
+}
+@media (max-width: 520px) {
+  .flying #altimeter {
+    top: calc(var(--t) + 60px);
+    font-size: 10px;
+  }
+  #takeoff {
+    padding: 5px;
+  }
+}
+#flightHint,
+#flightHint span + span {
+  display: none;
+}
+.flying #flightHint {
+  display: block;
+  position: absolute;
+  top: calc(var(--t) + 54px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  background: #080909d9;
+  color: white;
+  font-size: 12px;
+  text-align: center;
+  width: max-content;
+  max-width: 92vw;
+  animation: flightTip 7s forwards;
+}
+@keyframes flightTip {
+  0%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (pointer: coarse), (max-width: 670px) {
+  #flightHint span:first-child {
+    display: none;
+  }
+  #flightHint span + span {
+    display: inline;
+  }
+  .flying #flightHint {
+    top: calc(var(--t) + 125px);
+  }
+  section > .row:first-of-type button {
+    font-size: 11px;
+  }
+}
+@media (max-width: 410px), (max-height: 550px) {
+  section > .row:not(#weather) button {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+  section > .row:not(#weather) button svg {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  nav button {
+    width: 38px;
+  }
+}

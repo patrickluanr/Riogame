@@ -182,6 +182,7 @@ export const destinations: Place[] = [
   },
 ]
 const actions = new Set([
+  'KeyP',
   'KeyW',
   'KeyA',
   'KeyS',
@@ -233,8 +234,11 @@ export class Pilot {
           this.pointers.delete(e.pointerId)
         }
     el.onwheel = (e) => {
-      if (!this.paused)
-        this.ground.chase = T.MathUtils.clamp(this.ground.chase * Math.exp(e.deltaY * 0.001), 4.6, 12)
+      if (this.paused) return
+      if (this.ground.flying) {
+        const flight = this.ground.flight
+        flight.range = T.MathUtils.clamp(flight.range * Math.exp(e.deltaY * 0.001), 12, 42)
+      } else this.ground.chase = T.MathUtils.clamp(this.ground.chase * Math.exp(e.deltaY * 0.001), 4.6, 12)
     }
     window.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || !actions.has(e.code)) return
@@ -243,8 +247,10 @@ export class Pilot {
       if (e.repeat) return
       this.pressed.add(e.code)
       if (e.code === 'Escape') this.menu()
+      else if (e.code === 'KeyP' && this.city.ready && this.ground.mode)
+        void this.ground.enter(this.ground.flying ? 'drive' : 'flight')
       else if (e.code === 'KeyF') this.swap()
-      else if (e.code === 'KeyC' && this.ground.driving) this.ground.toggleCamera()
+      else if (e.code === 'KeyC' && (this.ground.driving || this.ground.flying)) this.ground.toggleCamera()
       else if (e.code === 'KeyR') this.recover()
     })
     window.addEventListener('keyup', (e) => this.pressed.delete(e.code))
@@ -252,7 +258,8 @@ export class Pilot {
   }
   swap() {
     const g = this.ground
-    if (g.mode && g.avenue.ready) void g.enter(g.driving ? 'walk' : 'drive')
+    if (g.flying) void g.enter('drive')
+    else if (g.mode && g.avenue.ready) void g.enter(g.driving ? 'walk' : 'drive')
   }
   recover() {
     const g = this.ground
@@ -279,7 +286,7 @@ export class Pilot {
       if (tap(9)) this.menu()
       if (!this.paused) {
         if (tap(3)) this.swap()
-        if (tap(1) && g.driving) g.toggleCamera()
+        if (tap(1) && (g.driving || g.flying)) g.toggleCamera()
         if (tap(8)) this.recover()
       }
       this.buttons.clear()
@@ -288,8 +295,10 @@ export class Pilot {
       })
       const analog = (v: number) => Math.sign(v) * Math.max(0, (Math.abs(v) - 0.13) / 0.87)
       this.move.x = analog(pad.axes[0])
+      this.move.y = g.flying ? pad.buttons[7].value - pad.buttons[6].value : 0
       this.move.z = g.driving ? pad.buttons[7].value - pad.buttons[6].value : -analog(pad.axes[1])
-      if (!this.paused) g.drag(590 * dt * analog(pad.axes[2]), 480 * dt * analog(pad.axes[3]))
+      if (!this.paused && (analog(pad.axes[2]) || analog(pad.axes[3])))
+        g.drag(590 * dt * analog(pad.axes[2]), 480 * dt * analog(pad.axes[3]))
       for (const [i, code] of [
         [0, 'Space'],
         [4, 'KeyQ'],

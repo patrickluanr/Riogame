@@ -37,12 +37,20 @@ export function game(world: World) {
         yaw: ground.yaw,
         speed: ground.speed,
         gear: ground.gear,
-        camera: ground.driving ? (ground.hood ? 'hood' : 'chase') : ground.mode || 'loading',
+        camera: ground.flying
+          ? ground.flight.nose
+            ? 'nose'
+            : 'chase'
+          : ground.driving
+            ? ground.hood
+              ? 'hood'
+              : 'chase'
+            : ground.mode || 'loading',
         street: ground.street,
-        loaded: local(x, z),
+        loaded: ground.flying ? world.city.ready : local(x, z),
       }
     },
-    async enter(mode: 'walk' | 'drive', latitude?: number, longitude?: number) {
+    async enter(mode: 'walk' | 'drive' | 'flight', latitude?: number, longitude?: number) {
       if (!world.city.ready) throw new Error('Map is loading')
       const target =
         latitude !== undefined && longitude !== undefined

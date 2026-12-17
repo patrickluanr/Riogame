@@ -1,12 +1,13 @@
 import { carBody, touches } from './collision'
 import * as T from 'three'
 import { Avenue } from './avenue'
+import { Flight } from './flight'
 import { coupe } from './vehicle'
 import type { Pilot, View } from './navigation'
 import { bound } from './roads'
 
 export class Ground {
-  mode: '' | 'walk' | 'drive' = ''
+  mode: '' | 'walk' | 'drive' | 'flight' = ''
   pos = new T.Vector3()
   yaw = 0
   pitch = 0
@@ -24,7 +25,16 @@ export class Ground {
   hood = new URLSearchParams(location.search).get('camera') === 'hood'
   private ridePitch = 0
   private rideRoll = 0
+  flight = new Flight()
+  get flying() {
+    return this.mode === 'flight'
+  }
   toggleCamera() {
+    if (this.flying) {
+      this.flight.nose = !this.flight.nose
+      this.pitch = this.look = 0
+      return
+    }
     this.hood = !this.hood
     this.pitch = this.look = 0
     this.cameraRange = this.chase
@@ -54,7 +64,7 @@ export class Ground {
   get nearby() {
     return this.car.group.visible && this.pos.distanceTo(this.car.group.position) < 5.5
   }
-  async enter(mode: 'walk' | 'drive', target?: View, fieldYaw?: number) {
+  async enter(mode: 'walk' | 'drive' | 'flight', target?: View, fieldYaw?: number) {
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -78,10 +88,23 @@ export class Ground {
     const parking = !target && previous === 'drive' && !this.driving
     this.car.group.visible = this.driving || parking
     this.avenue.traffic.parked = parking ? this.car.group : undefined
+    if (mode === 'flight') {
+      this.avenue.reset()
+      this.entering = false
+      this.avenue.city.changed = true
+      this.onMode()
+      this.flight.spawn(
+        this,
+        target?.x ?? (previous ? current.x : 29980),
+        target?.z ?? (previous ? current.z : 6130),
+      )
+      return
+    }
+    if (this.flight.model) this.flight.model.plane.visible = false
     if (target && mode === 'walk' && fieldYaw !== undefined) {
       this.pos.set(target.x, 0, target.z)
       this.yaw = fieldYaw
-    } else if (!target && previous && previous !== mode) {
+    } else if (!target && previous && previous !== 'flight' && previous !== mode) {
       this.pos.copy(current)
       if (mode === 'walk') {
         this.parkedYaw = this.yaw
@@ -151,6 +174,13 @@ export class Ground {
     this.yaw = this.driving ? 0.949 : 1.16
   }
   drag(dx: number, dy: number) {
+    if (this.flying) {
+      this.flight.look()
+      this.look += dx * 0.005
+      this.look = Math.atan2(Math.sin(this.look), Math.cos(this.look))
+      this.pitch = bound(this.pitch + dy * 0.004, -1.12, 1.19)
+      return
+    }
     this.look += dx * 0.004
     this.pitch = bound(this.pitch + dy * 0.003, this.driving ? -0.28 : -1.28, this.driving ? 0.89 : 1.22)
     if (!this.driving) {
@@ -255,7 +285,19 @@ export class Ground {
     const p = this.p,
       car = this.driving
     const key = (a: string, b?: string) =>
-      Number(p.padKeys.has(a) || p.pressed.has(a) || (!!b && p.pressed.has(b)) || this.keys.has(a))
+      Number(
+        p.padKeys.has(a) ||
+          p.pressed.has(a) ||
+          (!!b && (p.pressed.has(b) || this.keys.has(b))) ||
+          this.keys.has(a),
+      )
+    if (this.flying) {
+      const roll = bound(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + p.move.x, -1, 1)
+      const lift = bound(key('ArrowUp') - key('ArrowDown') + p.move.z, -1, 1)
+      const throttle = bound(key('KeyW') - key('KeyS') + p.move.y, -1, 1)
+      this.flight.update(this, dt, roll, lift, throttle, !!key('KeyQ'))
+      return
+    }
     const forward = bound(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + p.move.z, -1, 1)
     const side = bound(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + p.move.x, -1, 1)
     const block = this.avenue

@@ -4,6 +4,7 @@ import { pitch } from './maracana'
 import { fetchJson, read } from './data'
 import {
   createElement,
+  Plane,
   Camera,
   CarFront,
   Footprints,
@@ -35,15 +36,16 @@ export function interfaceFor(w: World) {
     g = p.ground,
     hud = el('hud')
   hud.innerHTML = `
- <nav>${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
+ <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246"></canvas><span id="street"></span></button>
- <aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
+ <div id="altimeter"></div>
+ <div id="flightHint"><span>W S speed · A D bank · ↑ ↓ climb / dive · Drag to look</span><span>Stick to fly · Arrows for speed · Drag to look</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
  <div class="touch" id="steer">${action('left', 'Steer left', ChevronLeft)}${action('rightTurn', 'Steer right', ChevronRight)}</div>
  <div class="touch" id="stick"><i></i></div>
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
  <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
- <div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button></div>
+ <div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
  <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
  <div id="places"></div></div>
@@ -52,6 +54,7 @@ export function interfaceFor(w: World) {
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
  </div><details><summary>Controls</summary>
+ <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Speed · A D &nbsp; Bank · ↑ ↓ &nbsp; Climb / descend<br>Drag to look · Scroll to zoom · C nose view · Q rear view<br>Touch: steer and climb with the stick, adjust speed with the arrows. Gamepad: left stick to fly, triggers for speed, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB rear view, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
@@ -117,7 +120,8 @@ export function interfaceFor(w: World) {
       btn.onclick = () => {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
-        if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw)
+        if (g.flying) void g.enter('flight', { ...p.view, x, z })
+        else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw)
         else if (name === 'Praia de Copacabana') void g.enter(mode)
         else void g.enter(mode, { ...p.view, x, z })
       }
@@ -187,6 +191,10 @@ export function interfaceFor(w: World) {
     p.menu()
     p.recover()
   }
+  el('takeoff').onclick = el('flight').onclick = () => {
+    if (p.paused) p.menu()
+    void g.enter(g.flying ? 'drive' : 'flight')
+  }
   el('cameraView').onclick = () => g.toggleCamera()
   el('walk').onclick = el('drive').onclick = () => p.swap()
   const weather = document.querySelectorAll<HTMLButtonElement>('[data-climate]')
@@ -199,8 +207,19 @@ export function interfaceFor(w: World) {
   }
   w.onClimateChange()
   g.onMode = () => {
-    hud.classList.toggle('walking', !g.driving)
-    for (const mode of ['drive', 'walk']) el(mode).setAttribute('aria-pressed', String(g.mode === mode))
+    hud.classList.toggle('walking', g.mode === 'walk')
+    hud.classList.toggle('flying', g.flying)
+    el('takeoff').querySelector('span')!.textContent = g.flying ? 'Drive' : 'Cessna 172'
+    el('flight').innerHTML = icon(g.flying ? CarFront : Plane)
+    el('takeoff')
+      .querySelector('svg')!
+      .replaceWith(createElement(g.flying ? CarFront : Plane, { 'aria-hidden': 'true' }))
+    el('flight').title = g.flying ? 'Return to road · P' : 'Fly Cessna 172 · P'
+    el('flight').setAttribute('aria-label', el('flight').title)
+    el('reverse').setAttribute('aria-label', g.flying ? 'Slow down' : 'Brake and reverse')
+    el('stick').setAttribute('aria-label', g.flying ? 'Bank and climb or descend' : 'Walk')
+    for (const mode of ['drive', 'walk', 'flight'])
+      el(mode).setAttribute('aria-pressed', String(g.mode === mode))
   }
   for (const [id, code] of Object.entries({
     left: 'KeyA',
@@ -336,13 +355,22 @@ export function interfaceFor(w: World) {
   g.streetText = () => {
     const speed = String(Math.round(Math.abs(g.speed) * 3.6))
     if (digits.textContent !== speed) digits.textContent = speed
-    const gear = g.gear < 0 ? 'R' : String(g.gear)
+    const gear = g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
     if (el('gear').textContent !== gear) el('gear').textContent = gear
     if (previous !== g.street) {
       el('street').textContent = previous = g.street
     }
     const a = g.avenue,
       now = performance.now()
+    if (g.flying) {
+      if (now - stamp < 65) return
+      stamp = now
+      const heading = ((Math.round((g.yaw * 180) / Math.PI) % 360) + 360) % 360
+      el('altimeter').textContent =
+        g.street + '   /   ' + Math.round(g.pos.y) + ' m   /   ' + String(heading).padStart(3, '0') + '°'
+      el('rev').style.setProperty('--load', ((g.speed - 31) / 60) * 100 + '%')
+      return
+    }
     if (!a.ready || now - stamp < 65) return
     stamp = now
     el('rev').style.setProperty(
