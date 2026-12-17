@@ -173,11 +173,14 @@ const fragmentShader =
       norm=normalize(vec3(.65*norm.x,.49+.45*abs(norm.y),.65*norm.z));
     }else if(dim.x>.5){
       vec3 sprig=detail();
+      // Pull leaf pigment toward the pastel city before flowers are mixed
+      // in, so ipê/quaresmeira blossom stays vivid while greens calm down.
+      base=mix(vec3(dot(base,vec3(.299,.587,.114))),base,.84);
       float petal=smoothstep(.82,.97,sprig.g);
       vec3 flower=dim.x>3.2?vec3(.681,.239,.817):dim.x>2.5?vec3(.985,.681,.107):vec3(.842,.522,.797);
       base=mix(base,flower,petal);
       base=mix(base,vec3(.266,.228,.139),sprig.b*.74);
-      base*=.32+sprig.r*1.03;
+      base*=.26+sprig.r*1.10;
       // Partial transmission through a backlit canopy, with deeper green
       // inside the crown and a lighter, translucent edge near shoot tips.
       norm=normalize(vec3(norm.x*.54,.72+.28*abs(norm.y),norm.z*.54));
@@ -202,7 +205,9 @@ const fragmentShader =
     if(dim.x>.5){
       vec3 view=normalize(cameraPosition-P);
       float back=pow(max(.0,dot(-view,sunDir)),3.);
-      color+=day*base*vec3(.302,.428,.117)*(.16+back)*(.22+.78*shadow)*(1.-weather.x*.77);
+      // Calmer transmission than the pre-grade values: grade() lifts daylight,
+      // so full-strength backlight would push crowns neon against the city.
+      color+=day*base*vec3(.20,.28,.09)*(.10+.85*back)*(.22+.78*shadow)*(1.-weather.x*.77);
       float dew=pow(max(0.,dot(reflect(-sunDir,norm),view)),35.);
       color+=vec3(.178,.217,.149)*dew*day*shadow*(.45+.67*weather.y);
       color*=1.-.112*weather.y;
