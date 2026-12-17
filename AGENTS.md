@@ -23,7 +23,8 @@ Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
 | `npm test` | `npm run check:docs` + `tsc --noEmit` + `node --test tests/*.mjs` |
 | `npm run check:docs` | Docs links/paths/module-table consistency (`scripts/checkDocs.mjs`) |
 | `npm run dev` | Vite dev server, `0.0.0.0:3000` |
-| `npm run build` | `tsc --noEmit` + `vite build` → `dist/` |
+| `npm run build` | `tsc --noEmit` + `vite build` → `dist/` (base `/`) |
+| `npm run build:pages` | Same, with base `/Riogame/` for GitHub Pages |
 | `npm run preview` | Serve `dist/` on `0.0.0.0:3000` |
 | `node --experimental-transform-types tests/controls.js` | Vehicle-control / LOD / storefront simulation (not in `npm test`) |
 | `python tests/game.py` etc. | Playwright browser suites against preview on port 3000; set `CHROME` if Chromium is not `/usr/bin/chromium` |
@@ -111,8 +112,13 @@ Every module, one line each: docs/architecture.md.
 
 ## Deployment contract
 
-- Serve `dist/` at the **origin root** over HTTPS (absolute `/data/...`,
-  `/materials/...`, `/src/...` paths; subpath hosting breaks).
+- Serve `dist/` over HTTPS at the base it was built for: domain root by
+  default, or a subpath (GitHub Pages project site `/Riogame/`) when
+  built with that base (`npm run build:pages`, or `RIO_BASE_PATH=/x/`).
+  Runtime asset URLs must go through `asset()`/`read()`/`fetchJson()` in
+  `src/data.ts` (prepends `import.meta.env.BASE_URL`); never hard-code
+  `/data/...` or `/materials/...` literals — `tests/basepath.mjs`
+  enforces this. Vite rewrites index.html/CSS references itself.
 - `.bin` files are gzip payloads the app inflates itself via
   `DecompressionStream` (`src/data.ts: read`). The host must **not** add
   `Content-Encoding: gzip` (or otherwise transcode) — double-gzip breaks
