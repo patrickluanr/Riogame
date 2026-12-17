@@ -95,8 +95,10 @@ void main(){
       float center=stripe(abs(mid)-.111,.054,aa)*step(tag.y,-.01)*step(2.,span);
       float aging=smoothstep(.182,.59,textureColor.r);
       if(k<11.5){
-        float gray=textureColor.g*.64*(.775+.32*texture2D(noiseTex,P.xz*.037).g);
-        col=vec3(gray*.964,gray,gray*1.06)*(1.-.149*pow(abs(cos(lane*6.28)),8.));
+        // Sun-bleached warm asphalt: keep the texture's own RGB instead of
+        // discarding it for a blue-tinted grey, which read as navy tarmac.
+        col=textureColor*vec3(1.03,1.,.94)*(.80+.28*(texture2D(noiseTex,P.xz*.037).g-.5))
+           *(1.-.149*pow(abs(cos(lane*6.28)),8.));
         float repair=smoothstep(.7,.83,tar.g)*smoothstep(.29,.73,tar.b);
         col*=1.-.235*repair;
         float joint=abs(fract(st.y*.045+.17*tar.r+.018*tar.b)-.5);
@@ -120,7 +122,7 @@ void main(){
         float mark=finish>3.5?0.:smoothstep(.28,.89,paint.g);
         if(k>10.5){
           mark=0.;
-          col=vec3(.27,.285,.293)*(.36+1.37*textureColor.g);
+          col=vec3(.34,.335,.32)*(.45+1.15*textureColor.g);
           col=mix(col,vec3(.81,.80,.72),stripe(mod(st.y,8.2)-.15,.055,aa)*.86);
         }
         float crossOffset=(paint.b-.5)*20.;
@@ -139,11 +141,11 @@ void main(){
         float arrow=max(head,stem)*step(2.,span)*step(.01,tag.y)*step(1.12,margin)*smoothstep(3.8,7.,abs(crossOffset));
         float track=1.-smoothstep(.105,.35,abs(abs(centerLane)-min(.82,.243*laneWidth)));
         float aggregate=texture2D(noiseTex,P.xz*.86).b;
-        col*=.965+.104*aggregate-.101*track;
+        col*=.90+.20*aggregate-.101*track;
         col+=vec3(.048,.034,.016)*(1.-smoothstep(.29,.92,margin))*tar.a;
         roughness=mix(.78,.46,track)-.17*weather.y;
         float wear=.68+.32*smoothstep(.18,.58,texture2D(noiseTex,p*.42).a);
-        col*=.935+.114*texture2D(noiseTex,P.xz*.041).r;
+        col*=.88+.24*texture2D(noiseTex,P.xz*.041).r;
         col=mix(col,vec3(.98,.94,.82),max(band,mark*max(arrow,max(dashed,edge)))*wear*(.64+.34*aging));
         col=mix(col,vec3(.99,.71,.12),mark*center*(.73+.23*aging));
         if(d<52.&&k<10.5){
@@ -163,9 +165,9 @@ void main(){
         float slots=step(.51,fract(longitudinal*14.));
         if(finish>3.5)grate=0.;
         col=mix(col,mix(vec3(.039),vec3(.23,.238,.226),slots),grate*.92);
-        col*=.79+.21*smoothstep(.05,.375,margin);
+        col*=.86+.14*smoothstep(.05,.375,margin);
       }else{
-        col=vec3(.631,.197,.135)*(.66+textureColor.g)*(.86+.23*tar.b);
+        col=vec3(.58,.24,.17)*(.72+.95*textureColor.g)*(.86+.23*tar.b);
         // Bicycle stencil repeats along separately mapped cycleways.
         vec2 bike=vec2(st.x,mod(st.y,37.)-18.5);
         float tyre=stripe(length(vec2(abs(bike.x)-.433,bike.y))-.205,.034,aa);
@@ -174,7 +176,7 @@ void main(){
         col=mix(col,vec3(.97,.91,.84),max(tyre,max(frame,saddle))*.92);
         col=mix(col,vec3(.98,.88,.68),max(edge,stripe(mid,.047,aa)*step(.54,fract(st.y/3.))));
       }
-      ao=k>10.5&&k<11.5?.9:.69+.31*smoothstep(0.,.73,margin);
+      ao=k>10.5&&k<11.5?.9:.78+.22*smoothstep(0.,.73,margin);
       spec+=.065;
     }else{
       vec2 uv=P.xz*.32;
@@ -394,7 +396,7 @@ void main(){
         vec3 geometry=texture2D(wetMirror,clamp(proj+rough,vec2(.002),vec2(.998))).rgb;
         reflection=mix(reflection,geometry,weight*(1.-smoothstep(.4,.49,edge)));
       }
-      result*=1.-.34*wet;
+      result*=1.-.42*wet;
       result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
       result+=wet*lampColor(lux)*(.08+standing*.21)*dusk;
       if(weather.z>.1){
