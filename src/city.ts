@@ -1,3 +1,7 @@
+// Main-thread streaming host: owns the 2 km terrain cells, ranks them in
+// refresh(), and schedules work in stream() across two workers -
+// blocks.worker.ts (buildings) and relief.worker.ts (terrain). Street
+// masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
 import { elevation, file, read } from './data'
 import { grid } from './relief'
@@ -65,6 +69,11 @@ export class City {
   buildingMat: T.ShaderMaterial
   buildingWorker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
   terrainWorker = new Worker(new URL('./relief.worker.ts', import.meta.url), { type: 'module' })
+  // Failures degrade per cell for the session and never retry: a building
+  // error clears canBuild, a terrain error pins tolerance to 0 (the base
+  // mesh stays), a street error clears canRoad. Replies that arrive after
+  // the cell moved on are dropped by the visible/threshold checks, but
+  // the busy counters must still settle so stream() keeps scheduling.
   constructor(uniforms: Record<string, T.IUniform>) {
     this.shared = uniforms
     this.root.add(this.blocks)
@@ -311,6 +320,9 @@ export class City {
         d = c.distance
       c.precision =
         d < (street ? 1250 : 2500) && i < 8 ? 3 : d < (street ? 3200 : 5500) && i < 22 ? 8 : Infinity
+      // Goal bands 0/8/15/32 m must match blocks.worker.ts band edges and
+      // the eviction keep values above. Load distances are nearer than
+      // evict distances on purpose: that gap is the hysteresis.
       c.goal =
         d < (street ? 690 : 1300) && i < 6
           ? 0
@@ -411,6 +423,8 @@ export class City {
       if (this.blocks.visible && c.canBuild && !c.cityBusy && this.cityBusy < 2 && c.threshold > c.goal) {
         c.cityBusy = true
         this.cityBusy++
+        // The worker returns only [goal, current threshold): resident
+        // bands are kept and approaching appends the lower bands.
         this.buildingWorker.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
       }
     }
