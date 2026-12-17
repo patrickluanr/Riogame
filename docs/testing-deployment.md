@@ -70,9 +70,12 @@ or be deliberately updated (see data-pipeline.md).
 ## Deployment checklist
 
 - [ ] `npm ci && npm test && npm run build` clean on Node 24.
-- [ ] Serve `dist/` at the **origin root** over HTTPS. Absolute paths
-      (`/data/…`, `/materials/…`, `/anton.ttf`) assume root; subpath
-      hosting (e.g. project-pages style) breaks asset loading.
+- [ ] Serve `dist/` over HTTPS at the base it was built for. Default
+      build assumes domain root; subpath hosting (GitHub Pages project
+      site) needs a matching base: `npm run build:pages`
+      (`--base=/Riogame/`) or `RIO_BASE_PATH=/x/ npm run build`.
+      Runtime URLs resolve via `asset()` in `src/data.ts`;
+      `tests/basepath.mjs` forbids root-absolute literals.
 - [ ] `.bin` payloads served **byte-intact, no `Content-Encoding`**:
       files are already gzip and the app inflates them with
       `DecompressionStream`. A host/CDN adding gzip encoding double-
@@ -90,6 +93,22 @@ or be deliberately updated (see data-pipeline.md).
 
 Unverified: behaviour behind CDNs that ignore the no-encoding rule, and
 non-Chromium module-worker quirks — no evidence in repo tests either way.
+
+## GitHub Pages deployment
+
+`.github/workflows/deploy-pages.yml` publishes
+<https://patrickluanr.github.io/Riogame/> on every push to `main`:
+`actions/configure-pages` reports the base path (`/Riogame`), the build
+runs with `--base=<base_path>/`, and `upload-pages-artifact` +
+`deploy-pages` publish `dist/` (~238 MB, under the 1 GB Pages site
+limit). One-time setup: repository **Settings → Pages → Build and
+deployment → Source: GitHub Actions**. Without that selection the
+deploy job fails even though the build succeeds. The workflow file
+needs the **workflows** permission to be pushed by an integration;
+otherwise commit it manually. Verify after deploy: load the URL, drive,
+walk (F), open the pause menu, and confirm no 404s in the network tab —
+especially `data/*.bin` (served byte-intact, no `Content-Encoding`)
+and the three module workers under `assets/`.
 
 ## Performance constants (tune with evidence, not vibes)
 
