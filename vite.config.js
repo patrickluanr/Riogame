@@ -1,1 +1,94 @@
-aW1wb3J0IHsgZGVmaW5lQ29uZmlnIH0gZnJvbSAndml0ZScKaW1wb3J0IHsgY3JlYXRlSGFzaCB9IGZyb20gJ25vZGU6Y3J5cHRvJwppbXBvcnQgeyBjbG9zZVN5bmMsIG9wZW5TeW5jLCByZWFkU3luYywgcmVhZGRpclN5bmMsIHN0YXRTeW5jIH0gZnJvbSAnbm9kZTpmcycKaW1wb3J0IHBhdGggZnJvbSAnbm9kZTpwYXRoJwppbXBvcnQgeyBmaWxlVVJMVG9QYXRoIH0gZnJvbSAnbm9kZTp1cmwnCgpjb25zdCBhbGxvd2VkSG9zdHMgPSBbJy5wcmV2aWV3LmNoYXRncHQuc2l0ZSddCmlmIChwcm9jZXNzLmVudi5SSU9fUFJFVklFV19IT1NUKSBhbGxvd2VkSG9zdHMucHVzaChwcm9jZXNzLmVudi5SSU9fUFJFVklFV19IT1NUKQoKLy8gTm9ybWFsaXplIHRoZSBkZXBsb3ltZW50IGJhc2UgdG8gbGVhZGluZyt0cmFpbGluZyBzbGFzaCBmb3JtLiBhc3NldCgpIGluCi8vIHNyYy9kYXRhLnRzIGNvbmNhdGVuYXRlcyBiYXNlICsgcGF0aCwgc28gJy9SaW9nYW1lJyAobm8gdHJhaWxpbmcgc2xhc2gpCi8vIHdvdWxkIHNpbGVudGx5IHByb2R1Y2UgJy9SaW9nYW1lZGF0YS8uLi4nIFVSTHMgYW5kIGEgYmxhY2sgbG9hZGluZwovLyBzY3JlZW4gaW5zdGVhZCBvZiBhIGJ1aWxkIGVycm9yLgpjb25zdCBub3JtYWxpemVCYXNlID0gKGJhc2UpID0+IHsKICBjb25zdCByYXcgPSBTdHJpbmcoYmFzZSA/PyAnLycpCiAgLy8gUmVsYXRpdmUgKCcuLycsICcuLi8nKSBhbmQgYWJzb2x1dGUtVVJMIGJhc2VzIChDRE4gZGVwbG95cywKICAvLyBwcm90b2NvbC1yZWxhdGl2ZSAnLy9ob3N0L3BhdGgnKSBhcmUgbGVnaXRpbWF0ZSBWaXRlIGJhc2VzOyBwYXNzCiAgLy8gdGhlbSB0aHJvdWdoIHVudG91Y2hlZCBpbnN0ZWFkIG9mIG1hbmdsaW5nIHRoZW0gaW50byAnLy4vJyBvcgogIC8vICcvaHR0cHM6Ly/igKYvJy4KICBpZiAocmF3LnN0YXJ0c1dpdGgoJy4nKSB8fCByYXcuc3RhcnRzV2l0aCgnLy8nKSB8fCAvXlthLXpdW2EtejAtOSsuLV0qOlwvXC8vaS50ZXN0KHJhdykpCiAgICByZXR1cm4gcmF3CiAgY29uc3QgdHJpbW1lZCA9IHJhdy5yZXBsYWNlKC9eXC8rfFwvKyQvZywgJycpCiAgcmV0dXJuIHRyaW1tZWQgPyBgLyR7dHJpbW1lZH0vYCA6ICcvJwp9CgovLyBEYXRhIHZlcnNpb24gc3RhbXA6IGhhc2ggb2YgZXZlcnkgcHVibGljL2RhdGEgKyBwdWJsaWMvbWF0ZXJpYWxzIGZpbGUKLy8gbmFtZSBhbmQgQ09OVEVOVFMgKH40ayBmaWxlcywgfjI0MCBNQiBzdHJlYW1lZCB0aHJvdWdoIHRoZSBoYXNoIGF0Ci8vIGNvbmZpZyBsb2FkKS4gQ29udGVudHMsIG5vdCBzaXplczogYSByZWdlbmVyYXRlZCB0aWxlIG9yIGNhdGFsb2d1ZQovLyB3aXRoIGlkZW50aWNhbCBieXRlIGxlbmd0aCBtdXN0IHN0aWxsIGNoYW5nZSB0aGUgc3RhbXAsIGJlY2F1c2UgdGhlCi8vIHNlcnZpY2Ugd29ya2VyIHNlcnZlcyBzdGFtcGVkIFVSTHMgY2FjaGUtZmlyc3QgaW5kZWZpbml0ZWx5LiBEYXRhCi8vIGZpbGVzIGhhdmUgc3RhYmxlIFVSTHMgYW5kIEdpdEh1YiBQYWdlcyBzZXJ2ZXMgc2hvcnQgY2FjaGUgbGlmZXRpbWVzLAovLyBzbyB3aXRob3V0IGEgc3RhbXAgYSByZXR1cm5pbmcgdmlzaXRvciBjYW4gcGFpciBuZXcgSlMgd2l0aCBzdGFsZQovLyB0aWxlcyAoZm9ybWF0cyBhcmUgY291cGxlZCwgZS5nLiBjbGVhcmFuY2UuanNvbiBvZmZzZXRzIHZzIGJ1aWxkaW5nCi8vIHRpbGVzKS4gc3JjL2RhdGEudHMgYXBwZW5kcyA/dj08c3RhbXA+IHRvIGRhdGEvbWF0ZXJpYWxzIFVSTHMuCmNvbnN0IHJvb3QgPSBwYXRoLmRpcm5hbWUoZmlsZVVSTFRvUGF0aChpbXBvcnQubWV0YS51cmwpKQpjb25zdCBkYXRhVmVyc2lvbiA9ICgoKSA9PiB7CiAgY29uc3QgaGFzaCA9IGNyZWF0ZUhhc2goJ3NoYTI1NicpCiAgZm9yIChjb25zdCBkaXIgb2YgWydwdWJsaWMvZGF0YScsICdwdWJsaWMvbWF0ZXJpYWxzJ10pIHsKICAgIGNvbnN0IGFicyA9IHBhdGguam9pbihyb290LCBkaXIpCiAgICBsZXQgZW50cmllcwogICAgdHJ5IHsKICAgICAgZW50cmllcyA9IHJlYWRkaXJTeW5jKGFicywgeyByZWN1cnNpdmU6IHRydWUgfSkKICAgIH0gY2F0Y2ggewogICAgICBjb250aW51ZQogICAgfQogICAgY29uc3QgYnVmZmVyID0gQnVmZmVyLmFsbG9jKDEwMjQgKiAxMDI0KQogICAgZm9yIChjb25zdCBlbnRyeSBvZiBlbnRyaWVzLm1hcChTdHJpbmcpLnNvcnQoKSkgewogICAgICBjb25zdCBmaWxlID0gcGF0aC5qb2luKGFicywgZW50cnkpCiAgICAgIHRyeSB7CiAgICAgICAgaWYgKCFzdGF0U3luYyhmaWxlKS5pc0ZpbGUoKSkgY29udGludWUKICAgICAgICBoYXNoLnVwZGF0ZShgJHtkaXJ9LyR7ZW50cnl9XG5gKQogICAgICAgIGNvbnN0IGZkID0gb3BlblN5bmMoZmlsZSwgJ3InKQogICAgICAgIHRyeSB7CiAgICAgICAgICBsZXQgcmVhZAogICAgICAgICAgd2hpbGUgKChyZWFkID0gcmVhZFN5bmMoZmQsIGJ1ZmZlciwgMCwgYnVmZmVyLmxlbmd0aCwgbnVsbCkpID4gMCkKICAgICAgICAgICAgaGFzaC51cGRhdGUoYnVmZmVyLnN1YmFycmF5KDAsIHJlYWQpKQogICAgICAgIH0gZmluYWxseSB7CiAgICAgICAgICBjbG9zZVN5bmMoZmQpCiAgICAgICAgfQogICAgICB9IGNhdGNoIHsKICAgICAgICAvLyBBIGZpbGUgZGVsZXRlZC9icm9rZW4tc3ltbGlua2VkIG1pZC1zY2FuIG11c3Qgbm90IGZhaWwgdGhlCiAgICAgICAgLy8gd2hvbGUgYnVpbGQgYXQgY29uZmlnIGxvYWQ7IGhhc2ggaXRzIG5hbWUgYXMgYSBtYXJrZXIgc28gdGhlCiAgICAgICAgLy8gc3RhbXAgc3RpbGwgY2hhbmdlcyB3aGVuIGl0IHJlYXBwZWFycy4KICAgICAgICBoYXNoLnVwZGF0ZShgJHtkaXJ9LyR7ZW50cnl9OnVucmVhZGFibGVcbmApCiAgICAgIH0KICAgIH0KICB9CiAgcmV0dXJuIGhhc2guZGlnZXN0KCdoZXgnKS5zbGljZSgwLCAxMikKfSkoKQoKZXhwb3J0IGRlZmF1bHQgZGVmaW5lQ29uZmlnKHsKICAvLyBEZXBsb3ltZW50IGJhc2UgcGF0aC4gRGVmYXVsdCAnLycgc2VydmVzIGF0IGEgZG9tYWluIHJvb3Q7IEdpdEh1YgogIC8vIFBhZ2VzIHByb2plY3Qgc2l0ZXMgbGl2ZSB1bmRlciAnLzxyZXBvPi8nIChoZXJlICcvUmlvZ2FtZS8nKSwgc28gdGhlCiAgLy8gZGVwbG95IHdvcmtmbG93IGJ1aWxkcyB3aXRoIHRoYXQgYmFzZS4gUnVudGltZSBhc3NldCBVUkxzIHJlc29sdmUKICAvLyB0aHJvdWdoIGFzc2V0KCkgaW4gc3JjL2RhdGEudHMgdXNpbmcgaW1wb3J0Lm1ldGEuZW52LkJBU0VfVVJMOwogIC8vIFZpdGUgaXRzZWxmIHJld3JpdGVzIGluZGV4Lmh0bWwgYW5kIENTUyBwdWJsaWMtYXNzZXQgcmVmZXJlbmNlcy4KICBiYXNlOiBub3JtYWxpemVCYXNlKHByb2Nlc3MuZW52LlJJT19CQVNFX1BBVEgpLAogIGRlZmluZTogewogICAgJ2ltcG9ydC5tZXRhLmVudi5WSVRFX0RBVEFfVkVSU0lPTic6IEpTT04uc3RyaW5naWZ5KGRhdGFWZXJzaW9uKSwKICB9LAogIHNlcnZlcjogeyBhbGxvd2VkSG9zdHMgfSwKICBwcmV2aWV3OiB7IGFsbG93ZWRIb3N0cyB9LAogIGJ1aWxkOiB7CiAgICAvLyBDSSdzIHN1YnBhdGggc2FuaXR5IGJ1aWxkIG9ubHkgZ3JlcHMgZGlzdC9pbmRleC5odG1sOyBjb3B5aW5nIHRoZQogICAgLy8gfjI0MCBNQiBwdWJsaWMvIGNvcnB1cyBhIHNlY29uZCB0aW1lIHBlciBQUiBpcyB3YXN0ZWQgcnVubmVyIHRpbWUuCiAgICAvLyBSSU9fQ09QWV9QVUJMSUM9MCBza2lwcyB0aGUgY29weSBmb3IgdGhhdCBjaGVjayBvbmx5IOKAlCBuZXZlciB1c2UgaXQKICAgIC8vIGZvciBhIGRlcGxveWFibGUgYnVpbGQuCiAgICBjb3B5UHVibGljRGlyOiBwcm9jZXNzLmVudi5SSU9fQ09QWV9QVUJMSUMgIT09ICcwJywKICAgIHJvbGxkb3duT3B0aW9uczogewogICAgICBvdXRwdXQ6IHsgY29kZVNwbGl0dGluZzogeyBncm91cHM6IFt7IG5hbWU6ICd0aHJlZScsIHRlc3Q6IC9ub2RlX21vZHVsZXNbXFwvXXRocmVlW1xcL10vIH1dIH0gfSwKICAgIH0sCiAgICBjaHVua1NpemVXYXJuaW5nTGltaXQ6IDg1MCwKICB9LAp9KQo=
+import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const allowedHosts = ['.preview.chatgpt.site']
+if (process.env.RIO_PREVIEW_HOST) allowedHosts.push(process.env.RIO_PREVIEW_HOST)
+
+// Normalize the deployment base to leading+trailing slash form. asset() in
+// src/data.ts concatenates base + path, so '/Riogame' (no trailing slash)
+// would silently produce '/Riogamedata/...' URLs and a black loading
+// screen instead of a build error.
+const normalizeBase = (base) => {
+  const raw = String(base ?? '/')
+  // Relative ('./', '../') and absolute-URL bases (CDN deploys,
+  // protocol-relative '//host/path') are legitimate Vite bases; pass
+  // them through untouched instead of mangling them into '/./' or
+  // '/https://…/'.
+  if (raw.startsWith('.') || raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:\/\//i.test(raw))
+    return raw
+  const trimmed = raw.replace(/^\/+|\/+$/g, '')
+  return trimmed ? `/${trimmed}/` : '/'
+}
+
+// Data version stamp: hash of every public/data + public/materials file
+// name and CONTENTS (~4k files, ~240 MB streamed through the hash at
+// config load). Contents, not sizes: a regenerated tile or catalogue
+// with identical byte length must still change the stamp, because the
+// service worker serves stamped URLs cache-first indefinitely. Data
+// files have stable URLs and GitHub Pages serves short cache lifetimes,
+// so without a stamp a returning visitor can pair new JS with stale
+// tiles (formats are coupled, e.g. clearance.json offsets vs building
+// tiles). src/data.ts appends ?v=<stamp> to data/materials URLs.
+const root = path.dirname(fileURLToPath(import.meta.url))
+const dataVersion = (() => {
+  const hash = createHash('sha256')
+  for (const dir of ['public/data', 'public/materials']) {
+    const abs = path.join(root, dir)
+    let entries
+    try {
+      entries = readdirSync(abs, { recursive: true })
+    } catch {
+      continue
+    }
+    const buffer = Buffer.alloc(1024 * 1024)
+    for (const entry of entries.map(String).sort()) {
+      const file = path.join(abs, entry)
+      try {
+        if (!statSync(file).isFile()) continue
+        hash.update(`${dir}/${entry}\n`)
+        const fd = openSync(file, 'r')
+        try {
+          let read
+          while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0)
+            hash.update(buffer.subarray(0, read))
+        } finally {
+          closeSync(fd)
+        }
+      } catch {
+        // A file deleted/broken-symlinked mid-scan must not fail the
+        // whole build at config load; hash its name as a marker so the
+        // stamp still changes when it reappears.
+        hash.update(`${dir}/${entry}:unreadable\n`)
+      }
+    }
+  }
+  return hash.digest('hex').slice(0, 12)
+})()
+
+export default defineConfig({
+  // Deployment base path. Default '/' serves at a domain root; GitHub
+  // Pages project sites live under '/<repo>/' (here '/Riogame/'), so the
+  // deploy workflow builds with that base. Runtime asset URLs resolve
+  // through asset() in src/data.ts using import.meta.env.BASE_URL;
+  // Vite itself rewrites index.html and CSS public-asset references.
+  base: normalizeBase(process.env.RIO_BASE_PATH),
+  define: {
+    'import.meta.env.VITE_DATA_VERSION': JSON.stringify(dataVersion),
+  },
+  server: { allowedHosts },
+  preview: { allowedHosts },
+  build: {
+    // CI's subpath sanity build only greps dist/index.html; copying the
+    // ~240 MB public/ corpus a second time per PR is wasted runner time.
+    // RIO_COPY_PUBLIC=0 skips the copy for that check only — never use it
+    // for a deployable build.
+    copyPublicDir: process.env.RIO_COPY_PUBLIC !== '0',
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } },
+    },
+    chunkSizeWarningLimit: 850,
+  },
+})
