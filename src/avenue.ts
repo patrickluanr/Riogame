@@ -8,7 +8,7 @@ import type { City } from './city'
 import { attach, type XYZ } from './mesh'
 import { Roads } from './roads'
 import { Parking } from './vehicle'
-import { Nursery } from './trees'
+import { Nursery, yieldFrame } from './trees'
 import { physical, writeSigns, writeShops } from './physical'
 import { StreetMap } from './streetMap'
 import type { RoadTile } from './paving.worker'
@@ -26,8 +26,17 @@ export class Avenue extends StreetMap {
   nursery: Nursery
   lights: XYZ[] = []
   windows: XYZ[] = []
-  private lastShopNames = ''
-  private lastSigns = ''
+  private lastShopKey = ''
+  private lastSignKey = ''
+  // Ping-pong mask canvases: paintMask runs into the staging canvas
+  // during sliced preparation; the live cut texture only swaps to it in
+  // the final synchronous swap, then the old canvas becomes staging.
+  private maskStaging = document.createElement('canvas')
+  private maskStagingCtx: CanvasRenderingContext2D
+  // Old/staging geometry awaiting disposal, drained a slice per frame
+  // after the swap so buffer deletion never hitches the swap frame.
+  private disposeQueue: T.Object3D[] = []
+  private disposing = false
   private bitmap?: ImageBitmap
   cuts: T.Texture<HTMLCanvasElement | ImageBitmap>
   ctx: CanvasRenderingContext2D
@@ -101,7 +110,13 @@ export class Avenue extends StreetMap {
   // Worker death/timeout: terminate, reject any in-flight build
   // (refresh's finally clears busy, previous scene stays live), and
   // schedule a bounded-backoff respawn. Events from an
-  // already-replaced worker are ignored.
+  // already-replaced worker are ignored. busy is deliberately NOT
+  // cleared here: death can arrive after the reply, during
+  // rebuild()'s sliced preparation, and clearing busy then would
+  // admit a second concurrent rebuild mutating the same staging
+  // state. With a build pending, the reject unwinds refresh() and
+  // its finally clears busy; without one, the running refresh owns
+  // busy until it finishes.
   private workerDied(worker: Worker, why: string) {
     if (worker !== this.worker) return
     console.warn('paving worker failed:', why)
@@ -111,7 +126,6 @@ export class Avenue extends StreetMap {
     this.pendingTimer = undefined
     const reject = this.pendingReject
     this.pendingReject = undefined
-    this.busy = false
     reject?.(new Error(why))
     this.scheduleRespawn(why)
   }
@@ -126,6 +140,8 @@ export class Avenue extends StreetMap {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = mapSize
     this.ctx = canvas.getContext('2d')!
+    this.maskStaging.width = this.maskStaging.height = mapSize
+    this.maskStagingCtx = this.maskStaging.getContext('2d')!
     this.cuts = new T.CanvasTexture(canvas)
     this.cuts.flipY = false
     this.cuts.generateMipmaps = false
@@ -189,7 +205,7 @@ export class Avenue extends StreetMap {
         tile.bitmap?.close()
         return
       }
-      this.rebuild(tile, x, z)
+      if (!(await this.rebuild(tile, x, z, version))) return
       this.center.set(x, z)
       this.ready = true
       this.city.changed = true
@@ -209,31 +225,130 @@ export class Avenue extends StreetMap {
   }
   private clear() {
     for (const group of [this.root, this.cityDetail, this.trees]) {
-      for (const obj of group.children) {
-        if (obj instanceof T.InstancedMesh) obj.dispose()
-        else if (obj instanceof T.Mesh) obj.geometry.dispose()
-      }
+      this.disposeQueue.push(...group.children)
       group.clear()
     }
+    this.drainDisposal()
+  }
+  private drainDisposal() {
+    if (this.disposing || !this.disposeQueue.length) return
+    this.disposing = true
+    void (async () => {
+      try {
+        while (this.disposeQueue.length) {
+          const start = performance.now()
+          while (this.disposeQueue.length && performance.now() - start < 2) {
+            const obj = this.disposeQueue.shift()!
+            // One bad dispose must not strand the queue: disposing
+            // stuck true would retain every later generation.
+            try {
+              if (obj instanceof T.InstancedMesh) obj.dispose()
+              else if (obj instanceof T.Mesh) obj.geometry.dispose()
+            } catch (err) {
+              console.warn('disposal failed:', err)
+            }
+          }
+          if (this.disposeQueue.length) await yieldFrame()
+        }
+      } finally {
+        this.disposing = false
+        if (this.disposeQueue.length) this.drainDisposal()
+      }
+    })()
   }
 
-  rebuild({ segments, g, geo, scene, coastal, cuts, bitmap }: RoadTile, x: number, z: number) {
-    // Swap collision, textures and geometry in the same animation frame. All
-    // clipping, placement, facade modelling and triangle sorting is complete.
-    // Order matters: clear() disposes the old groups before attach() adds
-    // the new ranges; bind() swaps collision before traffic.seed() tests
-    // blocked(); parking.add() must precede parking.emit(root); the cut
-    // texture image and centre update with the geometry, not before it.
+  // Time-sliced preparation, atomic swap. Expensive main-thread work
+  // (geometry attach into staging groups, tree planting, parked-car
+  // instancing, mask painting) runs in ~4 ms slices across frames while
+  // the previous neighbourhood stays fully live - geometry, collision
+  // and cut texture untouched. Only when staging is complete does the
+  // final synchronous swap run: clear, bind collision, atlas writes,
+  // reparent staging children, cut texture, traffic seed. The player
+  // therefore never sees a half-built tile or half-swapped collision.
+  // A reset() during preparation (version change) aborts before the
+  // swap: staging is disposed, parking cleared, bitmap closed, and the
+  // old scene remains. Returns false when aborted.
+  private async rebuild(
+    { segments, g, geo, scene, coastal, cuts, bitmap }: RoadTile,
+    x: number,
+    z: number,
+    version: number,
+  ): Promise<boolean> {
+    const stagingRoot = new T.Group(),
+      stagingDetail = new T.Group(),
+      stagingTrees = new T.Group()
+    // Parking arrays are empty after emit(); clear defensively so an
+    // aborted preparation can never leak cars into the next tile.
+    for (const cars of this.parking.parked) cars.length = 0
+    const steps: (() => void)[] = []
+    if (!bitmap) steps.push(() => paintMask(this.maskStagingCtx, x, z, segments, cuts, scene.courts))
+    steps.push(() => attach(geo, this.pavement, stagingRoot, true))
+    steps.push(() => attach(scene.props, this.material, stagingRoot))
+    steps.push(() => attach(scene.facades, this.material, stagingDetail))
+    for (let i = 0; i < scene.parked.length; i += 96) {
+      const slice = scene.parked.slice(i, i + 96)
+      steps.push(() => {
+        for (const car of slice) this.parking.add(...car)
+      })
+    }
+    steps.push(() => this.parking.emit(stagingRoot))
+    const planting = this.nursery.plantSteps(scene.trees, x, z, stagingTrees)
+    const plantStep = () => {
+      // Drain the planting generator under its own sub-budget; requeue
+      // while it has more batches. Placement is per-position seeded, so
+      // slicing cannot change the result.
+      const start = performance.now()
+      let next = planting.next()
+      while (!next.done && performance.now() - start < 4) next = planting.next()
+      if (!next.done) steps.push(plantStep)
+    }
+    steps.push(plantStep)
+    // Abandon preparation without touching the live scene: close the
+    // bitmap, clear partially-filled parking, queue staging geometry
+    // for sliced disposal. Used by the reset-abort paths and by the
+    // exception path (a throwing step must not leak staging buffers
+    // or leave parking/bitmap dangling into the next tile).
+    const discard = () => {
+      bitmap?.close()
+      for (const cars of this.parking.parked) cars.length = 0
+      this.disposeQueue.push(...stagingRoot.children, ...stagingDetail.children, ...stagingTrees.children)
+      this.drainDisposal()
+    }
+    let sliceStart = performance.now()
+    try {
+      for (let i = 0; i < steps.length; i++) {
+        if (this.version !== version) {
+          discard()
+          return false
+        }
+        steps[i]()
+        if (i + 1 < steps.length && performance.now() - sliceStart > 4) {
+          await yieldFrame()
+          sliceStart = performance.now()
+        }
+      }
+    } catch (err) {
+      discard()
+      throw err
+    }
+    if (this.version !== version) {
+      discard()
+      return false
+    }
+    // Final synchronous swap. Order matters: clear() removes the old
+    // groups (disposal deferred) before staging children move in;
+    // bind() swaps collision before traffic.seed() tests blocked();
+    // the cut texture image and centre update with the geometry.
     this.clear()
     this.coastal = coastal
     this.lights = scene.lights
     this.windows = scene.windows
-    const text = JSON.stringify(scene.names),
-      signage = JSON.stringify(scene.signs)
-    if (text !== this.lastShopNames) writeShops(this.material.uniforms.localShops.value, scene.names)
-    if (signage !== this.lastSigns) writeSigns(this.material.uniforms.streetAtlas.value, scene.signs)
-    this.lastShopNames = text
-    this.lastSigns = signage
+    if (scene.namesKey !== this.lastShopKey)
+      writeShops(this.material.uniforms.localShops.value, scene.names)
+    if (scene.signsKey !== this.lastSignKey)
+      writeSigns(this.material.uniforms.streetAtlas.value, scene.signs)
+    this.lastShopKey = scene.namesKey
+    this.lastSignKey = scene.signsKey
     this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
     this.courts = scene.courts
     this.amenities = scene.amenities
@@ -247,18 +362,20 @@ export class Avenue extends StreetMap {
     this.bitmap = bitmap
     if (bitmap) this.cuts.image = bitmap
     else {
-      paintMask(this.ctx, x, z, segments, cuts, scene.courts)
-      this.cuts.image = this.ctx.canvas
+      this.cuts.image = this.maskStaging
+      // Ping-pong: the previously live canvas becomes the next staging.
+      const oldCanvas = this.ctx.canvas,
+        oldCtx = this.ctx
+      this.ctx = this.maskStagingCtx
+      this.maskStaging = oldCanvas
+      this.maskStagingCtx = oldCtx
     }
-    for (const car of scene.parked) this.parking.add(...car)
-    this.nursery.plant(scene.trees, x, z, this.trees)
-    this.parking.emit(this.root)
+    while (stagingRoot.children.length) this.root.add(stagingRoot.children[0])
+    while (stagingDetail.children.length) this.cityDetail.add(stagingDetail.children[0])
+    while (stagingTrees.children.length) this.trees.add(stagingTrees.children[0])
     this.traffic.seed(segments, x, z)
     this.cuts.needsUpdate = true
     this.city.shared.cut.value.set(x, z, 798)
-
-    attach(geo, this.pavement, this.root, true)
-    attach(scene.props, this.material, this.root)
-    attach(scene.facades, this.material, this.cityDetail)
+    return true
   }
 }
