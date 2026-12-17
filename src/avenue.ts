@@ -1,3 +1,6 @@
+// Main-thread host for the near-field street scene. refresh() asks
+// paving.worker.ts to build a RoadTile around a point and rebuild()
+// swaps it in atomically; reset() invalidates an in-flight tile.
 import { type Court, type Facility, courtPaint } from './espacos'
 import { Traffic } from './traffic'
 import * as T from 'three'
@@ -64,6 +67,11 @@ export class Avenue extends StreetMap {
     this.cityDetail.visible = value && this.city.blocks.visible
     this.city.shared.cut.value.z = this.root.visible && this.ready ? 798 : 0
   }
+  // One build at a time: requests while busy or within 68 m of the
+  // current centre are dropped, not queued (callers re-ask every frame).
+  // A reset() during the await makes the reply stale - its bitmap is
+  // closed and nothing swaps. On failure the previous scene stays live
+  // and centre is unchanged, so a later refresh retries.
   async refresh(x: number, z: number) {
     if (this.busy || Math.hypot(x - this.center.x, z - this.center.y) < 68) return
     this.busy = true
@@ -110,6 +118,10 @@ export class Avenue extends StreetMap {
   rebuild({ segments, g, geo, scene, coastal, cuts, bitmap }: RoadTile, x: number, z: number) {
     // Swap collision, textures and geometry in the same animation frame. All
     // clipping, placement, facade modelling and triangle sorting is complete.
+    // Order matters: clear() disposes the old groups before attach() adds
+    // the new ranges; bind() swaps collision before traffic.seed() tests
+    // blocked(); parking.add() must precede parking.emit(root); the cut
+    // texture image and centre update with the geometry, not before it.
     this.clear()
     this.coastal = coastal
     this.lights = scene.lights

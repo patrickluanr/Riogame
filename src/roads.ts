@@ -1,4 +1,8 @@
-import { file, read } from './data'
+// Road network data and geometry helpers, shared by the main thread and
+// workers. Tiles use the same 2 km, 40-column grid as data.ts: zone()
+// maps world x/z (origin offset -40000/-24000) to a tile id. Road.kind
+// is 0 surface, 1 bridge, -1 tunnel; tier < 0 is paths, not carriageways.
+import { fetchJson, file, read } from './data'
 export interface Road {
   id: number
   name: string
@@ -23,6 +27,8 @@ type Raw = [number, string, number, number, number, number, number, number[]]
 export const zone = (x: number, z: number) =>
   Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000)
 export const bound = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+// Seeded Park-Miller generator. World content must derive from rng(seed),
+// never Math.random, so rebuilds and workers agree on placement.
 export const rng = (n: number) => {
   let s = (Math.abs(Math.floor(n)) % 2147483646) + 1
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
@@ -208,21 +214,21 @@ export function connect(segments: Segment[]) {
   }
 }
 export const along = (s: Segment) => Math.atan2(s.dx, -s.dz)
+// Tile promises are cached (FIFO, 24); a failed tile load stays failed
+// for the session rather than retrying on every refresh.
 export class Roads {
-  private details = read('/data/streetscape.bin').then(
+  private details = read('data/streetscape.bin').then(
     (buf) =>
       JSON.parse(new TextDecoder().decode(buf)) as Record<number, [number, number, number, number[][]]>,
   )
-  private speed: Promise<Record<number, number>> = read('/data/limites.bin').then((buf) =>
+  private speed: Promise<Record<number, number>> = read('data/limites.bin').then((buf) =>
     JSON.parse(new TextDecoder().decode(buf)),
   )
-  private excluded: Promise<Set<number>> = fetch('/data/overlaps.json')
-    .then((r) => r.json())
-    .then((list) => new Set(list))
+  private excluded: Promise<Set<number>> = fetchJson<number[]>('data/overlaps.json').then(
+    (list) => new Set(list),
+  )
   files = new Map<number, Promise<[IndexedRoad[], Fixture[]]>>()
-  valid: Promise<Set<number>> = fetch('/data/routes.json')
-    .then((r) => r.json())
-    .then((a) => new Set(a))
+  valid: Promise<Set<number>> = fetchJson<number[]>('data/routes.json').then((a) => new Set(a))
   async tile(id: number): Promise<[IndexedRoad[], Fixture[]]> {
     if (!(await this.valid).has(id)) return [[], []]
     if (!this.files.has(id)) {
@@ -255,6 +261,8 @@ export class Roads {
     for (let i = Math.floor((x - radius + 40000) / 2000); i <= Math.floor((x + radius + 40000) / 2000); i++)
       for (let j = Math.floor((z - radius + 24000) / 2000); j <= Math.floor((z + radius + 24000) / 2000); j++)
         requests.push(this.tile(j * 40 + i))
+    // The same way can arrive from several tiles; dedupe by road id so
+    // its segments (and any traffic on them) are built only once.
     const seen = new Set<number>(),
       segments: Segment[] = [],
       items: Fixture[] = []

@@ -5,7 +5,7 @@ type Sample = [number, number, number, number | null]
 export type Deck = [width: number, first: boolean, last: boolean, layer: number, samples: Sample[]]
 let pending: Promise<Record<number, Deck>> | undefined
 export function decks(): Promise<Record<number, Deck>> {
-  return (pending ??= read('/data/decks.bin').then((bytes) => JSON.parse(new TextDecoder().decode(bytes))))
+  return (pending ??= read('data/decks.bin').then((bytes) => JSON.parse(new TextDecoder().decode(bytes))))
 }
 
 // Profile stations belong to the full way, never to a streaming tile.

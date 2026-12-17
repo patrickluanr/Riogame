@@ -1,7 +1,7 @@
 import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
 import { pitch } from './maracana'
-import { read } from './data'
+import { fetchJson, read } from './data'
 import {
   createElement,
   Camera,
@@ -146,9 +146,9 @@ export function interfaceFor(w: World) {
     if (!loading) {
       loading = true
       void Promise.all([
-        fetch('/data/places.json').then((r) => r.json()),
-        read('/data/lojas.bin'),
-        read('/data/espacos.bin'),
+        fetchJson<[string, number, number][]>('data/places.json'),
+        read('data/lojas.bin'),
+        read('data/espacos.bin'),
       ])
         .then(([rows, bytes, outdoor]) => {
           index = rows.concat(

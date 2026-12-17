@@ -3,6 +3,7 @@ import earcut from 'earcut'
 import type { City } from './city'
 import { physical } from './physical'
 import { Batch, type XYZ } from './mesh'
+import { asset } from './data'
 
 type Deck = [rock: number, rings: number[][]]
 type Vessel = [x: number, z: number, kind: number, length: number, bearing: number]
@@ -347,7 +348,7 @@ function level(root: T.Group, x: number, z: number, near: T.Group, far: T.Group,
   root.add(lod)
 }
 export async function marinas(city: City) {
-  const res = await fetch('/data/marina.json')
+  const res = await fetch(asset('data/marina.json'))
   if (!res.ok) return
   const data: Marine = await res.json()
   const root = new T.Group()

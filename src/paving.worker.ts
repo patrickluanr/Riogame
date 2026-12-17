@@ -1,7 +1,7 @@
 import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
 import { roadbed } from './roadbed'
-import { file, elevation } from './data'
+import { fetchJson, file, elevation } from './data'
 import { type Segment, type Road, Roads, at, zone, bound } from './roads'
 import { type Grade, type Strip, gradeAt } from './surface'
 import { pave } from './paving'
@@ -9,7 +9,7 @@ import { Streetscape, type CellRef } from './streetscape'
 import { packets, buffers } from './packets'
 
 const cache = new Map<number, Int16Array>()
-const land = fetch('/data/region.json').then((r) => r.json())
+const land = fetchJson<Record<string, number>>('data/region.json')
 // Keep the sampling lattice fixed in projected meters. A 4x4 patch at a
 // remote bridge end uses exactly the same filter as the street-height grid.
 async function prepare(x: number, z: number, n = 195) {
@@ -63,7 +63,7 @@ async function prepare(x: number, z: number, n = 195) {
   return grade
 }
 type Portals = Record<number, [number, number, boolean, boolean]>
-const mouths: Promise<Portals> = fetch('/data/portals.json').then((r) => r.json())
+const mouths: Promise<Portals> = fetchJson<Portals>('data/portals.json')
 type Profile = { total: number; start: number; end: number } | ReturnType<typeof profile>
 async function deckProfiles(local: Segment[], g: Grade) {
   const [catalog, tunnels] = await Promise.all([decks(), mouths])

@@ -1,5 +1,9 @@
+// Main-thread streaming host: owns the 2 km terrain cells, ranks them in
+// refresh(), and schedules work in stream() across two workers -
+// blocks.worker.ts (buildings) and relief.worker.ts (terrain). Street
+// masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
-import { elevation, file, read } from './data'
+import { asset, elevation, fetchJson, file, read } from './data'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
 
@@ -65,6 +69,11 @@ export class City {
   buildingMat: T.ShaderMaterial
   buildingWorker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
   terrainWorker = new Worker(new URL('./relief.worker.ts', import.meta.url), { type: 'module' })
+  // Failures degrade per cell for the session and never retry: a building
+  // error clears canBuild, a terrain error pins tolerance to 0 (the base
+  // mesh stays), a street error clears canRoad. Replies that arrive after
+  // the cell moved on are dropped by the visible/threshold checks, but
+  // the busy counters must still settle so stream() keeps scheduling.
   constructor(uniforms: Record<string, T.IUniform>) {
     this.shared = uniforms
     this.root.add(this.blocks)
@@ -145,10 +154,12 @@ export class City {
   }
   async init() {
     const [region, horizon, land, building, streets, atlas] = await Promise.all([
-      elevation('/data/region.bin', 2001),
-      elevation('/data/horizon.bin', 1101),
-      ...['region', 'buildings', 'streets'].map((f) => fetch('/data/' + f + '.json').then((r) => r.json())),
-      load.loadAsync('/data/city.webp'),
+      elevation('data/region.bin', 2001),
+      elevation('data/horizon.bin', 1101),
+      fetchJson<Record<string, number>>('data/region.json'),
+      fetchJson<{ cells: Record<string, unknown> }>('data/buildings.json'),
+      fetchJson<number[]>('data/streets.json'),
+      load.loadAsync(asset('data/city.webp')),
     ])
     this.heights = region
     this.atlas = atlas
@@ -185,7 +196,7 @@ export class City {
       })
     }
     const mat = this.mat(0, 0, 1)
-    mat.uniforms.atlas.value = load.load('/data/surrounds.webp', () => (this.changed = true))
+    mat.uniforms.atlas.value = load.load(asset('data/surrounds.webp'), () => (this.changed = true))
     for (let i = 0; i < 11; i++)
       for (let j = 0; j < 9; j++) {
         if (i >= 3 && i < 8 && j >= 3 && j < 6) continue
@@ -311,6 +322,9 @@ export class City {
         d = c.distance
       c.precision =
         d < (street ? 1250 : 2500) && i < 8 ? 3 : d < (street ? 3200 : 5500) && i < 22 ? 8 : Infinity
+      // Goal bands 0/8/15/32 m must match blocks.worker.ts band edges and
+      // the eviction keep values above. Load distances are nearer than
+      // evict distances on purpose: that gap is the hysteresis.
       c.goal =
         d < (street ? 690 : 1300) && i < 6
           ? 0
@@ -411,6 +425,8 @@ export class City {
       if (this.blocks.visible && c.canBuild && !c.cityBusy && this.cityBusy < 2 && c.threshold > c.goal) {
         c.cityBusy = true
         this.cityBusy++
+        // The worker returns only [goal, current threshold): resident
+        // bands are kept and approaching appends the lower bands.
         this.buildingWorker.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
       }
     }

@@ -31,7 +31,7 @@ import {
   trafficPlate,
 } from './furniture'
 import type { Tree } from './trees'
-import { file, read, urbanParcels } from './data'
+import { fetchJson, file, read, urbanParcels } from './data'
 import {
   type Strip,
   type Grade,
@@ -103,9 +103,9 @@ export class Streetscape extends StreetMap {
     this.parcels.set(id, list)
     return list
   }
-  private coverIds: Promise<Set<number>> = fetch('/data/trees.json')
-    .then((r) => r.json())
-    .then((ids) => new Set(ids))
+  private coverIds: Promise<Set<number>> = fetchJson<number[]>('data/trees.json').then(
+    (ids) => new Set(ids),
+  )
   private cover = new Map<number, Uint8Array>()
   private async canopy(x: number, z: number) {
     const points: [number, number, number][] = []
@@ -143,7 +143,7 @@ export class Streetscape extends StreetMap {
   private shopIndex?: Promise<Bucket<Shop>>
   private async loadShops() {
     const grid = new Bucket<Shop>(32)
-    const rows: Shop[] = JSON.parse(new TextDecoder().decode(await read('/data/lojas.bin')))
+    const rows: Shop[] = JSON.parse(new TextDecoder().decode(await read('data/lojas.bin')))
     for (const row of rows) {
       const [x, z] = row
       grid.add(row, x - 23, z - 23, x + 23, z + 23)

@@ -1,0 +1,177 @@
+# Architecture
+
+How Riogame is put together. Start with [AGENTS.md](../AGENTS.md) for commands
+and invariants; user/API docs are in [README.md](../README.md), data provenance
+in [DATA.md](../DATA.md), GLSL in [shaders.md](shaders.md), offline generation
+in [data-pipeline.md](data-pipeline.md), tests/hosting in
+[testing-deployment.md](testing-deployment.md).
+
+## Dependency flow
+
+```
+index.html ──► main ──► World ──┬─► City ──────► blocks worker (buildings)
+                                │        ├─────► relief worker (terrain)
+                                │        └─────► earth/facade materials
+                                ├─► Pilot ─► Ground ─► Avenue ─► paving worker
+                                │                          (streets, facades,
+                                │                           props, collision)
+                                ├─► Forest / Pedestrians / StreetLight / rain
+                                └─► shared uniforms ─► every ShaderMaterial
+ui ──► World/Pilot/Ground          game (window.rio) ──► World
+data (gzip fetch) ◄── workers + City + Roads + Streetscape + UI
+roads/surface/junctions/decks/roadbed: pure geometry, shared by main thread,
+paving worker and Node tests (no DOM/Three.js dependency in the math core)
+```
+
+Key direction rules:
+
+- The road/surface math core is environment-agnostic so the paving worker and
+  Node tests import the same code the game runs. Keep DOM/Three.js out of it.
+- Workers return transferable typed arrays; the main thread only wraps them
+  in `BufferGeometry`/meshes. Geometry construction does not happen on the
+  main thread for streamed content.
+- One shared uniforms object flows from World into City, Avenue, forest,
+  pedestrians and effects; see shaders.md for the registry and the
+  mutate-`.value`-only rule.
+- The public API wraps World; nothing internal depends on the API layer.
+
+## Module table
+
+Every TypeScript module under `src/`, exactly once.
+
+| Module | Role |
+| --- | --- |
+| `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
+| `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
+| `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
+| `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
+| `data.ts` | Tile path helpers, gzip `read()` via `DecompressionStream`, elevation delta decode, building clearance filtering. |
+| `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
+| `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
+| `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
+| `environment.ts` | Weather presets (`climates`), street-light pool texture + lamp points, rain particles. |
+| `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
+| `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
+| `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
+| `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. |
+| `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement. |
+| `instances.ts` | Per-instance frustum/occlusion culling for instanced trees and parked cars, restored for other passes. |
+| `junctions.ts` | Junction corner fillets, curb offsets and corner construction from road strips. |
+| `lojas.ts` | Shop records: brand colours from names, storefront interior category selection. |
+| `main.ts` | Boot: construct World, expose `window.world`/`window.rio`, attach UI, fade loading card. |
+| `maracana.ts` | Modelled Maracanã stadium geometry and fitted pitch frame constants. |
+| `marina.ts` | Waterfront piers/breakwaters/boats/buoys from `marina.json`. |
+| `mesh.ts` | `Batch` geometry builder (position/tint/uv/fx) and `attach()` for packet draw ranges. |
+| `navigation.ts` | Pilot: camera rig, destinations/fast-travel views, pause and mode transitions. |
+| `packets.ts` | Worker-side spatial binning of triangles into draw ranges with exact bounds. |
+| `paving.ts` | Pavement builder: carriageway/sidewalk/curb/crossing geometry and terrain cut polygons. |
+| `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
+| `pedestrians.ts` | Animated instanced pedestrians with skinned-part shader and sidewalk routing. |
+| `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry, sign/shop atlases. |
+| `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
+| `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
+| `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
+| `resolution.ts` | Adaptive render-resolution controller driven by sustained frame cadence. |
+| `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
+| `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
+| `roof.ts` | Hip-roof eligibility/geometry decision for simple near-rectangular surveyed houses (decimetre integers). |
+| `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
+| `showroom.ts` | Storefront interior GLSL (ray-traced room) and aperture packing; Ipanema walk start. |
+| `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
+| `streetMap.ts` | Base class for street layers: footprints, collision/surface queries over strips. |
+| `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
+| `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, collision footprints. |
+| `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
+| `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking. |
+| `trees.ts` | Tree forms/LOD, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
+| `tunnels.ts` | Tunnel liner geometry following deck stations. |
+| `ui.ts` | HUD, radar, pause menu, search/fast travel, touch controls, time/weather controls. |
+| `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
+| `visibility.ts` | Conservative angular wall-occlusion test for culling distant packets. |
+| `world.ts` | Renderer, shared uniforms, sky/sea, frame loop, shadow/reflection/wet passes, weather/time. |
+
+Non-TypeScript source: `src/style.css` (HUD/menu styling), `index.html`
+(canvas, loading card, font/image preloads).
+
+## Frame loop and passes
+
+World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
+
+- Each tick: pilot/player update, external `tick` callbacks, streaming
+  refresh (only after meaningful camera motion), traffic/pedestrian/signal
+  updates at throttled rates (slower under SwiftShader/`slow` detection).
+- A full scene render happens only when the camera moved, streamed content
+  changed (`city.changed`), state is dirty, or an animated system requests
+  redraw (signals, traffic, sky clock, rain…). Otherwise, at most ~30 Hz
+  (400 ms when slow), only the water-only scene is redrawn over the preserved
+  colour/depth buffer — hence `preserveDrawingBuffer: true` + MSAA.
+- Paused with at least one frame drawn: the loop returns early.
+- Adaptive resolution samples sustained cadence and resizes the drawing
+  buffer (CSS/HUD size unchanged); a resize forces a full redraw.
+
+Auxiliary passes, each with its own camera/target and update policy:
+
+| Pass | Target | When | Notes |
+| --- | --- | --- | --- |
+| Sun shadow | Depth texture 1536²/2048² | Scene changed, view shifted/resized, throttled | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
+| Water reflection | 768×448 (scaled) | ~650 ms coastal / 5.5 s inland, or on demand | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
+| Wet-road reflection | ≤640 px wide | Rain/clearing (`weather.y > 0.4`), ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
+| Main | Canvas | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
+
+Signal clock advances continuously (36 s cycle) but only forces redraws at
+phase boundaries. Sky time updates at 8 Hz (slower when slow) to drift clouds.
+
+## Streaming, workers, caches, failure behaviour
+
+Three module workers, all geometry-building, all returning transferables:
+
+- **Buildings** (City → blocks worker): per tile, records sorted by height;
+  request carries `threshold` (goal) and `ceiling` (already resident), worker
+  returns only missing height bands (0/8/15/32 m). Decoded tile cache capped
+  at ~42 tiles. Max 2 concurrent requests.
+- **Terrain** (City → relief worker): fine 5 m tile mesh at tolerance 3/8
+  (Delatin) plus decoded heights for ground queries. LRU of 20 decoded tiles.
+  Max 3 concurrent. Coarse base geometry from the regional grid is always
+  available as fallback.
+- **Streets** (Avenue → paving worker): 384 m radius neighbourhood; refresh
+  triggered after 68 m movement, lead-shifted ahead of a moving car. Builds
+  pavement, facades, props, trees, collision and the terrain cut mask
+  (OffscreenCanvas bitmap when available, else raw cut polygons for the main
+  thread to paint). Elevation cache capped at 16 tiles. One request at a
+  time; a version counter discards stale replies.
+
+City residency policy: cells ranked by distance/direction priority each scan;
+terrain precision, building band goals and street-mask loading are
+distance/altitude dependent; unload uses hysteresis (keep resident through
+small direction changes; evict only lower building bands first). Street
+masks load within 3.4 km (max 2 concurrent), colour tiles with fine terrain.
+
+Failure degradation (by design — a missing layer must not blank the city):
+
+- Worker error (buildings): tile marked `canBuild=false`, warning logged,
+  other layers continue. Terrain error: tolerance pinned, coarse base stays.
+  Street-mask fetch error: `canRoad=false`, distant road paint omitted.
+- Paving-worker error: previous neighbourhood stays live; `ready` unchanged.
+- No OffscreenCanvas 2D: mask painted on main thread from cut polygons.
+- Missing optional data files generally reject only their own layer;
+  `region.bin`/`horizon.bin`/index JSONs/`city.webp` are load-critical
+  (init awaits them).
+
+Unverified: exact behaviour when a worker script itself fails to load
+(module-worker load error path) — not exercised by the test suites.
+
+## Coordinates, tiles, units
+
+- SIRGAS 2000 / UTM 23S (EPSG:31983). `X = easting − 660000`,
+  `Z = 7464000 − northing` (+Z south), `Y` elevation, all metres.
+  Yaw radians clockwise from north. Geographic API latitude-first.
+- Tile grid: 40 columns × 24 rows of 2 km tiles, NW corner (−40000, −24000);
+  id `40j + i`, file `i_j.bin`. Central grid 80×48 km; horizon context
+  176×144 km in 16 km outer meshes. Only populated tiles exist on disk
+  (indexes: `region.json`, `buildings.json`, `streets.json`, `routes.json`,
+  `trees.json`).
+- Fine elevation tile: 401×401 samples at 5 m, quarter-metre Int16,
+  row-wise horizontal deltas. Building records in decimetres (drawn ×0.1).
+  Route coordinates flattened world X/Z metres. See data-pipeline.md.
+- Player surface/obstacle queries are valid within ~230 m of the loaded
+  street centre; outside that they return null (unavailable, not "empty").

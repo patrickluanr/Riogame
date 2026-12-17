@@ -1,3 +1,8 @@
+// CPU geometry builder shared by the main thread and workers; attach()
+// turns worker Packets into meshes. Per-vertex contract consumed by the
+// physical shader: position (vec3), tint (normalized uint8 rgb), uv
+// (vec2), fx (vec2: kind, tag). kind selects the shader material branch;
+// tag is kind-specific data (atlas index, signed width, ...), not an id.
 import * as T from 'three'
 export type XYZ = [number, number, number]
 type Color = number
@@ -43,6 +48,9 @@ export class Batch {
     this.point(...p3, color, kind, 0, v, tag)
     this.ix.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
+  // Applies the shared scratch matrix mtx, set by box/bar/sphere (or the
+  // caller) immediately before; building is not reentrant. Tag is always
+  // 0 here; only point/quad can set one.
   add(g: T.BufferGeometry, c: Color, kind: number) {
     if (g === cube && (kind <= 5 || kind === 23 || kind === 24 || kind === 27 || kind === 29 || kind === 38))
       g = solid

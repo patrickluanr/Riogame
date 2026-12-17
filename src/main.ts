@@ -1,3 +1,7 @@
+// Entry point (main thread). Creates the World on #view, exposes it and the
+// game API as window.world / window.rio, mounts the UI, and fades #loading
+// once the first frame is ready. Keep onReady assigned before init(); an
+// init failure swaps the overlay to an error message instead of a spinner.
 import { game } from './game'
 import './style.css'
 import { World } from './world'
