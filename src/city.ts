@@ -6,6 +6,8 @@ import * as T from 'three'
 import { asset, elevation, fetchJson, file, read } from './data'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
+import { yieldFrame } from './trees'
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 
 type Terrain = T.Mesh<T.BufferGeometry, T.ShaderMaterial>
 interface Cell {
@@ -70,12 +72,84 @@ function sample(a: Int16Array, x: number, z: number, w: number) {
   )
 }
 const load = new T.TextureLoader()
+// KTX2 (Basis) variant of a data texture, falling back to the WebP.
+// Compressed textures cannot use UNPACK_FLIP_Y and the earth shader
+// samples the atlas with 1-uv.y (TextureLoader flipY=true semantics),
+// so the .ktx2 files are encoded vertically flipped to match (as are
+// all material .ktx2 files — see scripts/encodeKtx2.mjs).
+// City has no renderer handle, so probe compressed-format support on
+// a throwaway WebGL2 context and hand KTX2Loader the same
+// extensions interface detectSupport() reads from a renderer.
+let ktx2: KTX2Loader | undefined
+let ktx2Probed = false
+function ktx2Loader(): KTX2Loader | undefined {
+  if (ktx2Probed) return ktx2
+  ktx2Probed = true
+  const gl = document.createElement('canvas').getContext('webgl2')
+  // Without ASTC/ETC2/BC7 the transcoder would silently produce RGBA32
+  // (full VRAM + transcode CPU); the WebP original is strictly better.
+  const compressed =
+    gl?.getExtension('WEBGL_compressed_texture_astc') ||
+    gl?.getExtension('WEBGL_compressed_texture_etc') ||
+    gl?.getExtension('EXT_texture_compression_bptc')
+  if (!gl || !compressed) {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return undefined
+  }
+  // No setTranscoderPath: three r187 resolves basis_transcoder.js/.wasm
+  // via new URL(..., import.meta.url), which Vite emits as hashed
+  // assets beside the bundle (same as physical.ts).
+  ktx2 = new KTX2Loader()
+  const shim = {
+    extensions: {
+      has: (name: string) => !!gl.getExtension(name),
+      get: (name: string) => gl.getExtension(name),
+    },
+  }
+  ktx2.detectSupport(shim as unknown as T.WebGLRenderer)
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  return ktx2
+}
+async function loadAtlas(name: string) {
+  const loader = ktx2Loader()
+  if (loader) {
+    try {
+      // loadAtlas('city') sits on init's critical path: a hung
+      // transcoder fetch/worker must not stall startup forever, so
+      // race it against a timeout and fall back to the WebP. (The
+      // losing load may still complete later; its texture is simply
+      // never used or uploaded.)
+      return await Promise.race([
+        loader.loadAsync(asset(`data/${name}.ktx2`)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('ktx2 load timeout')), 8000),
+        ),
+      ])
+    } catch {
+      // fall through to the WebP original
+    }
+  }
+  return load.loadAsync(asset(`data/${name}.webp`))
+}
 export class City {
   root = new T.Group()
   blocks = new T.Group()
   cells = new Map<number, Cell>()
   heights!: Int16Array
   cityBusy = 0
+  // Building builds in flight: one worker, but builds interleave at
+  // the parcel-fetch await, so a deeper queue overlaps network with
+  // extrusion on many-core devices. Classifier aligned with the
+  // blocks worker's constrained test (cores <= 4 or deviceMemory
+  // <= 4): an 8-core phone reporting 4 GB is constrained there, so
+  // it must not get the desktop queue depth here either - deeper
+  // queueing also bunches geometry-attach replies onto one frame.
+  // deviceMemory unknown (Safari/Firefox) counts as desktop.
+  private buildingCap = (() => {
+    if (typeof navigator === 'undefined') return 2
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+    return navigator.hardwareConcurrency >= 8 && (memory === undefined || memory > 4) ? 4 : 2
+  })()
   landBusy = 0
   streetBusy = 0
   ready = false
@@ -308,7 +382,7 @@ export class City {
       fetchJson<Record<string, number>>('data/region.json'),
       fetchJson<{ cells: Record<string, unknown> }>('data/buildings.json'),
       fetchJson<number[]>('data/streets.json'),
-      load.loadAsync(asset('data/city.webp')),
+      loadAtlas('city'),
     ])
     this.heights = region
     this.atlas = atlas
@@ -345,10 +419,14 @@ export class City {
       })
     }
     const mat = this.mat(0, 0, 1)
-    mat.uniforms.atlas.value = load.load(
-      asset('data/surrounds.webp'),
-      () => (this.changed = true),
-      undefined,
+    // Placeholder atlas until surrounds arrives (KTX2, WebP fallback);
+    // the uniform entry is mutated, never replaced.
+    mat.uniforms.atlas.value = this.atlas
+    loadAtlas('surrounds').then(
+      (tex) => {
+        mat.uniforms.atlas.value = tex
+        this.changed = true
+      },
       (err) => console.warn('surrounds texture failed', err),
     )
     for (let i = 0; i < 11; i++)
@@ -379,6 +457,11 @@ export class City {
   private lastScan = new T.Vector3(Infinity, Infinity, Infinity)
   private lastDirection = new T.Vector3()
   private lastAspect = 0
+  private lastFov = 0
+  // Eviction-side SSE scale (see refresh): expands with sse at once,
+  // shrinks toward it slowly. 0 = uninitialized, snaps on first scan.
+  private evictSse = 0
+  private evictSseAt = 0
   private scanDirection = new T.Vector3()
   private scanMatrix = new T.Matrix4()
   private scanFrustum = new T.Frustum()
@@ -387,16 +470,44 @@ export class City {
     const looking = camera.getWorldDirection(this.scanDirection)
     // The render frustum is still updated every frame. Only re-rank the
     // multi-kilometre streaming cells after meaningful camera motion.
+    // FOV is quantized to 2 degrees: flight FOV lerps continuously with
+    // speed, and an exact-float comparison would defeat this gate and
+    // re-scan every cell every frame while it moves. Gates shift <4%
+    // per 2 degrees, and lastFov only updates on a scan, so cumulative
+    // drift past 2 degrees still re-ranks.
     if (
       pos.distanceToSquared(this.lastScan) < 4 &&
       this.lastDirection.dot(looking) > 0.99991 &&
-      camera.aspect === this.lastAspect
+      camera.aspect === this.lastAspect &&
+      Math.abs(camera.fov - this.lastFov) <= 2
     )
       return
     this.lastScan.copy(pos)
     this.lastDirection.copy(looking)
     this.lastAspect = camera.aspect
+    this.lastFov = camera.fov
     const street = pos.y - this.ground(pos.x, pos.z) < 48
+    // Screen-space-error LOD: the band gates below were tuned as
+    // missing-height/distance ratios (8 m at 690 m, 15 at 1350,
+    // 32 at 2800), i.e. constant projected size at the reference
+    // 50 degree FOV. Scale every gate by tan(ref/2)/tan(fov/2) so
+    // zooming in (flight FOV 50-82, portrait 62) loads detail at the
+    // same projected error instead of the same distance. Rank caps
+    // (i < 6/12/20/40) stay as the hard budget ceiling.
+    const sse = Math.min(1.8, Math.max(0.6, Math.tan((25 * Math.PI) / 180) / Math.tan((camera.fov * Math.PI) / 360)))
+    // Eviction gates use an asymmetric copy of sse. Loading follows
+    // sse immediately (zoom in, detail arrives at once), but the
+    // eviction scale only expands fast and shrinks with an ~8 s time
+    // constant: flight FOV widening with speed would otherwise shrink
+    // keep-gates ~23% and evict bands that deceleration then reloads,
+    // a build/evict cycle distance hysteresis cannot prevent.
+    // evictSse >= sse always, so keep-gates are never nearer than the
+    // load gates they guard.
+    const now = performance.now()
+    if (!this.evictSse || sse >= this.evictSse) this.evictSse = sse
+    else this.evictSse += (sse - this.evictSse) * (1 - Math.exp(-(now - this.evictSseAt) / 8000))
+    this.evictSseAt = now
+    const evict = this.evictSse
     // Keep a thin peripheral strip resident between streaming scans. The
     // render pass still culls to the exact projection on every frame.
     const padded = this.scanMatrix.copy(camera.projectionMatrix)
@@ -441,22 +552,22 @@ export class City {
           // Evict only the lower bands. Hysteresis keeps the skyline intact
           // during a U-turn or while looking across a tile boundary.
           const keep = street
-            ? d > 6350
+            ? d > 6350 * evict
               ? Infinity
-              : d > 3570
+              : d > 3570 * evict
                 ? 32
-                : d > 1920
+                : d > 1920 * evict
                   ? 15
-                  : d > 1120
+                  : d > 1120 * evict
                     ? 8
                     : 0
-            : d > 9450
+            : d > 9450 * evict
               ? Infinity
-              : d > 6110
+              : d > 6110 * evict
                 ? 32
-                : d > 3510
+                : d > 3510 * evict
                   ? 15
-                  : d > 1980
+                  : d > 1980 * evict
                     ? 8
                     : 0
           if (keep === Infinity) this.dropBuildings(c)
@@ -479,18 +590,18 @@ export class City {
       const c = active[i],
         d = c.distance
       c.precision =
-        d < (street ? 1250 : 2500) && i < 8 ? 3 : d < (street ? 3200 : 5500) && i < 22 ? 8 : Infinity
+        d < (street ? 1250 : 2500) * sse && i < 8 ? 3 : d < (street ? 3200 : 5500) * sse && i < 22 ? 8 : Infinity
       // Goal bands 0/8/15/32 m must match blocks.worker.ts band edges and
       // the eviction keep values above. Load distances are nearer than
       // evict distances on purpose: that gap is the hysteresis.
       c.goal =
-        d < (street ? 690 : 1300) && i < 6
+        d < (street ? 690 : 1300) * sse && i < 6
           ? 0
-          : d < (street ? 1350 : 2800) && i < 12
+          : d < (street ? 1350 : 2800) * sse && i < 12
             ? 8
-            : d < (street ? 2800 : 4800) && i < 20
+            : d < (street ? 2800 : 4800) * sse && i < 20
               ? 15
-              : d < (street ? 4900 : 8600) && i < 40
+              : d < (street ? 4900 : 8600) * sse && i < 40
                 ? 32
                 : Infinity
     }
@@ -544,9 +655,38 @@ export class City {
     this.streetBusy++
     c.streetBusy = true
     try {
-      const pixels = new Uint8Array(await read(file('streets', c.id)))
+      const src = new Uint8Array(await read(file('streets', c.id)))
       if (!c.visible) return
-      const t = (c.street = new T.DataTexture(pixels, 2000, 2000, T.RedFormat))
+      // Validate before indexing: a truncated tile would otherwise
+      // read undefined past the end and silently produce a black
+      // mask (NaN >> 2 === 0) instead of failing into canRoad=false.
+      if (src.length !== 2000 * 2000) throw new Error(`street mask ${c.id}: ${src.length} bytes`)
+      // Source mask is 2000x2000 (1 m/px coverage); box-average to
+      // 1000x1000 (2 m/px). The shader samples by tile UV
+      // ((P-corner)/2000), so alignment is unchanged; averaging
+      // preserves total road coverage, edges soften by ~1 m.
+      // Resident cost per cell: 5.3 -> 1.3 MB with mips. The 1M-px
+      // filter is time-sliced in row blocks (~2 ms slices, two masks
+      // may slice concurrently) so it cannot hitch the frame the
+      // fetch lands on.
+      const pixels = new Uint8Array(1000 * 1000)
+      let sliceStart = performance.now()
+      for (let y = 0; y < 1000; y++) {
+        if (y && y % 64 === 0 && performance.now() - sliceStart > 2) {
+          await yieldFrame()
+          sliceStart = performance.now()
+        }
+        const row = y * 4000
+        for (let x = 0; x < 1000; x++) {
+          const i = row + x * 2
+          pixels[y * 1000 + x] = (src[i] + src[i + 1] + src[i + 2000] + src[i + 2001] + 2) >> 2
+        }
+      }
+      // Slicing widens the async gap: the cell may have left range
+      // (dropStreets only acts on a resident texture, so it cannot
+      // cancel this load). Discard rather than resurrect a far mask.
+      if (!c.visible || c.distance > 4150) return
+      const t = (c.street = new T.DataTexture(pixels, 1000, 1000, T.RedFormat))
       t.magFilter = T.LinearFilter
       t.minFilter = T.LinearMipmapLinearFilter
       t.generateMipmaps = true
@@ -623,7 +763,7 @@ export class City {
         this.blocks.visible &&
         c.canBuild &&
         !c.cityBusy &&
-        this.cityBusy < 2 &&
+        this.cityBusy < this.buildingCap &&
         c.threshold > c.goal &&
         this.ensureWorker(this.buildingSlot, () => this.spawnBuildingWorker())
       ) {
