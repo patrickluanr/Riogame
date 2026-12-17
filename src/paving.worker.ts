@@ -1,1 +1,212 @@
-aW1wb3J0IHsgZm9vdHdheXMgfSBmcm9tICcuL3V0aWxpdGllcycKaW1wb3J0IHsgd29ya2VyTWFzayB9IGZyb20gJy4vc3RyZWV0TWFzaycKaW1wb3J0IHsgZGVja3MsIHByb2ZpbGUgfSBmcm9tICcuL2RlY2tzJwppbXBvcnQgeyByb2FkYmVkIH0gZnJvbSAnLi9yb2FkYmVkJwppbXBvcnQgeyBmZXRjaEpzb24sIGZpbGUsIGVsZXZhdGlvbiB9IGZyb20gJy4vZGF0YScKaW1wb3J0IHsgdHlwZSBTZWdtZW50LCB0eXBlIFJvYWQsIFJvYWRzLCB6b25lLCBib3VuZCB9IGZyb20gJy4vcm9hZHMnCmltcG9ydCB7IHR5cGUgR3JhZGUsIHR5cGUgU3RyaXAsIGdyYWRlQXQgfSBmcm9tICcuL3N1cmZhY2UnCmltcG9ydCB7IHBhdmUgfSBmcm9tICcuL3BhdmluZycKaW1wb3J0IHsgU3RyZWV0c2NhcGUsIHR5cGUgQ2VsbFJlZiB9IGZyb20gJy4vc3RyZWV0c2NhcGUnCmltcG9ydCB7IHBhY2tldHMsIGJ1ZmZlcnMgfSBmcm9tICcuL3BhY2tldHMnCgovLyBEZXZpY2UtY2xhc3MgY2FjaGUgY2FwOiBsb3ctY29yZSAvIGxvdy1tZW1vcnkgZGV2aWNlcyByZXRhaW4gZmV3ZXIKLy8gZGVjb2RlZCBsYW5kIHRpbGVzOyBkZXNrdG9wIGNhcCB1bmNoYW5nZWQuCmNvbnN0IGNvbnN0cmFpbmVkID0KICB0eXBlb2YgbmF2aWdhdG9yICE9PSAndW5kZWZpbmVkJyAmJgogICgobmF2aWdhdG9yLmhhcmR3YXJlQ29uY3VycmVuY3kgfHwgOCkgPD0gNCB8fAogICAgKChuYXZpZ2F0b3IgYXMgTmF2aWdhdG9yICYgeyBkZXZpY2VNZW1vcnk/OiBudW1iZXIgfSkuZGV2aWNlTWVtb3J5ID8/IDgpIDw9IDQpCmNvbnN0IGNhY2hlQ2FwID0gY29uc3RyYWluZWQgPyAxMCA6IDE2CmNvbnN0IGNhY2hlID0gbmV3IE1hcDxudW1iZXIsIEludDE2QXJyYXk+KCkKY29uc3QgY2FjaGVQZW5kaW5nID0gbmV3IE1hcDxudW1iZXIsIFByb21pc2U8SW50MTZBcnJheT4+KCkKLy8gQ2F0YWxvZ3VlIHByb21pc2VzIHJlc2V0IG9uIHJlamVjdCBzbyB0aGUgbmV4dCBidWlsZCByZXRyaWVzIGluc3RlYWQgb2YKLy8gb25lIHRyYW5zaWVudCBmYWlsdXJlIGRpc2FibGluZyB0aGUgd29ya2VyIGZvciB0aGUgc2Vzc2lvbi4KY29uc3QgcmV0cnlhYmxlID0gPFQ+KGxvYWQ6ICgpID0+IFByb21pc2U8VD4pID0+IHsKICBsZXQgcGVuZGluZzogUHJvbWlzZTxUPiB8IHVuZGVmaW5lZAogIHJldHVybiAoKSA9PgogICAgKHBlbmRpbmcgPz89IGxvYWQoKS5jYXRjaCgoZXJyb3IpID0+IHsKICAgICAgcGVuZGluZyA9IHVuZGVmaW5lZAogICAgICB0aHJvdyBlcnJvcgogICAgfSkpCn0KY29uc3QgbGFuZCA9IHJldHJ5YWJsZSgoKSA9PiBmZXRjaEpzb248UmVjb3JkPHN0cmluZywgbnVtYmVyPj4oJ2RhdGEvcmVnaW9uLmpzb24nKSkKLy8gS2VlcCB0aGUgc2FtcGxpbmcgbGF0dGljZSBmaXhlZCBpbiBwcm9qZWN0ZWQgbWV0ZXJzLiBBIDR4NCBwYXRjaCBhdCBhCi8vIHJlbW90ZSBicmlkZ2UgZW5kIHVzZXMgZXhhY3RseSB0aGUgc2FtZSBmaWx0ZXIgYXMgdGhlIHN0cmVldC1oZWlnaHQgZ3JpZC4KYXN5bmMgZnVuY3Rpb24gcHJlcGFyZSh4OiBudW1iZXIsIHo6IG51bWJlciwgbiA9IDE5NSkgewogIGNvbnN0IGV4dGVudCA9IChuIC0gMSkgKiA1LAogICAgbWFyZ2luID0gTWF0aC5mbG9vcigobiAtIDEpIC8gMikgKiA1LAogICAgbGVmdCA9IE1hdGguZmxvb3IoeCAvIDUpICogNSAtIG1hcmdpbiwKICAgIHRvcCA9IE1hdGguZmxvb3IoeiAvIDUpICogNSAtIG1hcmdpbgogIGNvbnN0IHJlZ2lvbiA9IGF3YWl0IGxhbmQoKQogIGNvbnN0IGNlbGxzID0gbmV3IFNldChbCiAgICB6b25lKGxlZnQsIHRvcCksCiAgICB6b25lKGxlZnQgKyBleHRlbnQsIHRvcCksCiAgICB6b25lKGxlZnQsIHRvcCArIGV4dGVudCksCiAgICB6b25lKGxlZnQgKyBleHRlbnQsIHRvcCArIGV4dGVudCksCiAgXSkKICBhd2FpdCBQcm9taXNlLmFsbCgKICAgIFsuLi5jZWxsc10ubWFwKGFzeW5jIChrKSA9PiB7CiAgICAgIGlmICghcmVnaW9uW2tdKSByZXR1cm4KICAgICAgY29uc3QgY3VycmVudCA9IGNhY2hlLmdldChrKQogICAgICBpZiAoY3VycmVudCkgewogICAgICAgIGNhY2hlLmRlbGV0ZShrKQogICAgICAgIGNhY2hlLnNldChrLCBjdXJyZW50KQogICAgICAgIHJldHVybgogICAgICB9CiAgICAgIGxldCBsb2FkaW5nID0gY2FjaGVQZW5kaW5nLmdldChrKQogICAgICBpZiAoIWxvYWRpbmcpIHsKICAgICAgICBsb2FkaW5nID0gZWxldmF0aW9uKGZpbGUoJ2xhbmQnLCBrKSwgNDAxKS5maW5hbGx5KCgpID0+IGNhY2hlUGVuZGluZy5kZWxldGUoaykpCiAgICAgICAgY2FjaGVQZW5kaW5nLnNldChrLCBsb2FkaW5nKQogICAgICB9CiAgICAgIGNhY2hlLnNldChrLCBhd2FpdCBsb2FkaW5nKQogICAgfSksCiAgKQogIGNvbnN0IHJhdyA9IG5ldyBGbG9hdDMyQXJyYXkobiAqIG4pCiAgZm9yIChsZXQgaiA9IDA7IGogPCBuOyBqKyspCiAgICBmb3IgKGxldCBpID0gMDsgaSA8IG47IGkrKykgewogICAgICBjb25zdCB1ID0gbGVmdCArIGkgKiA1LAogICAgICAgIHYgPSB0b3AgKyBqICogNQogICAgICBjb25zdCBoID0gY2FjaGUuZ2V0KHpvbmUodSwgdikpCiAgICAgIGlmIChoKQogICAgICAgIHJhd1tpICsgaiAqIG5dID0gMC4yNSAqIE1hdGgubWF4KDAsIGhbKCh1ICsgNDAwMDApICUgMjAwMCkgLyA1ICsgKCgodiArIDI0MDAwKSAlIDIwMDApIC8gNSkgKiA0MDFdKQogICAgfQogIGNvbnN0IGdyYWRlOiBHcmFkZSA9IHsgeDogbGVmdCwgejogdG9wLCBuLCB2YWx1ZXM6IHJhdy5zbGljZSgpIH0KICBmb3IgKGxldCBqID0gMTsgaiA8IG4gLSAxOyBqKyspCiAgICBmb3IgKGxldCBpID0gMTsgaSA8IG4gLSAxOyBpKyspIHsKICAgICAgY29uc3QgayA9IGogKiBuICsgaQogICAgICBjb25zdCBhdmVyYWdlID0KICAgICAgICAocmF3W2tdICogNCArCiAgICAgICAgICAyICogKHJhd1trICsgMV0gKyByYXdbayAtIDFdICsgcmF3W2sgLSBuXSArIHJhd1trICsgbl0pICsKICAgICAgICAgIHJhd1trIC0gbiAtIDFdICsKICAgICAgICAgIHJhd1trIC0gbiArIDFdICsKICAgICAgICAgIHJhd1trICsgbiAtIDFdICsKICAgICAgICAgIHJhd1trICsgbiArIDFdKSAvCiAgICAgICAgMTYKICAgICAgZ3JhZGUudmFsdWVzW2tdID0gTWF0aC5tYXgoMC4wOCwgYm91bmQoYXZlcmFnZSwgcmF3W2tdIC0gMC44LCByYXdba10gKyAwLjgpICsgMC4wNTgpCiAgICB9CiAgcmV0dXJuIGdyYWRlCn0KdHlwZSBQb3J0YWxzID0gUmVjb3JkPG51bWJlciwgW251bWJlciwgbnVtYmVyLCBib29sZWFuLCBib29sZWFuXT4KY29uc3QgbW91dGhzID0gcmV0cnlhYmxlKCgpID0+IGZldGNoSnNvbjxQb3J0YWxzPignZGF0YS9wb3J0YWxzLmpzb24nKSkKdHlwZSBQcm9maWxlID0geyB0b3RhbDogbnVtYmVyOyBzdGFydDogbnVtYmVyOyBlbmQ6IG51bWJlciB9IHwgUmV0dXJuVHlwZTx0eXBlb2YgcHJvZmlsZT4KYXN5bmMgZnVuY3Rpb24gZGVja1Byb2ZpbGVzKGxvY2FsOiBTZWdtZW50W10sIGc6IEdyYWRlKSB7CiAgY29uc3QgW2NhdGFsb2csIHR1bm5lbHNdID0gYXdhaXQgUHJvbWlzZS5hbGwoW2RlY2tzKCksIG1vdXRocygpXSkKICBjb25zdCBwYXRocyA9IG5ldyBTZXQ8Um9hZD4oKSwKICAgIGFuY2hvcnMgPSBuZXcgTWFwPHN0cmluZywgbnVtYmVyPigpCiAgZm9yIChjb25zdCBzIG9mIGxvY2FsKSBpZiAocy5yb2FkLmtpbmQgPT09IDEgfHwgKHMucm9hZC5raW5kIDwgMCAmJiBzLnJvYWQudGllciA+IDApKSBwYXRocy5hZGQocy5yb2FkKQogIGFzeW5jIGZ1bmN0aW9uIGhlaWdodCh4OiBudW1iZXIsIHo6IG51bWJlcikgewogICAgaWYgKHggPj0gZy54ICsgNSAmJiB6ID49IGcueiArIDUgJiYgeCA8IGcueCArIDUgKiAoZy5uIC0gMikgJiYgeiA8IGcueiArIDUgKiAoZy5uIC0gMikpCiAgICAgIHJldHVybiBncmFkZUF0KGcsIHgsIHopCiAgICBjb25zdCBpZCA9IHggKyAnLCcgKyB6CiAgICBsZXQgdmFsdWUgPSBhbmNob3JzLmdldChpZCkKICAgIGlmICh2YWx1ZSA9PT0gdW5kZWZpbmVkKSB7CiAgICAgIHZhbHVlID0gZ3JhZGVBdChhd2FpdCBwcmVwYXJlKHgsIHosIDQpLCB4LCB6KQogICAgICBhbmNob3JzLnNldChpZCwgdmFsdWUpCiAgICB9CiAgICByZXR1cm4gdmFsdWUKICB9CiAgY29uc3QgcHJvZmlsZXMgPSBuZXcgTWFwPG51bWJlciwgUHJvZmlsZT4oKQogIGZvciAoY29uc3QgciBvZiBwYXRocykgewogICAgaWYgKHIua2luZCA9PT0gMSAmJiBjYXRhbG9nW3IuaWRdKSB7CiAgICAgIGNvbnN0IGxpbmUgPSBwcm9maWxlKHIsIGNhdGFsb2dbci5pZF0pCiAgICAgIHIubGF5ZXIgPSBsaW5lLmxheWVyCiAgICAgIHIuam9pblN0YXJ0ID0gIWxpbmUuZmlyc3QKICAgICAgci5qb2luRW5kID0gIWxpbmUubGFzdAogICAgICByLnBvcnRhbHMgPSBbbGluZS5hdCgwKSwgbGluZS5hdChsaW5lLnRvdGFsKV0KICAgICAgcHJvZmlsZXMuc2V0KHIuaWQsIGxpbmUpCiAgICAgIGNvbnRpbnVlCiAgICB9CiAgICBjb25zdCB2ID0gci5wb2ludHMKICAgIGxldCB0b3RhbCA9IDAKICAgIGZvciAobGV0IGogPSAyOyBqIDwgdi5sZW5ndGg7IGogKz0gMikgdG90YWwgKz0gTWF0aC5oeXBvdCh2W2pdIC0gdltqIC0gMl0sIHZbaiArIDFdIC0gdltqIC0gMV0pCiAgICBpZiAoci5raW5kID09PSAtMSAmJiB0dW5uZWxzW3IuaWRdKSB7CiAgICAgIGNvbnN0IFtzdGFydCwgZW5kLCBhLCBiXSA9IHR1bm5lbHNbci5pZF0KICAgICAgci5qb2luU3RhcnQgPSAhYQogICAgICByLmpvaW5FbmQgPSAhYgogICAgICByLnBvcnRhbHMgPSBbc3RhcnQsIGVuZF0KICAgICAgcHJvZmlsZXMuc2V0KHIuaWQsIHsgdG90YWwsIHN0YXJ0LCBlbmQgfSkKICAgICAgY29udGludWUKICAgIH0KICAgIGNvbnN0IHN0YXJ0ID0gYXdhaXQgaGVpZ2h0KHZbMF0sIHZbMV0pLAogICAgICBlbmQgPSBhd2FpdCBoZWlnaHQodlt2Lmxlbmd0aCAtIDJdLCB2W3YubGVuZ3RoIC0gMV0pCiAgICByLnBvcnRhbHMgPSBbc3RhcnQsIGVuZF0KICAgIHByb2ZpbGVzLnNldChyLmlkLCB7IHRvdGFsLCBzdGFydCwgZW5kIH0pCiAgfQogIHJldHVybiBwcm9maWxlcwp9CmNvbnN0IGRlY2sgPSAoczogU2VnbWVudCwgcHJvZmlsZT86IFByb2ZpbGUpID0+IHsKICBjb25zdCBuID0gTWF0aC5tYXgoMSwgTWF0aC5jZWlsKHMubGVuZ3RoIC8gNSkpLAogICAgaGVpZ2h0cyA9IFtdCiAgaWYgKHByb2ZpbGUpIHsKICAgIGZvciAobGV0IGkgPSAwOyBpIDw9IG47IGkrKykgewogICAgICBjb25zdCBzdGF0aW9uID0gcy5vZmZzZXQgKyAocy5sZW5ndGggKiBpKSAvIG4KICAgICAgaWYgKCdhdCcgaW4gcHJvZmlsZSkgaGVpZ2h0cy5wdXNoKHByb2ZpbGUuYXQoc3RhdGlvbikpCiAgICAgIGVsc2UgewogICAgICAgIGNvbnN0IHsgc3RhcnQsIGVuZCwgdG90YWwgfSA9IHByb2ZpbGUKICAgICAgICAvLyBQb3J0YWxzIGFscmVhZHkgZW5jb2RlIHRoZSBzYW1wbGVkIGdyYWRlLiBBIHNpbnVzb2lkYWwgZGlwIHBlcgogICAgICAgIC8vIHNwbGl0IHdheSBhZGRlZCB1cCB0byBlbGV2ZW4gcGVyY2VudCBzbG9wZSBhdCBlYWNoIGludGVybmFsIGpvaW4uCiAgICAgICAgY29uc3QgdCA9IGJvdW5kKHN0YXRpb24gLyBNYXRoLm1heCgwLjAwMSwgdG90YWwpLCAwLCAxKQogICAgICAgIGhlaWdodHMucHVzaChzdGFydCArIChlbmQgLSBzdGFydCkgKiB0KQogICAgICB9CiAgICB9CiAgfQogIHJldHVybiB7IC4uLnMsIGhlaWdodHMgfQp9Cgpjb25zdCBzdHJlZXRzID0gbmV3IFN0cmVldHNjYXBlKCksCiAgcm9hZHMgPSBuZXcgUm9hZHMoKQpzdHJlZXRzLnRlcnJhaW4gPSAoeCwgeikgPT4gewogIGNvbnN0IHZhbHVlcyA9IGNhY2hlLmdldCh6b25lKHgsIHopKQogIGlmICghdmFsdWVzKSByZXR1cm4gMAogIGNvbnN0IHUgPSAoKHggKyA0MDAwMCkgJSAyMDAwKSAvIDUsCiAgICB2ID0gKCh6ICsgMjQwMDApICUgMjAwMCkgLyA1CiAgY29uc3QgaSA9IE1hdGguZmxvb3IodSksCiAgICBqID0gTWF0aC5mbG9vcih2KSwKICAgIGsgPSBpICsgNDAxICogaiwKICAgIGR4ID0gdSAtIGksCiAgICBkeiA9IHYgLSBqCiAgcmV0dXJuIE1hdGgubWF4KAogICAgMCwKICAgIDAuMjUgKgogICAgICAoKHZhbHVlc1trXSAqICgxIC0gZHgpICsgdmFsdWVzW2sgKyAxXSAqIGR4KSAqICgxIC0gZHopICsKICAgICAgICAodmFsdWVzW2sgKyA0MDFdICogKDEgLSBkeCkgKyB2YWx1ZXNbayArIDQwMl0gKiBkeCkgKiBkeiksCiAgKQp9CmFzeW5jIGZ1bmN0aW9uIGJ1aWxkKHg6IG51bWJlciwgejogbnVtYmVyLCBjZWxsczogQ2VsbFJlZltdKSB7CiAgY29uc3QgW2csIGxvY2FsLCBtYXBdID0gYXdhaXQgUHJvbWlzZS5hbGwoWwogICAgcHJlcGFyZSh4LCB6KSwKICAgIHJvYWRzLmxvY2FsKHgsIHosIDM4NCksCiAgICBzdHJlZXRzLnByZXBhcmUoY2VsbHMsIHgsIHopLAogIF0pCiAgZm9vdHdheXMobG9jYWwuc2VnbWVudHMsIG1hcC5zdXJ2ZXksIHgsIHopCiAgY29uc3QgYnJpZGdlcyA9IGF3YWl0IGRlY2tQcm9maWxlcyhsb2NhbC5zZWdtZW50cywgZykKICBjb25zdCByYXcgPSByb2FkYmVkKGcsIGxvY2FsLnNlZ21lbnRzKQogIGNvbnN0IHNlZ21lbnRzOiBTdHJpcFtdID0gbG9jYWwuc2VnbWVudHMKICAgIC5maWx0ZXIoKHMpID0+IHMucm9hZC5raW5kID49IDAgfHwgcy5yb2FkLnRpZXIgPiAwKQogICAgLm1hcCgocykgPT4gZGVjayhzLCBicmlkZ2VzLmdldChzLnJvYWQuaWQpKSkKICBjb25zdCBwYXZlbWVudCA9IHBhdmUoc2VnbWVudHMsIGxvY2FsLml0ZW1zLCBnLCByYXcpCiAgY29uc3QgZ2VvID0gcGFja2V0cyhwYXZlbWVudCwgMTA0KQogIGNvbnN0IHNjZW5lID0gc3RyZWV0cy5idWlsZCh4LCB6LCBzZWdtZW50cywgbG9jYWwuaXRlbXMsIGcsIHBhdmVtZW50LCBtYXApCiAgLy8gQSBmdWxsIGFyZWEgb2YgcmFpc2VkIERUTSBwb3N0cyBjYW5ub3QgY29udGFpbiBuZWFyIHNlYS1sZXZlbCB3YXRlci4KICBjb25zdCBjb2FzdGFsID0gZy52YWx1ZXMuc29tZSgoaCkgPT4gaCA8IDAuMjUpCiAgd2hpbGUgKGNhY2hlLnNpemUgPiBjYWNoZUNhcCkgY2FjaGUuZGVsZXRlKGNhY2hlLmtleXMoKS5uZXh0KCkudmFsdWUhKQogIGNvbnN0IGJpdG1hcCA9IHdvcmtlck1hc2soeCwgeiwgc2VnbWVudHMsIHBhdmVtZW50LmN1dHMsIHNjZW5lLmNvdXJ0cykKICByZXR1cm4geyBnLCBzZWdtZW50cywgZ2VvLCBzY2VuZSwgY29hc3RhbCwgYml0bWFwLCBjdXRzOiBiaXRtYXAgPyBuZXcgRmxvYXQzMkFycmF5KDApIDogcGF2ZW1lbnQuY3V0cyB9Cn0KZXhwb3J0IHR5cGUgUm9hZFRpbGUgPSBBd2FpdGVkPFJldHVyblR5cGU8dHlwZW9mIGJ1aWxkPj4Kc2VsZi5vbm1lc3NhZ2UgPSBhc3luYyAoeyBkYXRhIH06IHsgZGF0YTogeyB4OiBudW1iZXI7IHo6IG51bWJlcjsgY2VsbHM6IENlbGxSZWZbXSB9IH0pID0+IHsKICB0cnkgewogICAgY29uc3QgdGlsZSA9IGF3YWl0IGJ1aWxkKGRhdGEueCwgZGF0YS56LCBkYXRhLmNlbGxzKQogICAgc2VsZi5wb3N0TWVzc2FnZSh0aWxlLCB7CiAgICAgIHRyYW5zZmVyOiBbCiAgICAgICAgLi4uYnVmZmVycyh0aWxlLmdlbyksCiAgICAgICAgLi4uYnVmZmVycyh0aWxlLnNjZW5lLnByb3BzKSwKICAgICAgICAuLi5idWZmZXJzKHRpbGUuc2NlbmUuZmFjYWRlcyksCiAgICAgICAgdGlsZS5nLnZhbHVlcy5idWZmZXIsCiAgICAgICAgdGlsZS5jdXRzLmJ1ZmZlciwKICAgICAgICAuLi4odGlsZS5iaXRtYXAgPyBbdGlsZS5iaXRtYXBdIDogW10pLAogICAgICBdLAogICAgfSkKICB9IGNhdGNoIChlKSB7CiAgICBzZWxmLnBvc3RNZXNzYWdlKHsgZXJyb3I6IFN0cmluZyhlKSB9KQogIH0KfQo=
+import { footways } from './utilities'
+import { workerMask } from './streetMask'
+import { decks, profile } from './decks'
+import { roadbed } from './roadbed'
+import { fetchJson, file, elevation } from './data'
+import { type Segment, type Road, Roads, zone, bound } from './roads'
+import { type Grade, type Strip, gradeAt } from './surface'
+import { pave } from './paving'
+import { Streetscape, type CellRef } from './streetscape'
+import { packets, buffers } from './packets'
+
+// Device-class cache cap: low-core / low-memory devices retain fewer
+// decoded land tiles; desktop cap unchanged.
+const constrained =
+  typeof navigator !== 'undefined' &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4)
+const cacheCap = constrained ? 10 : 16
+const cache = new Map<number, Int16Array>()
+const cachePending = new Map<number, Promise<Int16Array>>()
+// Catalogue promises reset on reject so the next build retries instead of
+// one transient failure disabling the worker for the session.
+const retryable = <T>(load: () => Promise<T>) => {
+  let pending: Promise<T> | undefined
+  return () =>
+    (pending ??= load().catch((error) => {
+      pending = undefined
+      throw error
+    }))
+}
+const land = retryable(() => fetchJson<Record<string, number>>('data/region.json'))
+// Keep the sampling lattice fixed in projected meters. A 4x4 patch at a
+// remote bridge end uses exactly the same filter as the street-height grid.
+async function prepare(x: number, z: number, n = 195) {
+  const extent = (n - 1) * 5,
+    margin = Math.floor((n - 1) / 2) * 5,
+    left = Math.floor(x / 5) * 5 - margin,
+    top = Math.floor(z / 5) * 5 - margin
+  const region = await land()
+  const cells = new Set([
+    zone(left, top),
+    zone(left + extent, top),
+    zone(left, top + extent),
+    zone(left + extent, top + extent),
+  ])
+  await Promise.all(
+    [...cells].map(async (k) => {
+      if (!region[k]) return
+      const current = cache.get(k)
+      if (current) {
+        cache.delete(k)
+        cache.set(k, current)
+        return
+      }
+      let loading = cachePending.get(k)
+      if (!loading) {
+        loading = elevation(file('land', k), 401).finally(() => cachePending.delete(k))
+        cachePending.set(k, loading)
+      }
+      cache.set(k, await loading)
+    }),
+  )
+  const raw = new Float32Array(n * n)
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const u = left + i * 5,
+        v = top + j * 5
+      const h = cache.get(zone(u, v))
+      if (h)
+        raw[i + j * n] = 0.25 * Math.max(0, h[((u + 40000) % 2000) / 5 + (((v + 24000) % 2000) / 5) * 401])
+    }
+  const grade: Grade = { x: left, z: top, n, values: raw.slice() }
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i
+      const average =
+        (raw[k] * 4 +
+          2 * (raw[k + 1] + raw[k - 1] + raw[k - n] + raw[k + n]) +
+          raw[k - n - 1] +
+          raw[k - n + 1] +
+          raw[k + n - 1] +
+          raw[k + n + 1]) /
+        16
+      grade.values[k] = Math.max(0.08, bound(average, raw[k] - 0.8, raw[k] + 0.8) + 0.058)
+    }
+  return grade
+}
+type Portals = Record<number, [number, number, boolean, boolean]>
+const mouths = retryable(() => fetchJson<Portals>('data/portals.json'))
+type Profile = { total: number; start: number; end: number } | ReturnType<typeof profile>
+async function deckProfiles(local: Segment[], g: Grade) {
+  const [catalog, tunnels] = await Promise.all([decks(), mouths()])
+  const paths = new Set<Road>(),
+    anchors = new Map<string, number>()
+  for (const s of local) if (s.road.kind === 1 || (s.road.kind < 0 && s.road.tier > 0)) paths.add(s.road)
+  async function height(x: number, z: number) {
+    if (x >= g.x + 5 && z >= g.z + 5 && x < g.x + 5 * (g.n - 2) && z < g.z + 5 * (g.n - 2))
+      return gradeAt(g, x, z)
+    const id = x + ',' + z
+    let value = anchors.get(id)
+    if (value === undefined) {
+      value = gradeAt(await prepare(x, z, 4), x, z)
+      anchors.set(id, value)
+    }
+    return value
+  }
+  const profiles = new Map<number, Profile>()
+  for (const r of paths) {
+    if (r.kind === 1 && catalog[r.id]) {
+      const line = profile(r, catalog[r.id])
+      r.layer = line.layer
+      r.joinStart = !line.first
+      r.joinEnd = !line.last
+      r.portals = [line.at(0), line.at(line.total)]
+      profiles.set(r.id, line)
+      continue
+    }
+    const v = r.points
+    let total = 0
+    for (let j = 2; j < v.length; j += 2) total += Math.hypot(v[j] - v[j - 2], v[j + 1] - v[j - 1])
+    if (r.kind === -1 && tunnels[r.id]) {
+      const [start, end, a, b] = tunnels[r.id]
+      r.joinStart = !a
+      r.joinEnd = !b
+      r.portals = [start, end]
+      profiles.set(r.id, { total, start, end })
+      continue
+    }
+    const start = await height(v[0], v[1]),
+      end = await height(v[v.length - 2], v[v.length - 1])
+    r.portals = [start, end]
+    profiles.set(r.id, { total, start, end })
+  }
+  return profiles
+}
+const deck = (s: Segment, profile?: Profile) => {
+  const n = Math.max(1, Math.ceil(s.length / 5)),
+    heights = []
+  if (profile) {
+    for (let i = 0; i <= n; i++) {
+      const station = s.offset + (s.length * i) / n
+      if ('at' in profile) heights.push(profile.at(station))
+      else {
+        const { start, end, total } = profile
+        // Portals already encode the sampled grade. A sinusoidal dip per
+        // split way added up to eleven percent slope at each internal join.
+        const t = bound(station / Math.max(0.001, total), 0, 1)
+        heights.push(start + (end - start) * t)
+      }
+    }
+  }
+  return { ...s, heights }
+}
+
+const streets = new Streetscape(),
+  roads = new Roads()
+streets.terrain = (x, z) => {
+  const values = cache.get(zone(x, z))
+  if (!values) return 0
+  const u = ((x + 40000) % 2000) / 5,
+    v = ((z + 24000) % 2000) / 5
+  const i = Math.floor(u),
+    j = Math.floor(v),
+    k = i + 401 * j,
+    dx = u - i,
+    dz = v - j
+  return Math.max(
+    0,
+    0.25 *
+      ((values[k] * (1 - dx) + values[k + 1] * dx) * (1 - dz) +
+        (values[k + 401] * (1 - dx) + values[k + 402] * dx) * dz),
+  )
+}
+async function build(x: number, z: number, cells: CellRef[]) {
+  const [g, local, map] = await Promise.all([
+    prepare(x, z),
+    roads.local(x, z, 384),
+    streets.prepare(cells, x, z),
+  ])
+  footways(local.segments, map.survey, x, z)
+  const bridges = await deckProfiles(local.segments, g)
+  const raw = roadbed(g, local.segments)
+  const segments: Strip[] = local.segments
+    .filter((s) => s.road.kind >= 0 || s.road.tier > 0)
+    .map((s) => deck(s, bridges.get(s.road.id)))
+  const pavement = pave(segments, local.items, g, raw)
+  const geo = packets(pavement, 104)
+  const scene = streets.build(x, z, segments, local.items, g, pavement, map)
+  // A full area of raised DTM posts cannot contain near sea-level water.
+  const coastal = g.values.some((h) => h < 0.25)
+  while (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
+  const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
+  return { g, segments, geo, scene, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
+}
+export type RoadTile = Awaited<ReturnType<typeof build>>
+self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
+  try {
+    const tile = await build(data.x, data.z, data.cells)
+    self.postMessage(tile, {
+      transfer: [
+        ...buffers(tile.geo),
+        ...buffers(tile.scene.props),
+        ...buffers(tile.scene.facades),
+        tile.g.values.buffer,
+        tile.cuts.buffer,
+        ...(tile.bitmap ? [tile.bitmap] : []),
+      ],
+    })
+  } catch (e) {
+    self.postMessage({ error: String(e) })
+  }
+}
