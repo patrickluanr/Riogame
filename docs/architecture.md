@@ -56,7 +56,7 @@ Every TypeScript module under `src/`, exactly once.
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
 | `environment.ts` | Weather presets (`climates`), street-light pool texture + lamp points, rain particles. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
-| `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (inverted pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
+| `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `audio.ts` | Synthesized flight audio: engine, prop, wind, stall horn and impact sounds; no audio assets. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
