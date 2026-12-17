@@ -10,6 +10,7 @@ import { marinas } from './marina'
 import { Visibility } from './visibility'
 import { Forest } from './trees'
 import { surfaces } from './physical'
+import { asset } from './data'
 import { details } from './details'
 import * as T from 'three'
 import { City } from './city'
@@ -124,7 +125,7 @@ export class World {
     this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     this.uniforms.shadowMapRio.value = this.shadow.depthTexture
     this.uniforms.mirror.value = this.mirror.texture
-    this.uniforms.shore.value = new T.TextureLoader().load('/data/shore.png', () => (this.dirty = true))
+    this.uniforms.shore.value = new T.TextureLoader().load(asset('data/shore.png'), () => (this.dirty = true))
     const skyMat = new T.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: vertex,
