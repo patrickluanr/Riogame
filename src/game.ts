@@ -38,15 +38,26 @@ export function game(world: World) {
         speed: ground.speed,
         gear: ground.gear,
         camera: ground.flying
-          ? ground.flight.nose
-            ? 'nose'
-            : 'chase'
+          ? ground.flight.view
           : ground.driving
             ? ground.hood
               ? 'hood'
               : 'chase'
             : ground.mode || 'loading',
         street: ground.street,
+        flight: ground.flying
+          ? {
+              state: ground.flight.state,
+              agl: ground.flight.agl,
+              vspeed: ground.flight.vspeed,
+              throttle: ground.flight.throttle,
+              bank: ground.flight.bank,
+              pitch: ground.flight.pitch,
+              stall: ground.flight.stall,
+              health: ground.flight.health,
+              warning: ground.flight.warning,
+            }
+          : undefined,
         loaded: ground.flying ? world.city.ready : local(x, z),
       }
     },
