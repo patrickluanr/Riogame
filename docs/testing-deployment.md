@@ -28,6 +28,7 @@ no network.
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
 | `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
+| `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling. |
 | `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (22 forms), storefront materials. |
 
 Playwright suites (Python; `pip install playwright`; run against preview
@@ -180,6 +181,45 @@ together, or leave both out. Do not simply delete `sw.js` from the
 deploy — a 404 on the update check leaves the old worker in control
 indefinitely.
 
+## Textures (KTX2), FSR upscale, perf params
+
+Static textures (all of `public/materials/` plus `public/data/city.webp`
+and `surrounds.webp`) ship KTX2/Basis variants beside the originals,
+encoded offline by `node scripts/encodeKtx2.mjs [--force] [name ...]`
+(name filters scope a re-encode, e.g. `--force city surrounds`; a full
+`--force` run takes ~45 min). ETC1S for albedo/atlases/sky/city/surrounds,
+UASTC for normal maps; every `.ktx2` is baked vertically flipped
+(compressed textures cannot flipY, while the originals load with
+`flipY=true`; the earth shader additionally samples city/surrounds with
+`1-uv.y`). Dead sources nothing loads (`foliage`, `opacity`, `grass_n`,
+`marble_n`) are skipped by the script.
+At runtime the loaders (`src/physical.ts`, `src/city.ts`) try `.ktx2`
+first — transcoded to ASTC/ETC2/BC7 per GPU — and fall back to the
+original JPG/WebP inside the same slot on any failure (missing file,
+transcoder unavailable, or no ASTC/ETC2/BC7 support, where transcoding
+would silently produce RGBA32; the city atlas load also times out to
+WebP after 8 s so a hung transcoder cannot stall init). Re-run the script
+after replacing a source texture; a stale `.ktx2` is a visual bug, a
+missing one is only a memory regression.
+
+Presentation: the scene renders into a retained MSAA target at the
+dynamic render resolution and is upscaled to the canvas with FSR 1
+(EASU+RCAS, `src/fsr.ts`); `?fsr=0` disables the upscale (bilinear blit,
+canvas tracks render resolution). The retained target replaces
+`preserveDrawingBuffer` for water-only frames.
+
+Perf measurement: `?perf` lazy-loads `src/perf.ts` (frame percentiles/
+hitches, long tasks from a single entry type — `long-animation-frame`
+preferred over `longtask` so the same jank is not double-counted, no
+buffered backfill — 1 Hz session log with tap-to-copy JSON including
+world CPU buckets, scene render size and true render ratio, and GPU
+timer queries; draw counts in the overlay/export are last-pass
+(present) counts, not scene draws). Pass-disable A/B switches for
+measuring individual passes on a real device (they ride along with
+`?perf`): `?noShadow`, `?noMirror`, `?noWet`, and `?ratio=<0.5–2>`
+(or `?ratio=full`) to pin the render-resolution ratio — an alias of
+`?resolution=`, which wins if both are present. `?perf=0` disables.
+
 ## Performance constants (tune with evidence, not vibes)
 
 | Constant | Value | Where |
@@ -191,7 +231,7 @@ indefinitely.
 | Shadow map | 2048² (1536² narrow screens), radius 240–6600 m | World |
 | Reflection targets | water 768×448→≤900×650; wet ≤640 px wide | World |
 | Reflection cadence | water 650 ms coastal / 5.5 s inland; wet ~85 ms moving | World |
-| Render resolution | start 1.5× coarse-pointer, range 1×–device (cap 2×) | resolution controller |
+| Render resolution | start 1.25× coarse-pointer, floor 0.75×, cap min(device, 2×, ~2.2 Mpx); FSR 1 upscale to presentation (`?fsr=0` off) | resolution controller / `src/fsr.ts` |
 | Camera | fov 49 (62 portrait), near 1, far 145000 | World |
 | Cut-mask span / size | 798 m / 1024² | streetMask |
 | Signal cycle | 36 s, two phases | physical shader + World clock |

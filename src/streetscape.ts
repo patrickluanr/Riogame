@@ -51,6 +51,27 @@ import {
 import { StreetMap, type Footprint } from './streetMap'
 import { packets } from './packets'
 export type CellRef = { id: number; canBuild: boolean; x: number; z: number }
+// Content key for the shop/sign atlases, computed here in the worker so
+// the main thread compares two short strings instead of JSON.stringify-ing
+// every name on each rebuild. Two independent 32-bit hashes (FNV-1a and
+// djb2) plus the item count make an accidental collision negligible; the
+// hashed fields are exactly what writeShops/writeSigns read (name + kind
+// for shops, the label for signs), in slot order.
+function atlasKey(parts: Iterable<string>, count: number) {
+  let fnv = 0x811c9dc5,
+    djb = 5381
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i++) {
+      const c = part.charCodeAt(i)
+      fnv = Math.imul(fnv ^ c, 0x01000193)
+      djb = (Math.imul(djb, 33) ^ c) | 0
+    }
+    // Part separator so field boundaries cannot alias ("ab"+"c" vs "a"+"bc").
+    fnv = Math.imul(fnv ^ 0, 0x01000193)
+    djb = Math.imul(djb, 33) | 0
+  }
+  return count + ':' + (fnv >>> 0).toString(36) + ':' + (djb >>> 0).toString(36)
+}
 type Parked = [number, number, number, number, number, number]
 export class Streetscape extends StreetMap {
   cells = new Map<number, CellRef>()
@@ -820,6 +841,11 @@ export class Streetscape extends StreetMap {
       parked,
       signs,
       names,
+      signsKey: atlasKey(signs, signs.length),
+      namesKey: atlasKey(
+        names.flatMap(([, , name, kind]) => [name, kind]),
+        names.length,
+      ),
       lights: this.lights,
       windows,
       fixed: this.fixed,

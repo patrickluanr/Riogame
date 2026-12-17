@@ -2,6 +2,7 @@ import { paintPlates } from './plates'
 import { showroom } from './showroom'
 import { branding, type Shop } from './lojas'
 import * as T from 'three'
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import { atmosphere } from './shaders'
 import { asset } from './data'
 const vertex = /*glsl*/ `
@@ -624,39 +625,114 @@ type TextureSlot = {
   attempts: number
   waiters: Set<() => void>
   configure?: (texture: T.Texture) => void
+  // Set once the .ktx2 variant has failed (missing file, transcoder
+  // error, unsupported GPU format): retries then go straight to the
+  // original JPG/WebP/PNG instead of re-404ing every attempt.
+  ktx2Failed?: boolean
 }
 const textureSlots = new Map<string, TextureSlot>()
 const textureWarned = new Set<string>()
+// KTX2/Basis variants live beside the originals (materials/<name>.ktx2,
+// same ?v= stamp via asset()). ETC1S/UASTC transcode in a worker to
+// ASTC on Mali/Apple, BC7 on desktop, ETC2 on older Android: the
+// ~272 MB RGBA8 texture floor drops to roughly a quarter and fragment
+// texture bandwidth with it. Any failure — file not encoded yet, WASM
+// transcoder unavailable, no supported compressed format — falls back
+// to the original image inside the same slot attempt, so the entry
+// machinery and its retry/backoff contract are unchanged.
+let ktx2Loader: KTX2Loader | undefined
+let ktx2Usable: boolean | undefined
+function ktx2(): KTX2Loader | undefined {
+  if (ktx2Usable !== undefined) return ktx2Usable ? ktx2Loader : undefined
+  ktx2Usable = false
+  try {
+    // detectSupport() only reads renderer.extensions.has/get, so probe
+    // a throwaway WebGL2 context instead of changing surfaces()'s
+    // signature (world.ts constructs the renderer after surfaces()).
+    // The probe context is released immediately; the real renderer
+    // exposes the same extension set on the same GPU.
+    const canvas = document.createElement('canvas')
+    const gl = canvas.getContext('webgl2')
+    if (!gl) return undefined
+    // Without ASTC/ETC2/BC7 the transcoder would silently fall back to
+    // RGBA32 — full RGBA8 VRAM plus transcode CPU, worse than just
+    // loading the originals. Treat that as KTX2-unusable.
+    const compressed =
+      gl.getExtension('WEBGL_compressed_texture_astc') ||
+      gl.getExtension('WEBGL_compressed_texture_etc') ||
+      gl.getExtension('EXT_texture_compression_bptc')
+    if (!compressed) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      console.warn('KTX2 unavailable (no ASTC/ETC2/BC7), using original textures')
+      return undefined
+    }
+    const extensions = {
+      has: (name: string) => gl.getExtension(name) !== null,
+      get: (name: string) => gl.getExtension(name),
+    }
+    const loader = new KTX2Loader()
+    // No setTranscoderPath: three r187 resolves basis_transcoder.js/.wasm
+    // via new URL(..., import.meta.url), which Vite emits as hashed
+    // assets beside the bundle — no public/ copies to keep in sync.
+    loader.detectSupport({ extensions } as Parameters<KTX2Loader['detectSupport']>[0])
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    ktx2Loader = loader
+    ktx2Usable = true
+    return loader
+  } catch (err) {
+    console.warn('KTX2 unavailable, using original textures', err)
+    return undefined
+  }
+}
+const ktx2Url = (url: string) => url.replace(/\.(jpe?g|webp|png)(\?|$)/i, '.ktx2$2')
 function loadSlot(url: string, slot: TextureSlot) {
   if (slot.loading || slot.loaded) return
   slot.loading = true
   slot.attempts++
-  const texture = new T.TextureLoader().load(
-    url,
-    () => {
-      slot.loading = false
-      slot.loaded = true
-      slot.entry.value = texture
-      slot.placeholder?.dispose()
-      slot.placeholder = undefined
-      for (const waiter of slot.waiters) waiter()
-      slot.waiters.clear()
-    },
-    undefined,
-    (err) => {
-      slot.loading = false
-      if (!textureWarned.has(url)) {
-        textureWarned.add(url)
-        console.warn('material texture failed', url, err)
-      }
+  const succeed = (texture: T.Texture) => {
+    slot.loading = false
+    slot.loaded = true
+    slot.configure?.(texture)
+    slot.entry.value = texture
+    slot.placeholder?.dispose()
+    slot.placeholder = undefined
+    for (const waiter of slot.waiters) waiter()
+    slot.waiters.clear()
+  }
+  const fail = (err: unknown) => {
+    slot.loading = false
+    if (!textureWarned.has(url)) {
+      textureWarned.add(url)
+      console.warn('material texture failed', url, err)
+    }
+    // Retry into the same entry with backoff; waiters stay queued so
+    // their onLoaded still fires when a retry finally lands.
+    if (slot.attempts < 4)
+      setTimeout(() => loadSlot(url, slot), 2000 * slot.attempts)
+  }
+  const loadOriginal = () => {
+    const texture = new T.TextureLoader().load(url, () => succeed(texture), undefined, (err) => {
       texture.dispose()
-      // Retry into the same entry with backoff; waiters stay queued so
-      // their onLoaded still fires when a retry finally lands.
-      if (slot.attempts < 4)
-        setTimeout(() => loadSlot(url, slot), 2000 * slot.attempts)
+      fail(err)
+    })
+    slot.configure?.(texture)
+  }
+  const loader = slot.ktx2Failed ? undefined : ktx2()
+  if (!loader) {
+    loadOriginal()
+    return
+  }
+  loader.load(
+    ktx2Url(url),
+    (texture) => succeed(texture),
+    undefined,
+    () => {
+      // Missing .ktx2 (not yet encoded) or transcoder failure: mark
+      // the slot and fall back within this same attempt.
+      slot.ktx2Failed = true
+      loadOriginal()
     },
   )
-  slot.configure?.(texture)
 }
 function textureEntry(
   url: string,
@@ -692,10 +768,15 @@ function textureEntry(
 // instead of orphaning the placeholder in existing materials. Until
 // then shop windows sample the placeholder, no worse than the
 // incomplete-texture black they showed while loading eagerly.
-function lazyShopTexture(url: string, onLoaded: () => void) {
+function lazyTexture(
+  url: string,
+  onLoaded: () => void,
+  placeholderColor: [number, number, number, number] = [24, 24, 24, 255],
+  configure?: (texture: T.Texture) => void,
+) {
   let slot = textureSlots.get(url)
   if (!slot) {
-    const placeholder = new T.DataTexture(new Uint8Array([24, 24, 24, 255]), 1, 1)
+    const placeholder = new T.DataTexture(new Uint8Array(placeholderColor), 1, 1)
     placeholder.needsUpdate = true
     slot = {
       entry: { value: placeholder },
@@ -704,16 +785,19 @@ function lazyShopTexture(url: string, onLoaded: () => void) {
       loaded: false,
       attempts: 0,
       waiters: new Set(),
+      configure,
     }
     textureSlots.set(url, slot)
     const start = () => loadSlot(url, slot!)
     if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 1500 })
     else setTimeout(start, 500)
   }
+  if (configure) slot.configure = configure
   if (slot.loaded) onLoaded()
   else slot.waiters.add(onLoaded)
   return slot.entry
 }
+const lazyShopTexture = (url: string, onLoaded: () => void) => lazyTexture(url, onLoaded)
 export function surfaces(onLoaded: () => void) {
   const result: Record<string, T.IUniform> = {}
   // Generic Portuguese storefront categories, with no claim about occupants.
@@ -751,8 +835,27 @@ export function surfaces(onLoaded: () => void) {
     c.fillRect(18, y - 44, 4, 88)
     c.fillRect(1002, y - 44, 4, 88)
   })
-  const signs = new T.CanvasTexture(atlas)
+  // shopAtlas is white text on black and the shader reads only .r
+  // (physical fragment, k 27.5-28.5), and nothing rewrites this canvas
+  // after surfaces() — writeShops targets localShops. Upload it as
+  // single-channel R8 (11.2 -> 2.8 MB VRAM): extract the red channel
+  // bottom-row-first to reproduce CanvasTexture's flipY=true sampling
+  // with a DataTexture (flipY=false), same trick as loadShore.
+  // streetAtlas stays RGBA: its icons sample .rgb + .a and writeSigns
+  // repaints the canvas per neighbourhood.
+  const pixels = c.getImageData(0, 0, 1024, 2048).data
+  const red = new Uint8Array(1024 * 2048)
+  for (let y = 0; y < 2048; y++) {
+    const src = (2047 - y) * 1024 * 4
+    const dst = y * 1024
+    for (let x = 0; x < 1024; x++) red[dst + x] = pixels[src + x * 4]
+  }
+  const signs = new T.DataTexture(red, 1024, 2048, T.RedFormat)
   signs.anisotropy = 8
+  signs.minFilter = T.LinearMipmapLinearFilter
+  signs.magFilter = T.LinearFilter
+  signs.generateMipmaps = true
+  signs.needsUpdate = true
   result.shopAtlas = { value: signs }
   const local = document.createElement('canvas')
   local.width = 1536
@@ -789,17 +892,27 @@ export function surfaces(onLoaded: () => void) {
     'marble',
     'brick',
   ]) {
-    result[name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')] =
-      textureEntry(asset('materials/' + name + '.jpg'), onLoaded, (texture) => {
-        texture.wrapS = texture.wrapT = T.RepeatWrapping
-        texture.anisotropy = name === 'sky' ? 1 : 4
-        if (name === 'sky') {
-          // skySample() reads textureLod(skyTex, uv, 0.) only (shaders.ts),
-          // so the mip chain is pure VRAM waste on a 4096x2048 texture.
-          texture.generateMipmaps = false
-          texture.minFilter = T.LinearFilter
-        }
-      })
+    const configure = (texture: T.Texture) => {
+      texture.wrapS = texture.wrapT = T.RepeatWrapping
+      texture.anisotropy = name === 'sky' ? 1 : 4
+      if (name === 'sky') {
+        // skySample() reads textureLod(skyTex, uv, 0.) only (shaders.ts),
+        // so the mip chain is pure VRAM waste on a 4096x2048 texture.
+        // A KTX2 sky carries its own mips; LinearFilter still samples
+        // level 0 only, and the compressed chain is small.
+        texture.generateMipmaps = false
+        texture.minFilter = T.LinearFilter
+      }
+    }
+    const key =
+      name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')
+    // Normal maps (~5.4 MB of JPG) only perturb lighting; deferring
+    // them to idle behind a flat-normal placeholder takes them off
+    // the startup critical path like the shop atlases. Shading is
+    // briefly flatter, never wrong-coloured.
+    result[key] = name.endsWith('_n')
+      ? lazyTexture(asset('materials/' + name + '.jpg'), onLoaded, [128, 128, 255, 255], configure)
+      : textureEntry(asset('materials/' + name + '.jpg'), onLoaded, configure)
   }
   return result
 }

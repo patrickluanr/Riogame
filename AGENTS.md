@@ -56,7 +56,9 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),
   `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
-  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts`, `src/relief.ts`.
+  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts`, `src/relief.ts`,
+  `src/fsr.ts` (FSR 1 upscale + retained scene target),
+  `src/perf.ts` (`?perf` instrumentation, lazy-loaded).
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
   buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.
 - Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance filter).
@@ -96,9 +98,12 @@ Every module, one line each: docs/architecture.md.
   `EffectComposer`, no sRGB output conversion. Raw `ShaderMaterial`s ignore
   renderer tone mapping anyway; the palette is authored display-referred and
   the single tone grade is `grade()` inside `aerial()` in `src/shaders.ts`
-  (see docs/shaders.md). Renderer keeps `antialias: true` (MSAA) and
-  `preserveDrawingBuffer: true` (`src/world.ts`) — the render-on-demand loop
-  reuses the preserved buffer for water-only frames.
+  (see docs/shaders.md). The scene renders into a retained MSAA target
+  (`src/fsr.ts`) presented with FSR 1 EASU+RCAS upscale (`?fsr=0` disables);
+  the default framebuffer keeps `antialias: false` and
+  `preserveDrawingBuffer: false` (`src/world.ts`) — the retained target's
+  colour+depth is what water-only frames redraw over. Do not re-enable
+  preserve/MSAA on the canvas.
 - **One shared uniforms object:** `World.uniforms` (`src/world.ts`) is spread
   into every material; entries are shared `{value}` objects, so mutate
   `.value`, never replace an entry after materials exist. Per-material extras
@@ -142,6 +147,18 @@ Every module, one line each: docs/architecture.md.
   base) so revisited tiles load from disk; it must be served from the
   same base path as the app, and registration failure must never block
   startup. Policy/kill switch: docs/testing-deployment.md.
+- Static textures ship as KTX2/Basis (`.ktx2` beside the originals in
+  `public/materials/` + `public/data/city.ktx2`/`surrounds.ktx2`, encoded by
+  `node scripts/encodeKtx2.mjs [--force] [name ...]`); loaders try KTX2
+  first and fall back to the original JPG/WebP on any failure, so a
+  missing/stale `.ktx2` degrades, never breaks; GPUs without
+  ASTC/ETC2/BC7 also get the originals (RGBA32 transcode would be worse).
+  ALL `.ktx2` files are encoded vertically flipped — compressed textures
+  cannot flipY, while the originals load with `flipY=true`, so an
+  unflipped encode renders mirrored in V (sky/atlases visibly wrong);
+  city/surrounds additionally feed a shader sampling `1-uv.y`. The script
+  handles the flip, do not "fix" it. Re-run the script after replacing a
+  source texture.
 - WebGL 2 + hardware acceleration required; no server-side code, tokens or
   remote tiles at runtime. Checklist: docs/testing-deployment.md.
 

@@ -35,6 +35,31 @@ export function interfaceFor(w: World) {
   const p = w.pilot,
     g = p.ground,
     hud = el('hud')
+  // ?perf instrumentation lives in its own chunk, loaded only when the flag
+  // is present: normal play pays no rAF/observer/DOM cost for it. The
+  // context callback reads live state (mode, buffer size, renderer counts)
+  // for the overlay and the 1 Hz session log; see src/perf.ts.
+  const perfParam = new URLSearchParams(location.search).get('perf')
+  if (perfParam !== null && perfParam !== '0' && perfParam.toLowerCase() !== 'false')
+    void import('./perf').then(({ startPerfMonitor }) =>
+      startPerfMonitor(() => {
+        const canvas = w.renderer.domElement
+        const info = w.renderer.info
+        return {
+          mode: g.mode,
+          paused: p.paused,
+          speedKmh: Math.abs(g.speed) * 3.6,
+          buffer: [canvas.width, canvas.height],
+          css: [canvas.clientWidth, canvas.clientHeight],
+          dpr: devicePixelRatio,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
+          // Scene render size, true render ratio, world CPU buckets and
+          // last-pass (present) draw counts come from world itself.
+          ...w.perfSnapshot(),
+        }
+      }),
+    )
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
