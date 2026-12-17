@@ -1,1 +1,73 @@
-Ly8gU2VyaWFsaXNlZCBzaG9wIHJvdyBmcm9tIGxvamFzLmJpbjogd29ybGQgcG9zaXRpb24sIGRpc3BsYXkgbmFtZSwgT1NNIGtpbmQuCmV4cG9ydCB0eXBlIFNob3AgPSBbeDogbnVtYmVyLCB6OiBudW1iZXIsIG5hbWU6IHN0cmluZywga2luZDogc3RyaW5nXQpleHBvcnQgZnVuY3Rpb24gYnJhbmRpbmcoWywgLCBuYW1lLCBraW5kXTogU2hvcCk6IFtiYWNrZ3JvdW5kOiBudW1iZXIsIGZvcmVncm91bmQ6IG51bWJlcl0gewogIGNvbnN0IG4gPSBuYW1lCiAgICAubm9ybWFsaXplKCdORkQnKQogICAgLnJlcGxhY2UoL1tcdTAzMDAtXHUwMzZmXS9nLCAnJykKICAgIC50b0xvd2VyQ2FzZSgpCiAgaWYgKC9iYW5jbyBkbyBicmFzaWwvLnRlc3QobikpIHJldHVybiBbMHhmZmRiMDAsIDB4MTM0NmEzXQogIGlmICgvaXRhdS8udGVzdChuKSkgcmV0dXJuIFsweGY0NjUwMCwgMHhmZmZmZmZdCiAgaWYgKC9kcm9nYSByYWlhfHBhY2hlY298YnJhZGVzY298c2FudGFuZGVyfGFtZXJpY2FuYXN8aGFiaWJ8Ym9ic3xoYXZhaWFuYXN8Y2FzYSAmIHZpZGVvfHNwb2xldG8vLnRlc3QobikpCiAgICByZXR1cm4gWzB4YzgxOTI4LCAweGZmZmZmZl0KICBpZiAoL2Ryb2dhc21pbHxjYWl4YSBlY29ub21pY2F8XmNhaXhhJC8udGVzdChuKSkgcmV0dXJuIFsweDAwNjZhNCwgMHhmZmZhZmFdCiAgaWYgKC96b25hIHN1bHxob3J0aWZydXRpfF5iciR8cGV0cm9icmFzfGJvdGljYXJpby8udGVzdChuKSkgcmV0dXJuIFsweDAwNjU0NCwgMHhmZmZhZjBdCiAgaWYgKC9tY2RvbmFsZHxidXJnZXIga2luZy8udGVzdChuKSkgcmV0dXJuIFsweDk4MWExOCwgMHhmZmNiMjBdCiAgaWYgKC9wYW8gZGUgYWN1Y2FyLy50ZXN0KG4pKSByZXR1cm4gWzB4NDQ3NTJjLCAweGZmZmZmZl0KICBpZiAoL2Ryb2dhcmlhIHNhbyBwYXVsb3x2ZW5hbmNpby8udGVzdChuKSkgcmV0dXJuIFsweDE5M2U3MSwgMHhmZmZmZmZdCiAgaWYgKGtpbmQgPT09ICdwaGFybWFjeScpIHJldHVybiBbMHhhOTIwMmIsIDB4ZmZmZmZmXQogIGlmIChraW5kID09PSAnYmFuaycpIHJldHVybiBbMHgyMDRkODMsIDB4ZmZmZmZmXQogIGlmIChraW5kID09PSAnYmVhdXR5JyB8fCBraW5kID09PSAnY2xvdGhlcycgfHwga2luZCA9PT0gJ2pld2VscnknKSByZXR1cm4gWzB4MzAyNzI4LCAweGY0ZTJjOV0KICBpZiAoa2luZCA9PT0gJ2NhZmUnIHx8IGtpbmQgPT09ICdiYWtlcnknKSByZXR1cm4gWzB4NmQzOTI1LCAweGZmZWFjM10KICByZXR1cm4gW1sweDBhNTc1NywgMHhiMzNiMjEsIDB4MjMzNTRjLCAweDQzMzEyOSwgMHgyMjYwNDYsIDB4M2IyZTQ1XVtuYW1lLmNoYXJDb2RlQXQoMCkgJSA2XSwgMHhmZmY4ZTldCn0KCi8vIFJvdy1tYWpvciBzbG90cyBpbiB0aGUgdHdvIGdlbmVyYXRlZCBpbnRlcmlvciBzaGVldHMuIE5laWdoYm91cmluZyByZXRhaWwKLy8gY2F0ZWdvcmllcyBzaGFyZSBhIGxheW91dCB3aGVyZSB0aGUgdmlzaWJsZSBmaXh0dXJlcyBhcmUgc2ltaWxhci4KY29uc3Qgcm9vbXM6IFJlY29yZDxzdHJpbmcsIG51bWJlcj4gPSB7CiAgYmFrZXJ5OiAwLAogIHBoYXJtYWN5OiAxLAogIHB1YjogMiwKICBiYXI6IDIsCiAgYm9va3M6IDMsCiAgY2FmZTogNSwKICBmYXN0X2Zvb2Q6IDYsCiAgc3VwZXJtYXJrZXQ6IDcsCiAgY29udmVuaWVuY2U6IDcsCiAgZmxvcmlzdDogOCwKICBraW9zazogOSwKICBncmVlbmdyb2NlcjogMTAsCiAgaWNlX2NyZWFtOiAxMiwKICBjbG90aGVzOiAxMywKICByZXN0YXVyYW50OiAxNCwKICBoYWlyZHJlc3NlcjogMTUsCiAgYmFuazogMTYsCiAgYmljeWNsZTogMTcsCiAgaGFyZHdhcmU6IDE4LAogIGJlYXV0eTogMTksCiAgcGV0OiAyMCwKICBzaG9lczogMjEsCiAgZnVybml0dXJlOiAyMiwKICBvcHRpY2lhbjogMjMsCiAgbW9iaWxlX3Bob25lOiAyNCwKICBlbGVjdHJvbmljczogMjQsCiAgbGF1bmRyeTogMjUsCiAgamV3ZWxyeTogMjYsCiAgc3BvcnRzOiAyNywKICBjb3NtZXRpY3M6IDI4LAogIG1hbGw6IDI5LAogIGRlcGFydG1lbnRfc3RvcmU6IDI5LAogIHZhcmlldHlfc3RvcmU6IDcsCiAgYnV0Y2hlcjogMzAsCiAgYmV2ZXJhZ2VzOiAzMSwKfQpleHBvcnQgZnVuY3Rpb24gaW50ZXJpb3Ioc2hvcDogU2hvcCB8IHVuZGVmaW5lZCwgY2F0ZWdvcnk6IG51bWJlcikgewogIGlmICghc2hvcCkgcmV0dXJuIGNhdGVnb3J5CiAgY29uc3QgWywgLCBuYW1lLCBraW5kXSA9IHNob3AKICBpZiAoWydmYXN0X2Zvb2QnLCAncmVzdGF1cmFudCcsICdjYWZlJywgJ2tpb3NrJ10uaW5jbHVkZXMoa2luZCkpIHsKICAgIGlmICgvcGl6emF8cGl6emFyaWEvaS50ZXN0KG5hbWUpKSByZXR1cm4gMTEKICAgIGlmICgvYcOnYVtpw61dfHN1Y298dml0YW1pbmEvaS50ZXN0KG5hbWUpKSByZXR1cm4gNAogICAgaWYgKC9zb3J2ZXRlfGdlbGF0by9pLnRlc3QobmFtZSkpIHJldHVybiAxMgogICAgaWYgKC9jb2NvXGIvaS50ZXN0KG5hbWUpKSByZXR1cm4gOQogIH0KICByZXR1cm4gcm9vbXNba2luZF0gPz8gY2F0ZWdvcnkKfQo=
+// Serialised shop row from lojas.bin: world position, display name, OSM kind.
+export type Shop = [x: number, z: number, name: string, kind: string]
+export function branding([, , name, kind]: Shop): [background: number, foreground: number] {
+  const n = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+  if (/banco do brasil/.test(n)) return [0xffdb00, 0x1346a3]
+  if (/itau/.test(n)) return [0xf46500, 0xffffff]
+  if (/droga raia|pacheco|bradesco|santander|americanas|habib|bobs|havaianas|casa & video|spoleto/.test(n))
+    return [0xc81928, 0xffffff]
+  if (/drogasmil|caixa economica|^caixa$/.test(n)) return [0x0066a4, 0xfffafa]
+  if (/zona sul|hortifruti|^br$|petrobras|boticario/.test(n)) return [0x006544, 0xfffaf0]
+  if (/mcdonald|burger king/.test(n)) return [0x981a18, 0xffcb20]
+  if (/pao de acucar/.test(n)) return [0x44752c, 0xffffff]
+  if (/drogaria sao paulo|venancio/.test(n)) return [0x193e71, 0xffffff]
+  if (kind === 'pharmacy') return [0xa9202b, 0xffffff]
+  if (kind === 'bank') return [0x204d83, 0xffffff]
+  if (kind === 'beauty' || kind === 'clothes' || kind === 'jewelry') return [0x302728, 0xf4e2c9]
+  if (kind === 'cafe' || kind === 'bakery') return [0x6d3925, 0xffeac3]
+  return [[0x0a5757, 0xb33b21, 0x23354c, 0x433129, 0x226046, 0x3b2e45][name.charCodeAt(0) % 6], 0xfff8e9]
+}
+
+// Row-major slots in the two generated interior sheets. Neighbouring retail
+// categories share a layout where the visible fixtures are similar.
+const rooms: Record<string, number> = {
+  bakery: 0,
+  pharmacy: 1,
+  pub: 2,
+  bar: 2,
+  books: 3,
+  cafe: 5,
+  fast_food: 6,
+  supermarket: 7,
+  convenience: 7,
+  florist: 8,
+  kiosk: 9,
+  greengrocer: 10,
+  ice_cream: 12,
+  clothes: 13,
+  restaurant: 14,
+  hairdresser: 15,
+  bank: 16,
+  bicycle: 17,
+  hardware: 18,
+  beauty: 19,
+  pet: 20,
+  shoes: 21,
+  furniture: 22,
+  optician: 23,
+  mobile_phone: 24,
+  electronics: 24,
+  laundry: 25,
+  jewelry: 26,
+  sports: 27,
+  cosmetics: 28,
+  mall: 29,
+  department_store: 29,
+  variety_store: 7,
+  butcher: 30,
+  beverages: 31,
+}
+export function interior(shop: Shop | undefined, category: number) {
+  if (!shop) return category
+  const [, , name, kind] = shop
+  if (['fast_food', 'restaurant', 'cafe', 'kiosk'].includes(kind)) {
+    if (/pizza|pizzaria/i.test(name)) return 11
+    if (/aça[ií]|suco|vitamina/i.test(name)) return 4
+    if (/sorvete|gelato/i.test(name)) return 12
+    if (/coco\b/i.test(name)) return 9
+  }
+  return rooms[kind] ?? category
+}
