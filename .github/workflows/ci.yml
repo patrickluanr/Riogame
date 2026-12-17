@@ -1,0 +1,106 @@
+name: CI
+
+# Fast verification on every PR and on pushes to main. Feature-branch pushes
+# without a PR intentionally do not run CI (avoids duplicate PR runs);
+# use workflow_dispatch for a manual run on any branch.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: this workflow only reads the repo. It never pushes,
+# comments, or publishes, so no write scopes are granted.
+permissions:
+  contents: read
+
+# Superseded PR runs are cancelled; runs on main / manual dispatch are not,
+# so every merged commit keeps a complete verification record.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: verify (docs, types, tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24 # keep in sync with .nvmrc and package.json engines
+          cache: npm
+
+      - name: Install exact dependencies
+        run: npm ci
+
+      # Run first, on its own, so a docs failure is attributed clearly and
+      # fails fast. `npm test` below re-runs it as part of the test script.
+      - name: Check documentation consistency
+        run: npm run check:docs
+
+      - name: Type-check and run Node test suites
+        run: npm test
+
+      # Not part of `npm test`; simulates vehicle controls and exercises
+      # tree LOD forms and storefront materials (see README.md).
+      - name: Run vehicle-controls simulation
+        run: node --experimental-transform-types tests/controls.js
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Sanity-check build output
+        run: |
+          test -s dist/index.html
+          test -d dist/data
+          ls dist/assets/*.js > /dev/null
+          du -sh dist
+
+      # GitHub Pages serves this repo under /Riogame/; the subpath build
+      # must reference assets under that base (runtime URLs resolve via
+      # asset() in src/data.ts; tests/basepath.mjs guards the invariant).
+      - name: Build for GitHub Pages subpath
+        run: npm run build:pages
+
+      - name: Sanity-check subpath build output
+        run: |
+          grep -q '/Riogame/assets/' dist/index.html
+          grep -q '/Riogame/opening.jpg' dist/index.html
+
+# ---------------------------------------------------------------------------
+# Browser tests: intentionally NOT a job yet — do not add one unpinned.
+#
+# tests/browser.py, tests/game.py, tests/mobile_controls.py and
+# tests/weather.py use Playwright for Python against a preview server on
+# port 3000, launching Chromium from $CHROME (default /usr/bin/chromium).
+# No Playwright version is pinned or verified for this repo yet, so an
+# executable job now would risk shipping known-broken CI. To enable:
+#
+#   1. Pin and locally verify a Playwright version first, e.g. commit
+#      tests/requirements-browser.txt containing `playwright==X.Y.Z`
+#      (replace X.Y.Z with a version actually tested against these suites;
+#      the Chromium build must match what that Playwright expects, or set
+#      CHROME to a verified system Chromium).
+#   2. Add a schedule trigger above (e.g. weekly cron) alongside the
+#      existing workflow_dispatch, and gate the new job with:
+#        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+#      Browser suites are slow/flaky-prone under SwiftShader, so they must
+#      not gate pull requests.
+#   3. In that job: checkout + setup-node as above, setup-python (pinned),
+#      `pip install -r tests/requirements-browser.txt`,
+#      `python -m playwright install --with-deps chromium` (or install a
+#      system Chromium and export CHROME), `npm ci`, `npm run build`,
+#      start `npm run preview` in the background, wait for
+#      http://127.0.0.1:3000/ to respond, then run each tests/*.py suite.
+#      Give it its own timeout-minutes and upload screenshots/traces as
+#      artifacts on failure. SwiftShader results are interaction/geometry
+#      evidence only, never performance evidence.
+# ---------------------------------------------------------------------------
