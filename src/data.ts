@@ -1,15 +1,32 @@
 // Shared data loading for the main thread and workers. Tile ids are
 // row * 40 + col over 2 km cells; file names are col_row (cellName).
-// Paths are absolute (/data/...), so hosting must be at the domain root.
+// Runtime asset paths go through asset() so the same build works at a
+// domain root (base '/') and under a subpath such as GitHub Pages'
+// project site (base '/Riogame/'). Vite rewrites index.html/CSS public
+// references with the configured base, but it does not rewrite string
+// literals in JS, and worker fetches resolve against the worker script
+// URL — hence this single resolver. Never hard-code '/data/...' or
+// '/materials/...' literals outside this module.
 // Every .bin read through read() is a gzip body decompressed in-page: the
 // host must serve it as-is, since a Content-Encoding: gzip header makes
 // the browser decompress first and DecompressionStream then fails.
+export const asset = (path: string) => {
+  const base = import.meta.env?.BASE_URL ?? '/'
+  // Idempotent: file() already returns a resolved path and callers pass
+  // it back through read()/elevation(), so never prefix twice.
+  return base !== '/' && path.startsWith(base) ? path : base + path.replace(/^\//, '')
+}
 export const cellName = (id: number) => (id % 40) + '_' + Math.floor(id / 40)
 export const file = (kind: string, id: number, ext = 'bin') =>
-  '/data/' + kind + '/' + cellName(id) + '.' + ext
+  asset('data/' + kind + '/' + cellName(id) + '.' + ext)
+export async function fetchJson<T>(path: string): Promise<T> {
+  const res = await fetch(asset(path))
+  if (!res.ok) throw Error('Cannot load ' + asset(path))
+  return res.json() as Promise<T>
+}
 export async function read(path: string) {
-  const res = await fetch(path)
-  if (!res.ok) throw Error('Cannot load ' + path)
+  const res = await fetch(asset(path))
+  if (!res.ok) throw Error('Cannot load ' + asset(path))
   const stream = res.body!.pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).arrayBuffer()
 }
@@ -26,7 +43,7 @@ export async function elevation(path: string, cols: number) {
 // every offset and silently removes the wrong parcels.
 let clearance: Promise<Record<number, number[]>> | undefined
 export async function parcels(id: number) {
-  clearance ??= fetch('/data/clearance.json').then((r) => r.json())
+  clearance ??= fetchJson<Record<number, number[]>>('data/clearance.json')
   const [table, buf] = await Promise.all([clearance, read(file('buildings', id))])
   const src = new Int16Array(buf),
     excluded = table[id]
