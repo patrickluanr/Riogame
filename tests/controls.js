@@ -196,23 +196,23 @@ model.geometry.computeBoundingBox()
 const span = model.geometry.boundingBox.getSize(new T.Vector3()).x
 assert(span > 11 && span < 11.3)
 assert(model.geometry.attributes.position.array.every(Number.isFinite))
-// GTA inverted pitch: ArrowDown / pull-back climbs, ArrowUp / push dives.
+// Pitch: ArrowUp / push-forward climbs, ArrowDown / pull-back dives.
 await resetFlight({ y: 800 })
 let y0 = g.pos.y
-frames(90, 'KeyW', 'KeyD', 'ArrowDown')
-assert(g.yaw > 0 && g.pos.y > y0 + 8 && g.flight.pitch > 0.25, 'pull-back climbs and banks right')
+frames(90, 'KeyW', 'KeyD', 'ArrowUp')
+assert(g.yaw > 0 && g.pos.y > y0 + 8 && g.flight.pitch > 0.25, 'push-forward climbs and banks right')
 await resetFlight({ y: 800 })
 y0 = g.pos.y
-frames(90, 'ArrowUp')
-assert(g.flight.pitch < -0.4 && g.pos.y < y0 - 8, 'push-forward dives')
+frames(90, 'ArrowDown')
+assert(g.flight.pitch < -0.4 && g.pos.y < y0 - 8, 'pull-back dives')
 await resetFlight({ y: 800 })
 pilot.move.z = 1
 frames(60)
-assert(g.flight.pitch < -0.25, 'touch/gamepad stick up dives')
+assert(g.flight.pitch > 0.25, 'touch/gamepad stick up climbs')
 await resetFlight({ y: 800 })
 pilot.move.z = -1
 frames(60)
-assert(g.flight.pitch > 0.25, 'stick pulled back climbs')
+assert(g.flight.pitch < -0.25, 'stick pulled back dives')
 pilot.move.set(0, 0, 0)
 frames(240)
 assert(Math.abs(g.flight.bank) < 0.05, 'auto-levels after release')
@@ -234,22 +234,22 @@ await resetFlight({ y: 1200, speed: 45 })
 frames(180)
 const levelSpeed = g.speed
 await resetFlight({ y: 1200, speed: 45 })
-frames(150, 'ArrowUp')
+frames(150, 'ArrowDown')
 assert(g.speed > levelSpeed + 4 && g.pos.y < 1170, 'dive gains speed')
 await resetFlight({ y: 800, speed: 45 })
-frames(120, 'KeyW', 'ArrowDown')
+frames(120, 'KeyW', 'ArrowUp')
 assert(g.flight.throttle > 0.9 && g.pos.y > 815, 'full-throttle climb')
 // Stall: idle throttle, hold nose up, speed falls through the old floor.
 await resetFlight({ y: 1400, speed: 40 })
 let minSpeed = 99,
   maxStall = 0
 for (let i = 0; i < 20; i++) {
-  frames(30, 'KeyS', 'ArrowDown')
+  frames(30, 'KeyS', 'ArrowUp')
   minSpeed = Math.min(minSpeed, g.speed)
   maxStall = Math.max(maxStall, g.flight.stall)
 }
 assert(minSpeed < 28 && maxStall > 0.45, 'stalls below the old speed floor')
-frames(90, 'KeyW', 'ArrowUp')
+frames(90, 'KeyW', 'ArrowDown')
 frames(210, 'KeyW')
 assert(g.speed > 30 && g.flight.stall < 0.2 && g.flight.state === 'air', 'recovers from stall with power and nose down')
 // Gentle landing on flat ground, rollout, brake, take off again.
@@ -258,7 +258,7 @@ for (let i = 0; i < 1800 && g.flight.state === 'air'; i++) {
   const agl = g.pos.y - 5
   const want = -Math.max(0.8, Math.min(4, agl * 0.15))
   g.keys = new Set(
-    g.flight.vspeed > want + 0.4 ? ['ArrowUp', 'KeyS'] : g.flight.vspeed < want - 0.4 ? ['ArrowDown'] : ['KeyS'],
+    g.flight.vspeed > want + 0.4 ? ['ArrowDown', 'KeyS'] : g.flight.vspeed < want - 0.4 ? ['ArrowUp'] : ['KeyS'],
   )
   g.update(1 / 60, i * 16.67)
 }
@@ -268,14 +268,14 @@ frames(900, 'KeyS', 'Space')
 assert(g.speed < 2, 'brakes to a stop')
 frames(900, 'KeyW')
 assert(g.speed > 28, 'accelerates on the ground')
-frames(240, 'KeyW', 'ArrowDown')
+frames(240, 'KeyW', 'ArrowUp')
 assert(g.flight.state === 'air' && g.pos.y > 20, 'takes off again')
 // Hard arrival crashes; wreck is inert; respawn restores flight.
 await resetFlight({ y: 90, speed: 55, ground: () => 5 })
-frames(300, 'ArrowUp')
+frames(300, 'ArrowDown')
 assert(g.flight.state === 'crashed' && g.street.includes('CRASHED'))
 const rest = g.pos.clone()
-frames(240, 'KeyW', 'ArrowDown')
+frames(240, 'KeyW', 'ArrowUp')
 assert(g.pos.distanceTo(rest) < 1 && g.speed < 1, 'wreck settles and ignores controls')
 await resetFlight({ y: 800 })
 assert(g.flight.state === 'air' && g.health === undefined || g.flight.health === 100)
@@ -290,7 +290,7 @@ await resetFlight({ y: 40, speed: 32, ground: () => 0 })
 for (let i = 0; i < 1800 && g.flight.state === 'air'; i++) {
   const want = -Math.max(0.8, Math.min(3, g.pos.y * 0.15))
   g.keys = new Set(
-    g.flight.vspeed > want + 0.4 ? ['ArrowUp', 'KeyS'] : g.flight.vspeed < want - 0.4 ? ['ArrowDown'] : ['KeyS'],
+    g.flight.vspeed > want + 0.4 ? ['ArrowDown', 'KeyS'] : g.flight.vspeed < want - 0.4 ? ['ArrowUp'] : ['KeyS'],
   )
   g.update(1 / 60, i * 16.67)
 }
@@ -305,4 +305,4 @@ assert.equal(g.flight.model.plane, model)
 av.roads = { nearest: async () => undefined }
 await g.enter('drive')
 assert(!model.visible && g.driving && g.car.group.visible && g.pos.y === 0)
-console.log('Cessna GTA flight: inverted pitch, energy, stall, landing, crash, ditch, turnback and exit OK')
+console.log('Cessna GTA flight: pitch, energy, stall, landing, crash, ditch, turnback and exit OK')

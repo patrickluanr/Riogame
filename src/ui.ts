@@ -39,7 +39,7 @@ export function interfaceFor(w: World) {
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246"></canvas><span id="street"></span></button>
  <div id="altimeter"></div><div id="horizon"><i></i></div><div id="flightWarn" aria-live="polite"></div>
- <div id="flightHint"><span>W S throttle · A D bank · ↓ climb · ↑ dive · Q E rudder</span><span>Pull stick to climb · Push to dive · Arrows throttle · P brake</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
+ <div id="flightHint"><span>W S throttle · A D bank · ↑ climb · ↓ dive · Q E rudder</span><span>Push stick to climb · Pull to dive · Arrows throttle · P brake</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
  <div class="touch" id="steer">${action('left', 'Steer left', ChevronLeft)}${action('rightTurn', 'Steer right', ChevronRight)}</div>
  <div class="touch" id="stick"><i></i></div>
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
@@ -54,7 +54,7 @@ export function interfaceFor(w: World) {
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
  </div><details><summary>Controls</summary>
- <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↓ climb · ↑ dive (inverted, GTA-style) · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: pull the stick to climb, push to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (pull to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
+ <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
@@ -217,7 +217,7 @@ export function interfaceFor(w: World) {
     el('flight').title = g.flying ? 'Return to road · P' : 'Fly Cessna 172 · P'
     el('flight').setAttribute('aria-label', el('flight').title)
     el('reverse').setAttribute('aria-label', g.flying ? 'Slow down' : 'Brake and reverse')
-    el('stick').setAttribute('aria-label', g.flying ? 'Bank; pull to climb, push to descend' : 'Walk')
+    el('stick').setAttribute('aria-label', g.flying ? 'Bank; push to climb, pull to descend' : 'Walk')
     for (const mode of ['drive', 'walk', 'flight'])
       el(mode).setAttribute('aria-pressed', String(g.mode === mode))
   }

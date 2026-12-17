@@ -298,11 +298,11 @@ export class Ground {
         -1,
         1,
       )
-      // GTA-style inverted pitch: Down / pull-back climbs, Up / push-forward
-      // dives. p.move.z is + for stick-up on touch and gamepad, so negating
-      // the sum inverts keyboard, touch stick and gamepad together.
+      // Pitch: Up / push-forward climbs, Down / pull-back dives.
+      // p.move.z is + for stick-up on touch and gamepad, so the sum keeps
+      // keyboard, touch stick and gamepad pointing the same way.
       const pitch = bound(
-        key('ArrowDown', 'Numpad5') - key('ArrowUp', 'Numpad8') - p.move.z,
+        key('ArrowUp', 'Numpad8') - key('ArrowDown', 'Numpad5') + p.move.z,
         -1,
         1,
       )
