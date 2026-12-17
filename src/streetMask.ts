@@ -1,3 +1,13 @@
+// Paints the 798 m cut mask sampled as cutMap by the terrain and facade
+// shaders (avenue sets cut.z = 798 and flipY = false to match; canvas
+// +y is world +z). Channel packing:
+// R = 255 road-cut polygons; terrain discards where R > 0.5.
+// G = court index + 12 (terrain recovers the index as G*255 - 12 only
+//     while G < 0.32, so court indices must stay below 70), overwritten
+//     by 255 bridge footprints (kind 1), which suppress aerial decks.
+// B = tunnel roof elevation in metres; terrain discards only below it.
+// Paint order and composite modes are load-bearing: lighten keeps the
+// highest tunnel roof / bridge mark, lighter saturates the red cuts.
 import { at, lanePoint } from './roads'
 import type { Strip } from './surface'
 import type { Court } from './espacos'
@@ -73,6 +83,8 @@ export function paintMask(
     }
   ctx.globalCompositeOperation = 'source-over'
 }
+// Worker entry: undefined when OffscreenCanvas 2D is unavailable, and
+// avenue then paints the same mask on the main thread. Never throw here.
 let offscreen: OffscreenCanvas | undefined
 export function workerMask(x: number, z: number, segments: Strip[], cuts: Float32Array, courts: Court[]) {
   if (typeof OffscreenCanvas === 'undefined') return
