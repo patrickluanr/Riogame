@@ -7,6 +7,7 @@
     "test": "npm run check:docs && tsc --noEmit && node --test tests/*.mjs",
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc --noEmit && vite build",
+    "build:pages": "tsc --noEmit && vite build --base=/Riogame/",
     "preview": "vite preview --host 0.0.0.0 --port 3000"
   },
   "keywords": [],
