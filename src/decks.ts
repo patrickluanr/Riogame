@@ -24,9 +24,10 @@ export function profile(road: Road, d: Deck) {
     first,
     last,
     width,
+    total,
     layer,
     at(distance: number) {
-      const pos = length * bound(distance / total, 0, 1)
+      const pos = length * bound(distance / Math.max(0.001, total), 0, 1)
       let a = 0,
         b = pts.length - 1
       while (b - a > 1) {

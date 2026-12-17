@@ -120,7 +120,7 @@ export class Avenue extends StreetMap {
     if (signage !== this.lastSigns) writeSigns(this.material.uniforms.streetAtlas.value, scene.signs)
     this.lastShopNames = text
     this.lastSigns = signage
-    this.bind(segments, g, scene.obstacles, scene.fixed)
+    this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies)
     this.courts = scene.courts
     this.amenities = scene.amenities
     const table = this.city.shared.fieldFrames.value as Float32Array

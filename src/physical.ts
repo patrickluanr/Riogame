@@ -1,3 +1,4 @@
+import { paintPlates } from './plates'
 import { showroom } from './showroom'
 import { branding, type Shop } from './lojas'
 import * as T from 'three'
@@ -6,7 +7,8 @@ const vertex = /*glsl*/ `
 attribute vec3 tint;
 attribute vec2 fx;
 varying vec3 P,N,dim;
-varying vec2 st,tag;
+varying vec2 st;
+flat out vec2 tag;
 varying vec3 paint,local;
 void main(){
   vec4 world=vec4(position,1.);
@@ -32,7 +34,8 @@ const fragment =
   atmosphere +
   /*glsl*/ `
 varying vec3 paint,local;
-varying vec2 tag,st;
+varying vec2 st;
+flat in vec2 tag;
 uniform sampler2D shopAtlas;
 uniform sampler2D localShops;
 uniform sampler2D shopRooms;
@@ -80,7 +83,7 @@ void main(){
 
       vec4 tar=texture2D(noiseTex,P.xz*.071);
       norm=normalize(norm+vec3(bump.r-.5,0.,bump.g-.5)*.75);
-      float w=abs(tag.y);
+      float w=max(.01,abs(tag.y));
       float span=max(1.,floor(k==12.?1.:paint.r*10.+.5));
       float mid=st.x;
       float x=mid+w*.5;
@@ -98,7 +101,23 @@ void main(){
         col*=1.-.235*repair;
         float joint=abs(fract(st.y*.045+.17*tar.r+.018*tar.b)-.5);
         col*=1.-.19*(1.-smoothstep(.002,.005+aa*.07,joint))*smoothstep(.12,.78,tar.a);
-        float mark=smoothstep(.28,.89,paint.g);
+        float finish=floor(fract(k)*16.+.5);
+        if(finish>3.5){
+          float dust=.64+.38*tar.r+.5*textureColor.g;
+          col=mix(vec3(.562,.421,.293),vec3(.712,.608,.472),tar.g)*dust;
+        }else if(finish>.5){
+          bool slab=finish<1.5;
+          bool granite=finish>2.5;
+          vec2 blocks=slab?st/vec2(3.1,4.4):st*(granite?vec2(4.5,7.6):vec2(5.,9.));
+          if(!slab)blocks.x+=mod(floor(blocks.y),2.)*.5;
+          vec2 edgeUV=abs(fract(blocks)-.5);
+          float seam=smoothstep(slab?.492:.394,.5,max(edgeUV.x,edgeUV.y));
+          float value=fract(sin(dot(floor(blocks),vec2(31.73,11.33)))*412.08);
+          float fade=1.-smoothstep(.05,.49,max(fwidth(blocks.x),fwidth(blocks.y)));
+          col=(granite?vec3(.395,.404,.421):slab?vec3(.573,.556,.514):vec3(.562,.484,.421))*
+              (.664+.74*textureColor.g+.16*tar.g)*mix(1.,.83+.34*value-.3*seam,fade);
+        }
+        float mark=finish>3.5?0.:smoothstep(.28,.89,paint.g);
         if(k>10.5){
           mark=0.;
           col=vec3(.27,.285,.293)*(.36+1.37*textureColor.g);
@@ -142,6 +161,7 @@ void main(){
         float longitudinal=mod(st.y,22.);
         float grate=stripe(margin-.297,.174,aa)*stripe(longitudinal-6.,.407,aa);
         float slots=step(.51,fract(longitudinal*14.));
+        if(finish>3.5)grate=0.;
         col=mix(col,mix(vec3(.039),vec3(.23,.238,.226),slots),grate*.92);
         col*=.79+.21*smoothstep(.05,.375,margin);
       }else{
@@ -162,6 +182,23 @@ void main(){
       vec2 bump=texture2D(paving_n,uv).rg-.5;
       norm=normalize(norm+vec3(bump.x,0.,bump.y)*.92);
       col=pavement*vec3(paint.rg,k<13.5?1.:paint.b)*1.32;
+      if(k>13.01&&k<13.5){
+        float motif=floor((k-13.)*16.+.5);
+        vec2 t=vec2(abs(st.x)-abs(tag.y)*.5,st.y);
+        if(motif>2.5){
+          // Black basalt diamonds in a field of pale Portuguese limestone.
+          vec2 diamond=abs(fract((t-vec2(.98,0.))*.66+.5)-.5);
+          float black=1.-smoothstep(.079-aa,.094+aa,abs(diamond.x+diamond.y-.293));
+          col=mix(vec3(.783,.747,.675),vec3(.132,.147,.152),black)*(.574+.869*pavement.r);
+        }else{
+          vec2 grid=t*(motif>1.5?vec2(4.,8.):vec2(.8,.91));
+          if(motif>1.5)grid.x+=.5*mod(floor(grid.y),2.);
+          vec2 border=abs(fract(grid)-.5);
+          float seam=smoothstep(motif>1.5?.411:.484,.5,max(border.x,border.y));
+          float fade=1.-smoothstep(.08,.6,length(fwidth(grid)));
+          col=(motif>1.5?vec3(.674,.523,.413):vec3(.626,.602,.562))*(.68+.72*pavement.g)*(1.-.25*seam*fade);
+        }
+      }
       if(k<13.5&&paint.b<.99){
         vec2 foot=vec2(abs(st.x)-abs(tag.y)*.5,(paint.b-.5)*20.);
         float tactile=stripe(foot.x-.55,.263,aa)*stripe(foot.y,1.06,aa);
@@ -235,6 +272,23 @@ void main(){
     col=vec3(.031,.038,.047)+.055*vec3(blob);
   }else if(k>4.5&&k<5.5){
     col*=.5+.64*texture2D(noiseTex,P.xz*.37).r;
+  }else if(k>45.5&&k<46.5){
+    // Hollow ceramic ventilation blocks (cobogós).
+    vec2 frame=abs(fract(st*vec2(7.,2.))-.5);
+    float hole=1.-smoothstep(.28,.39,frame.x+frame.y*.8);
+    col=mix(paint,vec3(.106,.101,.091),hole);
+  }else if(k>44.5&&k<45.5){
+    float ridge=tag.y<.5?st.y*22.:tag.y<1.5?st.x*26.:(st.x+st.y)*17.;
+    float fade=1.-smoothstep(.16,.56,fwidth(ridge));
+    col=paint*(1.12+fade*(.196*cos(ridge*6.283)-.285*smoothstep(.81,.96,fract(ridge))));
+    col*=.79+.21*smoothstep(.0,.11,st.y);
+    spec=.151;
+  }else if(k>43.5&&k<44.5){
+    vec4 icon=texture2D(streetAtlas,(vec2(tag.y,0.)+st)*vec2(1./12.,.0625));
+    if(icon.a<.46)discard;
+    col=gl_FrontFacing?icon.rgb:vec3(.427,.441,.445);
+    spec=.18;
+    emit=gl_FrontFacing?.12:0.;
   }else if(k>42.5&&k<43.5){
     float radius=length(st-.5);
     if(radius>.497)discard;
@@ -304,7 +358,7 @@ void main(){
   vec3 result=lit(col,norm,shadow)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
-    float grazing=pow(1.-abs(dot(dir,norm)),2.);
+    float grazing=pow(max(0.,1.-abs(dot(dir,norm))),2.);
     vec3 skyValue=skySample(ref);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
@@ -334,7 +388,7 @@ void main(){
       float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
       if(weight>.001){
         vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
-        vec2 proj=q.xy/q.w*.5+.5;
+        vec2 proj=q.xy/max(.001,q.w)*.5+.5;
         vec2 rough=norm.xz*(.168-.132*standing)+.012*(puddle-.5)*(1.-standing);
         float edge=max(abs(proj.x-.5),abs(proj.y-.5));
         vec3 geometry=texture2D(wetMirror,clamp(proj+rough,vec2(.002),vec2(.998))).rgb;
@@ -362,7 +416,7 @@ void main(){
     float alpha=roughness*roughness;
     float denom=ndh*ndh*(alpha*alpha-1.)+1.;
     float distribution=alpha*alpha/max(.000001,3.14159*denom*denom);
-    float fresnel=.054+.946*pow(1.-max(0.,dot(-dir,halfVec)),5.);
+    float fresnel=.054+.946*pow(clamp(1.-dot(-dir,halfVec),0.,1.),5.);
     float lobe=fresnel*distribution*ndl/(.27+ndv);
     result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.887,.723)*lobe/(1.+lobe);
   }
@@ -490,6 +544,7 @@ export function writeSigns(texture: T.CanvasTexture, names: string[]) {
       ctx.font = 'bold 16px Arial, sans-serif'
       ctx.fillText('km/h', u, v + 26)
     }
+    paintPlates(ctx)
     texture.userData.plates = true
   }
   texture.needsUpdate = true

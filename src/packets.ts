@@ -4,7 +4,7 @@ type Geometry = {
   rgb: Uint8Array
   uv: Float32Array
   fx: Float32Array
-  ix: Uint32Array
+  ix: Uint32Array | Uint16Array
 }
 type Range = { first: number; count: number; box: number[] }
 export type Packets = Geometry & { ranges: Range[] }
@@ -20,7 +20,7 @@ export function packets(source: Batch | Geometry, span: number): Packets {
           rgb: new Uint8Array(source.rgb),
           fx: new Float32Array(source.fx),
           uv: new Float32Array(source.uv),
-          ix: new Uint32Array(source.ix),
+          ix: source.p.length < 3 * 65535 ? new Uint16Array(source.ix) : new Uint32Array(source.ix),
         }
   const { p, ix } = g
   const bins = new Map<number, number>(),
@@ -57,7 +57,7 @@ export function packets(source: Batch | Geometry, span: number): Packets {
     n += range.count
     range.count = 0
   }
-  const sorted = new Uint32Array(n)
+  const sorted = p.length < 3 * 65535 ? new Uint16Array(n) : new Uint32Array(n)
   for (let i = 0; i < n; i += 3) {
     const r = ranges[cells[i / 3]],
       k = r.first + r.count

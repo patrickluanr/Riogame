@@ -54,15 +54,19 @@ attribute vec3 metrics;
 attribute vec2 axis;
 flat out vec2 direction;
 flat out float variant;
+flat out float profile;
 #endif
 void main(){
   P=(modelMatrix*vec4(position,1.)).xyz;
   N=normal;
   #ifdef BUILDINGS
     dim=metrics*vec3(.1,.1,1.);
-    variant=metrics.z>8.?(floor(metrics.z*.25)-2.)/1025.:0.;
+    float code=max(0.,floor(metrics.z*.25)-3.);
+    variant=metrics.z>8.?(mod(code,512.)+1.)/513.:0.;
+    profile=floor(code/512.);
     if(variant>0.)dim.z=mod(metrics.z,4.);
     direction=axis;
+    N=(viewMatrix*vec4(P,1.)).xyz;
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }`
@@ -158,11 +162,12 @@ vec3 aerial(vec3 color){
 float occult(vec3 pos,vec3 normal){
   vec3 q=(sunVP*vec4(pos+normal*bias*1.4,1.)).xyz*.5+.5;
   float rim=smoothstep(.42,.5,max(abs(q.x-.5),abs(q.y-.5)));
-  if(rim>=1.||reflecting>.5)return 1.;
+  if(rim>=1.||reflecting>.5||q.z<=0.||q.z>=1.||day<.001)return 1.;
   vec2 pix=1./vec2(textureSize(shadowMapRio,0));
   vec2 f=fract(q.xy/pix-.5);
   vec2 b=q.xy-pix*f;
-  float z=q.z-.000055*bias;
+  float grazing=1.-clamp(dot(normal,sunDir),0.,1.);
+  float z=q.z-.000055*bias*(1.+.55*grazing);
   float a=step(z,texture2D(shadowMapRio,b).r);
   float c=step(z,texture2D(shadowMapRio,b+vec2(pix.x,0.)).r);
   float d=step(z,texture2D(shadowMapRio,b+vec2(0.,pix.y)).r);
@@ -209,7 +214,8 @@ void main(){
   vec3 sunColor=mix(vec3(1.,.945,.831),vec3(1.,.546,.232),warmth);
   vec3 silver=mix(vec3(.504,.563,.636),sunColor,relief);
   silver=mix(silver*1.13,vec3(.282,.35,.419)*(.62+.67*relief),moisture);
-  vec3 dome=skySample(ray);
+  float humidity=.26+.52*moisture+.19*warmth;
+  vec3 dome=mix(skySample(ray),air,humidity*(1.-smoothstep(.0,.16,elev)));
   dome=mix(dome,silver,coverage*(.32+.49*moisture));
   vec3 night=mix(vec3(.01,.02,.062),vec3(.105,.164,.24),exp(-elev*4.8));
   float twilight=(1.-smoothstep(.02,.32,abs(sunDir.y)))*warmth;
@@ -340,8 +346,8 @@ void main(){
   }
   vec2 uv=(P.xz-corner)/2000.;
   vec2 region=P.xz/vec2(80000.,48000.)+.5;
-  vec3 a=texture2D(atlas,vec2(region.x,1.-region.y)).rgb;
-  if(detail>.5)a=texture2D(tileColor,vec2(uv.x,1.-uv.y)).rgb;
+  vec3 a=vec3(0.);
+  if(isOuter<=.5)a=detail>.5?texture2D(tileColor,vec2(uv.x,1.-uv.y)).rgb:texture2D(atlas,vec2(region.x,1.-region.y)).rgb;
   vec3 norm=normalize(N);
   vec2 st=P.xz+vec2(.57,.7)*P.y;
   vec4 micro=texture2D(noiseTex,st*.009);
@@ -366,36 +372,46 @@ void main(){
   a*=1.+rough*(.27+green*.99);
   rock=max(rock,(1.-smoothstep(5.,16.,P.y))*smoothstep(.10,.26,1.-norm.y));
   float leaf=green*(1.-rock);
-  vec3 canopy=texture2D(leaves,(P.xz+P.y*vec2(.49,.32)+large.rg*5.)/175.).rgb;
+  vec3 canopy=vec3(.5);
+  if(leaf>.001){
+  canopy=texture2D(leaves,(P.xz+P.y*vec2(.49,.32)+large.rg*5.)/175.).rgb;
   vec3 sub=texture2D(leaves,(P.xz+P.y*vec2(-.39,.18))/89.).rgb;
   a*=mix(1.,.38+canopy.b*.87+sub.b*.24,leaf);
+  }
   a=mix(a,granite*(.78+.34*stone.a),rock);
   float beach=smoothstep(.55,.72,a.g)*smoothstep(.025,.078,a.r-a.g);
   float cliffDetail=smoothstep(.21,.64,rock);
+  if(cliffDetail>.001){
   vec2 rockUV=vec2(dot(P.xz,vec2(.85,.46))*.005,P.y*.0048+P.x*.00089);
   float runoff=texture2D(noiseTex,rockUV*vec2(1.42,.224)+stone.ga*.017).g;
   float strata=texture2D(noiseTex,rockUV*vec2(.46,1.08)).b;
   a*=1.+cliffDetail*(.289*(runoff-.52)+.19*(strata-.5));
+  }
   a=mix(a,vec3(.96,.836,.64)*(1.+rough*.13),beach*.89);
   norm=normalize(norm+vec3(canopy.r-.5,0.,canopy.g-.5)*leaf*1.6);
   float nearFade=1.-smoothstep(120.,6200.,length(cameraPosition-P));
   if(nearFade>0.){
+    if(rock>.001){
     vec3 crag=texture2D(cliffMap,cliff*4.).rgb;
     vec3 pores=texture2D(rock_n,cliff*5.).rgb-.5;
     a*=mix(vec3(1.),.62+crag*1.8,rock*nearFade);
     norm=normalize(norm+pores*rock*nearFade*.64);
+    }
     float groundDetail=1.-smoothstep(70.,460.,length(P-cameraPosition));
     if(groundDetail>0.){
       vec2 tex=P.xz*.27;
       vec3 dirt=texture2D(paving,tex).rgb;
       vec3 meadow=texture2D(grass,tex*.58).rgb;
-      vec3 beachSand=texture2D(sand,tex).rgb;
-      vec2 sandNormal=texture2D(sand_n,tex).rg-.5;
+
       vec3 floorColor=mix(dirt*.9,meadow*vec3(.75,1.04,.68),green);
       floorColor*=1.-weather.y*(.24-.11*micro.g);
+      if(beach>.001){
+      vec3 beachSand=texture2D(sand,tex).rgb;
+      vec2 sandNormal=texture2D(sand_n,tex).rg-.5;
       floorColor=mix(floorColor,beachSand*vec3(1.77,1.77,1.80),beach);
-      a=mix(a,floorColor,groundDetail*(1.-rock)*.91);
       norm=normalize(norm+vec3(sandNormal.x,0.,sandNormal.y)*beach*.46);
+      }
+      a=mix(a,floorColor,groundDetail*(1.-rock)*.91);
     }
   }
   float route=0.;
@@ -420,6 +436,7 @@ export const facade =
   /*glsl*/ `
 flat in vec2 direction;
 flat in float variant;
+flat in float profile;
 uniform sampler2D cutMap;
 uniform vec3 cut;
 uniform sampler2D wall;
@@ -498,7 +515,12 @@ void main(){
   else if(style<10.){paint=vec3(.72,.778,.77);trim=vec3(.832,.855,.871);}
   else{paint=vec3(.91,.852,.755);trim=vec3(.362,.32,.29);}
   // Local tendencies only. Surveyed dimensions always control the shape.
-  bool oldQuarter=distance(P.xz,vec2(27176.,-1393.))<2450.&&h<19.;
+  bool oldQuarter=(profile==2.||profile==7.&&v<.44)&&h<19.;
+  bool laje=profile==1.&&h<17.;
+  bool house=(profile==5.||profile==6.||profile==11.||profile==7.)&&h<11.5;
+  bool shed=profile==8.||profile==13.;
+  bool beach=(profile==3.||profile==4.||profile==12.)&&h>8.;
+  bool school=profile==10.;
   bool lowRise=h<11.5;
   float materialSeed=fract(v*76.516);
   if(lowRise||oldQuarter){
@@ -507,13 +529,26 @@ void main(){
     if(style==3.||style==4.||style==7.||style==9.)paint=mix(paint,limewash,oldQuarter?.88:.69);
     if(oldQuarter)trim=vec3(.961,.935,.818);
   }
+  float story=h/max(1.,floor(h/(laje?2.78:3.12)+.5));
+  bool masonry=laje&&(materialSeed<.26||(dim.y>story&&materialSeed<.58));
+  if(laje){
+    trim=vec3(.586,.558,.496);
+    if(masonry)paint=mix(vec3(.564,.267,.164),vec3(.817,.445,.285),fract(v*34.1));
+    else if(style==1.||style==6.)paint=mix(vec3(.18,.517,.695),vec3(.655,.822,.679),materialSeed);
+    else if(style==4.)paint=vec3(.946,.714,.303);
+  }
+  if(shed){paint=mix(vec3(.593,.653,.677),vec3(.846,.827,.736),v); trim=mix(vec3(.153,.324,.423),vec3(.55,.279,.18),step(.8,v));}
+  if(school){paint=vec3(.87,.859,.799);trim=vec3(.169,.335,.534);}
+  if(beach)paint=mix(paint,vec3(.958,.954,.922),profile==4.?.67:.38);
   vec3 color=paint;
   float dist=length(cameraPosition-P);
   float close=1.-smoothstep(150.,800.,dist);
   vec3 reflections=vec3(0.);
   float glassAmount=0.;
   if(kind<4.){
-    if(length(direction)<.001)norm=vec3(0.,1.,0.);
+    if(length(direction)<.001){
+      norm=kind>2.5?normalize(cross(dFdx(N),dFdy(N)))*mat3(viewMatrix):vec3(0.,1.,0.);
+    }
     else{
       // The prepared rings are consistently wound, including courtyards.
       norm=normalize(vec3(direction.y,0.,-direction.x));
@@ -534,10 +569,12 @@ void main(){
       color*=1.-.247*(1.-smoothstep(.1,2.4,P.y));
     }
   }else if(abs(norm.y)>.72){
-    bool clay=(h<13.||oldQuarter)&&v<.53&&kind<1.5;
-    bool metal=!clay&&(kind>1.5||v>.85);
+    bool clay=kind>2.5||!shed&&!laje&&(h<13.||oldQuarter)&&v<(profile==6.||profile==7.?.76:.53)&&kind<1.5;
+    bool metal=shed||(!laje&&!clay&&(kind>1.5||v>.85));
     vec2 roofGrid=(materialSeed<.5?P.xz:P.zx);
+    if(kind>2.5)roofGrid.y+=P.y*.2;
     vec3 roof=mix(vec3(.50,.48,.45),vec3(.911,.898,.829),materialSeed);
+    if(laje)roof=mix(vec3(.452,.429,.397),vec3(.727,.682,.616),v);
     if(clay)roof=mix(vec3(.508,.261,.175),vec3(.833,.534,.366),materialSeed);
     if(metal)roof=mix(vec3(.406,.465,.498),vec3(.81,.818,.81),materialSeed);
     float dirt=texture2D(noiseTex,P.xz*.034).a;
@@ -565,13 +602,17 @@ void main(){
   }else{
     vec2 tangent=normalize(direction);
     float x=dot(P.xz,tangent);
-    bool curtainWall=h>20.&&(style==1.||style==5.||style==9.);
+    bool curtainWall=!shed&&!beach&&!school&&(profile==9.&&h>9.||h>20.&&(style==1.||style==5.||style==9.));
     float spacing=curtainWall?1.82:2.32+fract(v*38.)*1.36;
-    float floorHt=h/max(1.,floor(h/3.12+.5));
-    bool store=dim.y<floorHt&&h>2.4;
+    if(laje)spacing=1.87+materialSeed*.89;
+    if(shed)spacing=4.8;
+    float floorHt=shed?h:story;
+    bool store=dim.y<floorHt&&h>2.4&&!shed&&!school&&(!house&&!laje||v<.14);
     vec2 span=vec2(store?2.441:spacing,floorHt);
     span.y=max(.65,span.y);
     vec2 q=vec2(x,dim.y)/span;
+    if(laje)q.x+=fract(floor(q.y)*.384+v);
+    if(shed)q.y-=.292;
     float aa=clamp(max(length(dFdx(q)),length(dFdy(q)))*.635,.003,1.);
     vec2 m=abs(fract(q)-.5);
     vec2 rect=1.-smoothstep(vec2(.28,.24)-aa*.5,vec2(.28,.24)+aa*.5,m);
@@ -587,16 +628,16 @@ void main(){
     glow=win*step(store?.34:.69,room)*(1.-day);
     if(close>0.){
       vec2 wallUV=vec2(x,P.y)*.3;
-      vec3 surface=texture2D(wall,wallUV).rgb*1.9;
-      if(style==0.&&h<18.)surface=texture2D(brick,wallUV*.7).rgb*1.57;
-      if(style==2.||style==8.||style==10.)surface=texture2D(tiles,wallUV).rgb*3.4;
+      bool ceramic=!laje&&!shed&&(style==2.||style==8.||style==10.||beach||school);
+      vec3 surface=ceramic?texture2D(tiles,wallUV).rgb*3.4:
+        (style==0.&&h<18.&&!laje&&!shed?texture2D(brick,wallUV*.7).rgb*1.57:texture2D(wall,wallUV).rgb*1.9);
       vec3 plaster=paint*(.38+surface*.62);
       float age=texture2D(noiseTex,wallUV*vec2(.13,.023)).b;
       plaster*=.87+age*.21;
       float patina=1.-smoothstep(18.,115.,dist);
       if(patina>0.){
         // Small vitreous pastilhas are common on apartment towers in Zona Sul.
-        bool tesserae=(style==2.||style==8.||style==10.)&&h>8.;
+        bool tesserae=ceramic&&h>8.;
         vec2 grain=vec2(x,P.y)*(tesserae?16.:2.7);
         vec2 tile=abs(fract(grain)-.5);
         float mortar=smoothstep(.443,.493,max(tile.x,tile.y));
@@ -611,8 +652,32 @@ void main(){
           plaster=mix(plaster,vec3(.865,.789,.633),sunBleach*patina);
         }
       }
-      if(style==4.||style==7.)plaster=mix(plaster,trim,.8*smoothstep(.39,.408+aa*.3,m.x));
-      if(style==2.||style==8.||style==3.)plaster=mix(plaster,trim,.87*smoothstep(.394,.433+aa*.2,m.y));
+      if(laje){
+        // Staggered ceramic infill between reinforced concrete posts. The
+        // exposed band belongs to each slab, including later additions.
+        if(masonry){
+          vec2 block=vec2(x*3.42,dim.y*5.);
+          block.x+=.5*mod(floor(block.y),2.);
+          float filterWidth=max(aa*12.,.023);
+          vec2 grout=smoothstep(vec2(.46-filterWidth),vec2(.49+filterWidth),abs(fract(block)-.5));
+          vec3 brickTone=plaster*(.85+.287*hash(floor(block)));
+          brickTone=mix(brickTone,trim,max(grout.x,grout.y)*.86);
+          plaster=mix(plaster,brickTone,1.-smoothstep(.15,.8,filterWidth));
+        }
+        float slab=smoothstep(.447,.472+aa*.35,m.y);
+        float post=smoothstep(.461,.48+aa*.36,abs(fract(x/3.25)-.5));
+        plaster=mix(plaster,trim*(.828+.241*age),max(slab,post*float(masonry)));
+      }else if(shed){
+        float corrugation=.92+.08*cos(x*39.)*(1.-smoothstep(.003,.032,aa));
+        plaster*=corrugation;
+        plaster=mix(plaster,trim,smoothstep(.45,.47+aa,m.x));
+      }else if(school||beach){
+        float band=smoothstep(school?.33:.403,.447+aa*.13,m.y);
+        plaster=mix(plaster,trim,band*.82);
+      }else{
+        if(style==4.||style==7.)plaster=mix(plaster,trim,.8*smoothstep(.39,.408+aa*.3,m.x));
+        if(style==2.||style==8.||style==3.)plaster=mix(plaster,trim,.87*smoothstep(.394,.433+aa*.2,m.y));
+      }
       if(curtainWall)plaster=trim*.71;
       // Mildew streaks below sills and chalky bands at the top of the wall.
       float spill=texture2D(noiseTex,wallUV*vec2(1.62,.111)).a;
@@ -628,6 +693,9 @@ void main(){
         else if(style==7.)size=vec2(.33,.397);
       }
       if(oldQuarter&&!store)size=vec2(.238,.354);
+      if(laje&&!store)size=vec2(.229+.113*v,.208+.052*room);
+      if(school||beach&&!store)size=vec2(.432,.255);
+      if(shed)size=vec2(.436,.097);
       vec2 coords=fract(q);
       float arch=0.;
       if(oldQuarter&&style>4.)arch=max(0.,coords.y-.612)*.725;
@@ -636,6 +704,10 @@ void main(){
       float pane=1.-smoothstep(-aa,aa,frameEdge+.035);
       float crossbar=1.-smoothstep(.007,.016+aa,min(m.x,abs(coords.y-.717)));
       if(curtainWall)crossbar=0.;
+      if((house||laje||school)&&!store){
+        float slats=1.-smoothstep(.05,.085+aa*12.,abs(fract(q.x*18.)-.5));
+        crossbar=max(crossbar,slats*(1.-smoothstep(.008,.032,aa))*step(.42,room));
+      }
       float recess=.45+.55*smoothstep(0.,.174,size.y+.5-coords.y);
       float reveal=(1.-border)*smoothstep(-.045,.003,-frameEdge);
       plaster*=1.-.28*reveal;
@@ -646,7 +718,7 @@ void main(){
       vec3 tint=mix(vec3(.042,.095,.117),vec3(.176,.241,.246),room);
       float detail=1.-smoothstep(41.,159.,dist);
       float drape=0.;
-      if(detail>0.&&pane>.001){
+      if(detail>0.&&pane>.001&&!shed){
         vec3 localRay=vec3(dot(ray.xz,tangent),ray.y,facing);
         vec3 roomColor=insetRoom(coords,span,localRay,room,store,aa);
         tint=mix(tint,roomColor*vec3(.864,.955,.987),detail);
@@ -673,7 +745,7 @@ void main(){
       wallColor=mix(wallColor,tint*recess,opening);
       float lamplit=step(store?.34:.69,room);
       glow=mix(glow,opening*lamplit*(1.-day)*(.145+tint.r*1.82)*mix(1.,.59,drape),close);
-      if(h<4.&&dim.y>h-.5){
+      if(h<4.&&!house&&!laje&&!shed&&dim.y>h-.5){
         wallColor=mix(vec3(.9,.86,.798),vec3(.133,.344,.37),step(.25,v));
         glassAmount=0.;
         glow=0.;
@@ -687,14 +759,18 @@ void main(){
         glow=0.;
       }
       color=mix(color,wallColor*mix(.59,1.,smoothstep(.0,1.72,dim.y)),close);
+      if(glassAmount>.001){
       vec3 facadeNormal=normalize(norm+vec3(norm.z,0.,-norm.x)*(.009*(room-.5)+.002*sin(8.*coords.x)));
       vec3 refl=reflect(ray,facadeNormal);
       float grazing=pow(max(0.,1.-facing),3.);
       reflections=skySample(refl)*mix(.119,.53,smoothstep(-.12,.256,refl.y));
       reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
       reflections+=vec3(.76,.64,.521)*pow(max(dot(sunDir,refl),0.),65.)*shadow*(1.-weather.x);
+      }
+      if(glassAmount<.999&&dist<250.){
       vec3 fibres=texture2D(wall_n,wallUV).rgb-.5;
-      norm=normalize(norm+fibres*.35*close*(1.-glassAmount));
+      norm=normalize(norm+fibres*.35*(1.-smoothstep(140.,250.,dist))*(1.-glassAmount));
+      }
     }
   }
   color=lit(color,norm,shadow)+vec3(.085,.081,.065)*day*smoothstep(.0,12.,h);
@@ -724,11 +800,14 @@ void main(){
   float oceanExposure=clamp(smoothstep(3400.,5200.,P.z)*smoothstep(24400.,28200.,P.x)+smoothstep(7000.,8400.,P.z),0.,1.);
   vec2 crest=cos(vec2(dot(P.xz,vec2(.121,.377))+clock*1.96,dot(P.xz,vec2(-.428,.612))+clock*2.62));
   ripples=ripples*(.68+.43*oceanExposure+.29*weather.z)+crest*vec2(.133,.205)*oceanExposure;
+  // Fade subpixel capillary waves toward the horizon, retaining long swell.
+  float chop=1.-smoothstep(120.,1750.,dist);
+  ripples=mix((n.ga-.5)*.39+.21*ripples,ripples,chop);
   vec3 normal=normalize(vec3(ripples.x*.13,1.,ripples.y*.16));
   vec3 r=reflect(ray,normal);
   float fresnel=pow(clamp(1.+dot(ray,normal),0.,1.),4.);
   vec4 projected=mirrorVP*vec4(P,1.);
-  vec2 coord=projected.xy/projected.w*.5+.5;
+  vec2 coord=projected.xy/max(.001,projected.w)*.5+.5;
   vec3 reflected=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
   float shelf=1.-smoothstep(.0,.43,depth+.04*(n.r-.5));
   // Smaller protected ripples and a greener attenuation in the inner bay.
@@ -739,7 +818,7 @@ void main(){
   base=mix(base,vec3(.148,.254,.291),weather.x*.67);
   base+=vec3(.031,.102,.118)*((n.r-.5)+ripples.r*.74)*(1.-smoothstep(6500.,22500.,dist));
   float sun=max(dot(r,sunDir),0.);
-  vec3 lights=vec3(1.,.89,.63)*day*(.10*pow(sun,21.)+1.4*pow(sun,340.)+1.6*pow(sun,1100.));
+  vec3 lights=vec3(1.,.89,.63)*day*(.10*pow(sun,21.)+1.4*pow(sun,340.)+1.6*chop*pow(sun,1100.));
   float shadow=occult(P,vec3(.0,1.,.0));
   float foam=(1.-smoothstep(.025,.086,depth))*smoothstep(.29,.68,n2.a+n3.a*.20);
   float wave=depth*39.+clock*1.13+(n2.g-.5)*2.12;

@@ -1,3 +1,4 @@
+import { type Body, overlaps, touches, crosses } from './collision'
 import { bound, closest } from './roads'
 import {
   type Strip,
@@ -11,6 +12,8 @@ import {
 } from './surface'
 import type { XYZ } from './mesh'
 export type Footprint = {
+  profile?: number
+  eave?: number
   x: number
   z: number
   h: number
@@ -30,8 +33,16 @@ export abstract class StreetMap {
   protected grade?: Grade
   protected index = new Bucket<Strip>()
   private buildings = new Bucket<Footprint>()
+  bodies: Body[] = []
+  private solids = new Bucket<Body>()
   private fixtures = new Bucket<XYZ>()
-  protected bind(segments: Strip[], g: Grade, buildings: Footprint[], fixed: XYZ[] = []) {
+  protected bind(
+    segments: Strip[],
+    g: Grade,
+    buildings: Footprint[],
+    fixed: XYZ[] = [],
+    bodies: Body[] = [],
+  ) {
     this.profiles = segments
     this.hasTunnels = segments.some((s) => s.road.kind === -1)
     this.grade = g
@@ -42,11 +53,32 @@ export abstract class StreetMap {
       const m = f.radius + 5
       this.buildings.add(f, f.x - m, f.z - m, f.x + m, f.z + m)
     }
+    this.bodies = []
+    this.solids = new Bucket()
+    for (const a of bodies) this.registerBody(a)
     this.fixed = []
     this.fixtures = new Bucket()
     for (const [x, z, r] of fixed) this.register(x, z, r)
   }
+  protected registerBody(a: Body) {
+    this.bodies.push(a)
+    const reach = 6 + Math.hypot(a.halfWidth, a.halfLength)
+    this.solids.add(a, a.x - reach, a.z - reach, a.x + reach, a.z + reach)
+  }
+  vehicleBlocked(a: Body) {
+    const { x, z } = a
+    for (const b of this.solids.near(x, z)) if (overlaps(a, b)) return true
+    for (const [u, v, r] of this.fixtures.near(x, z)) if (touches(a, u, v, r)) return true
+    const reach = Math.hypot(a.halfWidth, a.halfLength)
+    for (const f of this.buildings.near(x, z)) {
+      if ((f.x - x) ** 2 + (f.z - z) ** 2 > (reach + f.radius) ** 2) continue
+      if (crosses(a, f.v)) return true
+      for (const hole of f.holes) if (crosses(a, hole)) return true
+    }
+    return !!this.buildingAt(x, z, 0)
+  }
   protected open(x: number, z: number, r: number) {
+    for (const a of this.solids.near(x, z)) if (touches(a, x, z, r)) return false
     for (const [u, v, d] of this.fixtures.near(x, z))
       if ((u - x) ** 2 + (v - z) ** 2 < (d + r) ** 2) return false
     return true
@@ -87,7 +119,9 @@ export abstract class StreetMap {
         return p
       }
     }
-    const edge = p.nearest && waterfront(p.nearest) ? 2.83 : p.nearest ? walkWidth(p.nearest) : 0
+    const side = p.nearest ? (z - p.nearest.b) * p.nearest.dx - (x - p.nearest.a) * p.nearest.dz : 0
+    const width = p.nearest ? walkWidth(p.nearest, side) : 0
+    const edge = width && side < 0 && p.nearest && waterfront(p.nearest) ? 2.83 : width
     if (!p.nearest || p.off > edge + 0.01) p.ground = this.terrain(x, z)
     return p
   }

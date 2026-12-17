@@ -1,4 +1,4 @@
-import { at } from './roads'
+import { at, lanePoint } from './roads'
 import type { Strip } from './surface'
 import type { Court } from './espacos'
 
@@ -21,14 +21,22 @@ export function paintMask(
   ctx.globalCompositeOperation = 'lighten'
   for (const s of segments)
     if (s.road.kind < 0) {
-      ctx.lineWidth = s.road.width + 0.6
+      const half = s.road.width * 0.5 + 0.21
+      ctx.lineWidth = 0.36
+      ctx.lineJoin = 'round'
       const n = s.heights.length - 1
       for (let i = 0; i < n; i++) {
         const ceiling = Math.min(255, Math.ceil(Math.max(s.heights[i], s.heights[i + 1]) + 5.5))
-        ctx.strokeStyle = 'rgb(0,0,' + ceiling + ')'
+        ctx.fillStyle = ctx.strokeStyle = 'rgb(0,0,' + ceiling + ')'
+        const a = (s.length * i) / n,
+          b = (s.length * (i + 1)) / n
         ctx.beginPath()
-        ctx.moveTo(...at(s, (s.length * i) / n, 0))
-        ctx.lineTo(...at(s, (s.length * (i + 1)) / n, 0))
+        ctx.moveTo(...lanePoint(s, a, -half))
+        ctx.lineTo(...lanePoint(s, b, -half))
+        ctx.lineTo(...lanePoint(s, b, half))
+        ctx.lineTo(...lanePoint(s, a, half))
+        ctx.closePath()
+        ctx.fill()
         ctx.stroke()
       }
     }

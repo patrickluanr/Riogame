@@ -9,6 +9,10 @@ export interface Road {
   kind: number
   layer?: number
   speedLimit?: number
+  surface?: number
+  walks?: number
+  noPark?: number
+  controls?: number[][]
   portals?: [number, number]
   joinStart?: boolean
   joinEnd?: boolean
@@ -133,7 +137,9 @@ export const at = (s: Segment, d: number, side: number) =>
 // Limit only the short, inside radius. Truncating the outside edges of
 // adjacent short chords independently opens a wedge of missing asphalt.
 export const cap = (s: Segment, first: boolean, offset: number) =>
-  first ? Math.min(s.start * offset, s.length * 0.49) : s.length + Math.max(s.end * offset, -s.length * 0.49)
+  first
+    ? Math.min((s.start ?? 0) * offset, s.length * 0.49)
+    : s.length + Math.max((s.end ?? 0) * offset, -s.length * 0.49)
 export function lanePoint(s: Segment, d: number, side: number) {
   const a = cap(s, true, side),
     b = cap(s, false, side)
@@ -203,6 +209,10 @@ export function connect(segments: Segment[]) {
 }
 export const along = (s: Segment) => Math.atan2(s.dx, -s.dz)
 export class Roads {
+  private details = read('/data/streetscape.bin').then(
+    (buf) =>
+      JSON.parse(new TextDecoder().decode(buf)) as Record<number, [number, number, number, number[][]]>,
+  )
   private speed: Promise<Record<number, number>> = read('/data/limites.bin').then((buf) =>
     JSON.parse(new TextDecoder().decode(buf)),
   )
@@ -219,12 +229,23 @@ export class Roads {
       if (this.files.size > 24) this.files.delete(this.files.keys().next().value!)
       this.files.set(
         id,
-        Promise.all([read(file('routes', id)), this.excluded, this.speed]).then(([buf, excluded, speed]) => {
-          const [rows, items]: [Raw[], Fixture[]] = JSON.parse(new TextDecoder().decode(buf))
-          const ways = indexTile(rows.filter((row) => !excluded.has(row[0])))
-          for (const road of ways) if (speed[road.id]) road.speedLimit = speed[road.id]
-          return [ways, items]
-        }),
+        Promise.all([read(file('routes', id)), this.excluded, this.speed, this.details]).then(
+          ([buf, excluded, speed, details]) => {
+            const [rows, items]: [Raw[], Fixture[]] = JSON.parse(new TextDecoder().decode(buf))
+            const ways = indexTile(rows.filter((row) => !excluded.has(row[0])))
+            for (const road of ways) {
+              if (speed[road.id]) road.speedLimit = speed[road.id]
+              const row = details[road.id]
+              if (row) {
+                road.surface = row[0]
+                road.walks = row[1]
+                road.noPark = row[2]
+                if (row[3].length) road.controls = row[3]
+              }
+            }
+            return [ways, items]
+          },
+        ),
       )
     }
     return this.files.get(id)!

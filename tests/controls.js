@@ -43,7 +43,7 @@ console.log(
   tile.scene.names.map((v) => v[2]),
 )
 const av = new StreetMap()
-av.bind(tile.segments, tile.g, tile.scene.obstacles, tile.scene.fixed)
+av.bind(tile.segments, tile.g, tile.scene.obstacles, tile.scene.fixed, tile.scene.bodies)
 av.traffic = { blocked: () => false }
 av.city = { root: new T.Group(), ground: () => 4, shared: { weather: { value: new T.Vector3() } } }
 av.terrain = () => 5
@@ -117,17 +117,61 @@ nursery.mat = new T.MeshBasicMaterial()
 const samples = []
 for (let i = 0; i < 1250; i++)
   samples.push([Math.sin(i * 0.81) * 130, i % 70, Math.cos(i * 0.23) * 112, 0.97, i % 3 === 0])
-samples.push([20, 0, 0, 1, true, 107], [95, 0, 0, 1, true, 107])
+for (const style of [
+  ...Array.from({ length: 14 }, (_, i) => i),
+  ...Array.from({ length: 8 }, (_, i) => 100 + i),
+])
+  samples.push([20, 0, 0, 1, style >= 100, style], [95, 0, 0, 1, style >= 100, style])
 nursery.plant(samples, 0, 0, new T.Group())
 for (const [id, geo] of nursery.cache) {
   assert(geo.attributes.position.array.every(Number.isFinite), 'tree ' + id)
   assert(geo.attributes.normal.array.every(Number.isFinite))
   assert(geo.index.array.every((i) => i < geo.attributes.position.count))
 }
-assert.equal(nursery.cache.size, 36)
+assert.equal(nursery.cache.size, 44)
 console.log('Trees verified at both detail levels', nursery.cache.size / 2)
 const displays = tile.scene.facades.fx
 const ids = Array.from(displays).filter((v, i) => i % 2 === 1 && displays[i - 1] === 39)
 assert(ids.includes(16) && ids.includes(1))
 assert(ids.every((id) => id >= 0 && id < 32))
 console.log('Ipanema shop windows', ids.length / 4)
+
+// Keep a fixed reference set when comparing distant geometry budgets.
+let triangles = 0
+for (let id = 0; id < 108; id++) {
+  if (id > 9 && id < 100) continue
+  const far = nursery.cache.get(256 + id),
+    close = nursery.cache.get(id)
+  assert(far.index.count < close.index.count)
+  triangles += far.index.count / 3
+}
+assert(triangles < 8380 * 0.6)
+console.log('Distant triangles for original 18 forms', triangles)
+const { Forest } = await import('../src/trees.ts')
+const cell = { id: 178, data: true, visible: true, distance: 0, x: -4000, z: -16000 }
+const forest = new Forest({
+  root: new T.Group(),
+  shared: {},
+  ground: () => 100,
+  cells: new Map([[cell.id, cell]]),
+  active: [cell],
+})
+forest.valid.add(cell.id)
+forest.update(-3000, -15000, 0)
+while (forest.waiting.size) await new Promise((r) => setTimeout(r, 5))
+const clusters = forest.chunks.get(cell.id).children
+const total = () => clusters.reduce((n, m) => n + m.geometry.instanceCount, 0)
+forest.update(-3000, -15000, 0)
+const nearCount = total()
+forest.update(-500, -15000, 0)
+const farCount = total()
+assert(farCount > 0 && farCount < nearCount)
+forest.update(-3000, -15000, 0)
+assert.equal(total(), nearCount)
+for (const mesh of clusters) {
+  const g = mesh.geometry
+  assert.equal(g.attributes.crown.itemSize, 4)
+  assert(g.attributes.crown.array.every(Number.isFinite))
+  assert(g.boundingBox && g.boundingSphere)
+}
+console.log('Forest streaming counts', nearCount, farCount, total())

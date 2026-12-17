@@ -1,3 +1,4 @@
+import { carBody, touches } from './collision'
 import * as T from 'three'
 import { Avenue } from './avenue'
 import { coupe } from './vehicle'
@@ -47,12 +48,8 @@ export class Ground {
   private insideCar(x: number, z: number) {
     if (!this.car.group.visible || this.driving || Math.abs(this.car.group.position.y - this.pos.y) > 2.8)
       return false
-    const pos = this.car.group.position,
-      dx = x - pos.x,
-      dz = z - pos.z
-    const c = Math.cos(this.parkedYaw),
-      s = Math.sin(this.parkedYaw)
-    return Math.abs(dx * c + dz * s) < 1.23 && Math.abs(dx * s - dz * c) < 2.58
+    const pos = this.car.group.position
+    return touches(carBody(pos.x, pos.z, this.parkedYaw), x, z, 0.28)
   }
   get nearby() {
     return this.car.group.visible && this.pos.distanceTo(this.car.group.position) < 5.5
@@ -88,9 +85,18 @@ export class Ground {
       this.pos.copy(current)
       if (mode === 'walk') {
         this.parkedYaw = this.yaw
-        for (const d of [-1.85, 1.85, -2.6, 2.6]) {
-          const x = current.x + Math.cos(this.yaw) * d,
-            z = current.z + Math.sin(this.yaw) * d
+        for (const [d, t] of [
+          [-1.85, 0],
+          [1.85, 0],
+          [-1.67, -1.25],
+          [1.67, -1.25],
+          [0, -2.98],
+          [0, 2.98],
+          [-2.6, 0],
+          [2.6, 0],
+        ]) {
+          const x = current.x + Math.cos(this.yaw) * d + Math.sin(this.yaw) * t,
+            z = current.z + Math.sin(this.yaw) * d - Math.cos(this.yaw) * t
           const path = this.avenue.locate(x, z, false, current.y)
           if (
             Math.abs(path.ground - current.y) < 0.86 &&
@@ -101,8 +107,14 @@ export class Ground {
             break
           }
         }
-        if (this.pos.equals(current))
-          this.pos.set(current.x + Math.cos(this.yaw) * 2, current.y, current.z + Math.sin(this.yaw) * 2)
+        // Remain in the driver's seat when both doors and bumpers are obstructed.
+        if (this.pos.equals(current)) {
+          this.mode = 'drive'
+          this.avenue.traffic.parked = undefined
+          this.entering = false
+          this.onMode()
+          return
+        }
       } else if (returnToCar) {
         this.pos.copy(this.car.group.position)
         this.yaw = this.parkedYaw
@@ -171,7 +183,9 @@ export class Ground {
       const v = this.speed,
         abs = Math.abs(v)
       const on = block.locate(x, z, true, this.pos.y)
-      const traction = on.off < 0.05 ? 1 : on.off < 1.6 ? 0.68 : 0.48
+      const material = on.nearest?.road.surface
+      const traction =
+        on.off < 0.05 ? (material === 4 ? 0.72 : material === 3 ? 0.88 : 1) : on.off < 1.6 ? 0.68 : 0.48
       const grip = traction * (1 - block.city.shared.weather.value.y * 0.14)
       const opposed = pedal * v < 0
       this.engine += (Math.abs(pedal) - this.engine) * (1 - Math.exp(-h * 11))
@@ -206,16 +220,24 @@ export class Ground {
       this.trail += (yawRate * 0.124 - this.trail) * (1 - Math.exp(-h * 4.65))
       if (Math.abs(distance) < 0.000001) continue
       const next = block.locate(nx, nz, true, this.pos.y)
-      const collision = [-1.35, 0, 1.35].some((d) => {
-        const u = nx + Math.sin(yaw) * d,
-          w = nz - Math.cos(yaw) * d
-        if (next.nearest?.road.kind || on.nearest?.road.kind) {
-          const deck = block.locate(u, w, true, next.ground)
-          if (deck.nearest?.road.kind)
-            return deck.off > -0.92 || block.traffic.blocked(u, w, 0.91, next.ground)
+      const hull = carBody(nx, nz, yaw)
+      let collision = block.traffic.blocked(nx, nz, 0, next.ground, hull)
+      if (!collision && (next.nearest?.road.kind || on.nearest?.road.kind)) {
+        // Test each wheel side and bumper in its own layer, including the
+        // transition between a portal, a bridge deck and an ordinary road.
+        for (const along of [-hull.halfLength, 0, hull.halfLength]) {
+          for (const lateral of [-hull.halfWidth, hull.halfWidth]) {
+            const u = nx + hull.s * along + hull.c * lateral,
+              w = nz - hull.c * along + hull.s * lateral
+            const deck = block.locate(u, w, true, next.ground)
+            if (deck.nearest?.road.kind ? deck.off > -0.18 : block.blocked(u, w, 0.08)) {
+              collision = true
+              break
+            }
+          }
+          if (collision) break
         }
-        return block.blocked(u, w, 0.921) || block.traffic.blocked(u, w, 0.91, next.ground)
-      })
+      } else if (!collision) collision = block.vehicleBlocked(hull)
       if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
         this.speed = 0
         this.engine = this.slip = 0
@@ -243,9 +265,7 @@ export class Ground {
         pz = this.pos.z
       const safe = (x: number, z: number) =>
         car
-          ? [-1.35, 0, 1.35].every(
-              (k) => !block.blocked(x + Math.sin(this.yaw) * k, z - Math.cos(this.yaw) * k, 0.95),
-            )
+          ? !block.vehicleBlocked(carBody(x, z, this.yaw))
           : !block.blocked(x, z, 0.35) && !this.insideCar(x, z)
       const level = this.spawnRoad !== undefined ? block.spawnHeight(px, pz, this.spawnRoad) : this.pos.y
       const keepLevel = level !== undefined && level > 0

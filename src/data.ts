@@ -33,3 +33,42 @@ export async function parcels(id: number) {
   src.copyWithin(dst, start)
   return src.subarray(0, dst + src.length - start)
 }
+
+// One signed word per surveyed roof. A negative profile signals a replacement
+// (zero or more complete records). Never merge buildings of different heights.
+export function applyContext(src: Int16Array, context: Int16Array) {
+  const output = new Int16Array(src.length + context.length)
+  let dst = 0,
+    at = 0,
+    j = 0
+  while (at < src.length) {
+    const start = at
+    at += 4
+    for (let k = 0; k < src[start]; k++) at += 1 + 2 * src[at]
+    const marker = context[j++]
+    if (marker === undefined || at > src.length) throw Error('Parcel metadata mismatch')
+    if (marker >= 0) {
+      for (let p = start; p < at; p++) output[dst++] = src[p]
+      output[dst - (at - start) + 3] += 4 * marker
+    } else {
+      const length = context[j++],
+        stop = j + length
+      if (length < 0 || stop > context.length) throw Error('Invalid parcel substitution')
+      while (j < stop) {
+        const head = j
+        j += 4
+        for (let k = 0; k < context[head]; k++) j += 1 + 2 * context[j]
+        if (!(j <= stop)) throw Error('Truncated parcel substitution')
+        const first = dst
+        for (let p = head; p < j; p++) output[dst++] = context[p]
+        output[first + 3] += 4 * (-marker - 1)
+      }
+    }
+  }
+  if (j !== context.length) throw Error('Extra parcel metadata')
+  return output.subarray(0, dst)
+}
+export async function urbanParcels(id: number) {
+  const [src, buf] = await Promise.all([parcels(id), read(file('context', id))])
+  return applyContext(src, new Int16Array(buf))
+}

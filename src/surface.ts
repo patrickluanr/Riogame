@@ -4,8 +4,13 @@ import { bound, closest, chainage, type Segment } from './roads'
 export const waterfront = (s: Segment) =>
   /Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa/.test(s.road.name)
 export const promenade = (s: Segment) => s.road.name.includes('Calçadão')
-export const walkWidth = (s: Segment) =>
-  !s.road.kind && s.road.tier > 0 && s.road.tier !== 6 ? (waterfront(s) ? 2.16 : 1.69) : 0
+export function walkWidth(s: Segment, side = 0) {
+  const r = s.road,
+    bits = r.walks ?? 0
+  if (r.kind || r.tier < 0 || r.tier === 6 || bits === 4 || (!bits && !r.tier)) return 0
+  if (bits && side && !(bits & (side > 0 ? 1 : 2))) return 0
+  return waterfront(s) ? 2.16 : r.tier === 0 ? 1.27 : bits === 3 && r.tier > 2 ? 2.12 : 1.69
+}
 export const rise = (s: Segment) => (s.road.tier < 0 ? 0.115 : 0)
 export type Grade = { x: number; z: number; n: number; values: Float32Array }
 export type Strip = Segment & {
@@ -91,8 +96,9 @@ export function roadHeight(g: Grade, s: Strip, x: number, z: number, t: number) 
   if (!s.road.kind) return gradeAt(g, x, z) + rise(s)
   const lateral = (z - s.b) * s.dx - (x - s.a) * s.dz
   const station = chainage(s, (x - s.a) * s.dx + (z - s.b) * s.dz, lateral)
-  const u = bound(station / s.length, 0, 0.999999) * (s.heights.length - 1),
-    i = Math.floor(u)
+  if (s.heights.length < 2) return s.heights[0] ?? gradeAt(g, x, z)
+  const u = bound(station / s.length, 0, 1) * (s.heights.length - 1),
+    i = Math.min(s.heights.length - 2, Math.floor(u))
   return s.heights[i] + (s.heights[i + 1] - s.heights[i]) * (u - i)
 }
 export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car: boolean, reference = NaN) {
@@ -127,10 +133,10 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     d = p.dist
     nearest = s
     name = s.road.name
-    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && walkWidth(s) > 0
+    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && walkWidth(s, p.lateral) > 0
     ground =
       h +
-      (!parking && off > 0 && off <= walkWidth(s)
+      (!parking && off > 0 && off <= walkWidth(s, p.lateral)
         ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off)
         : 0)
   }

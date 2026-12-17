@@ -88,6 +88,7 @@ async function deckProfiles(local: Segment[], g: Grade) {
       r.layer = line.layer
       r.joinStart = !line.first
       r.joinEnd = !line.last
+      r.portals = [line.at(0), line.at(line.total)]
       profiles.set(r.id, line)
       continue
     }
@@ -104,6 +105,7 @@ async function deckProfiles(local: Segment[], g: Grade) {
     }
     const start = await height(v[0], v[1]),
       end = await height(v[v.length - 2], v[v.length - 1])
+    r.portals = [start, end]
     profiles.set(r.id, { total, start, end })
   }
   return profiles
@@ -117,15 +119,10 @@ const deck = (s: Segment, profile?: Profile) => {
       if ('at' in profile) heights.push(profile.at(station))
       else {
         const { start, end, total } = profile
-        const t = bound(station / total, 0, 1)
-        heights.push(
-          Math.max(
-            0.25,
-            start +
-              (end - start) * t -
-              (s.road.kind < 0 ? Math.min(7, total * 0.035) * Math.sin(Math.PI * t) : 0),
-          ),
-        )
+        // Portals already encode the sampled grade. A sinusoidal dip per
+        // split way added up to eleven percent slope at each internal join.
+        const t = bound(station / Math.max(0.001, total), 0, 1)
+        heights.push(start + (end - start) * t)
       }
     }
   }

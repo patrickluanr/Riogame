@@ -73,6 +73,12 @@ export function game(world: World) {
         id: s.nearest?.road.id,
         lanes: s.nearest?.road.lanes,
         speedLimitKmh: s.nearest?.road.speedLimit,
+        surface: ['unspecified', 'concrete', 'paving_stones', 'sett', 'unpaved'][
+          s.nearest?.road.surface ?? 0
+        ],
+        mappedSidewalks: ['unspecified', 'right', 'left', 'both', 'none_or_separate'][
+          s.nearest?.road.walks ?? 0
+        ],
         bridge: s.nearest?.road.kind === 1,
         tunnel: s.nearest?.road.kind === -1,
       }

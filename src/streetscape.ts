@@ -1,3 +1,5 @@
+import { hipRoof } from './roof'
+import { body, carBody } from './collision'
 import { aperture } from './showroom'
 import {
   type Facility,
@@ -26,9 +28,10 @@ import {
   shelter,
   streetSign,
   speedPlate,
+  trafficPlate,
 } from './furniture'
 import type { Tree } from './trees'
-import { file, read, parcels } from './data'
+import { file, read, urbanParcels } from './data'
 import {
   type Strip,
   type Grade,
@@ -63,13 +66,13 @@ export class Streetscape extends StreetMap {
     const list: Footprint[] = []
     const c = this.cells.get(id)
     if (!c?.canBuild) return list
-    const src = await parcels(id)
+    const src = await urbanParcels(id)
     let i = 0
     while (i < src.length) {
       const rings = src[i++],
         y = src[i++] / 10,
-        h = src[i++] / 10
-      i++
+        h = src[i++] / 10,
+        profile = src[i++] >> 2
       const holes: number[][] = []
       for (let r = 0; r < rings; r++) {
         const n = src[i++],
@@ -92,7 +95,8 @@ export class Streetscape extends StreetMap {
         z /= n
         let radius = 0
         for (let j = 0; j < v.length; j += 2) radius = Math.max(radius, Math.hypot(x - v[j], z - v[j + 1]))
-        list.push({ x, z, y, h, radius, v, holes })
+        const hip = rings === 1 && hipRoof(profile, Math.round(h * 10), v, 10)
+        list.push({ x, z, y, h, radius, v, holes, profile, eave: hip ? h - hip.drop / 10 : undefined })
       }
     }
     if (this.parcels.size > 7) this.parcels.delete(this.parcels.keys().next().value!)
@@ -275,7 +279,7 @@ export class Streetscape extends StreetMap {
           this.register(px, pz, 0.17)
         } else {
           shelter(props, px, h, pz, angle, side)
-          for (const k of [-1.37, 1.37]) this.register(px + s.dx * k, pz + s.dz * k, 0.32)
+          this.registerBody(body(px, pz, angle, 0.55, 1.76))
         }
         break
       }
@@ -330,6 +334,109 @@ export class Streetscape extends StreetMap {
       }
     }
     const plates: [number, number, number][] = []
+    // Snap along the owning way. Following chainage across its bends keeps a
+    // sign in advance of the hazard without projecting the tangent off a curve.
+    const ways = new Map<number, Strip[]>()
+    for (const s of segments) {
+      if (s.road.kind || s.road.tier < 0) continue
+      const list = ways.get(s.road.id)
+      if (list) list.push(s)
+      else ways.set(s.road.id, [s])
+    }
+    const post = (list: Strip[], station: number, side: number, kind: number, lead: number) => {
+      for (const delta of [lead, lead + 2.35, lead * 0.52, 1, 0]) {
+        const wanted = station - side * delta
+        const s = list.find((q) => wanted >= q.offset - 0.01 && wanted <= q.offset + q.length + 0.01)
+        if (!s) continue
+        const d = bound(wanted - s.offset, 0, s.length)
+        const [a, b] = lanePoint(s, d, side * (s.road.width * 0.5 + 0.58))
+        if (
+          Math.hypot(a - x, b - z) > 266 ||
+          plates.some(
+            ([u, v, k]) =>
+              Math.hypot(u - a, v - b) < (kind === k ? (kind === 4 ? 66 : kind >= 8 ? 93 : 21) : 4),
+          )
+        )
+          continue
+        if (!this.free(a, b, 0.41, s) || !this.open(a, b, 0.67)) continue
+        const surface = this.locate(a, b, false)
+        if (surface.off < 0.24 || surface.ground < 0.15) continue
+        const y = surface.ground
+        trafficPlate(props, a, y, b, along(s) + (side < 0 ? Math.PI : 0), kind)
+        this.register(a, b, 0.076)
+        plates.push([a, b, kind])
+        return
+      }
+    }
+    for (const list of ways.values()) {
+      const r = list[0].road
+      for (const [u, v, k, dir] of r.controls ?? []) {
+        let best = 2.5,
+          pos = -1
+        for (const s of list) {
+          const p = closest(s, u, v)
+          if (p.dist < best) {
+            best = p.dist
+            pos = s.offset + p.t * s.length
+          }
+        }
+        if (pos < 0) continue
+        const lead = k === 2 ? 14 : k === 7 ? 28 : k === 3 ? 11 : 3
+        post(list, pos, dir, k, lead)
+        if (!r.one && (k === 2 || k === 3)) post(list, pos, -dir, k, lead)
+      }
+      if (r.noPark) {
+        for (const s of list) {
+          const pos = Math.ceil((s.offset - 12) / 103) * 103 + 12
+          if (pos >= s.offset + s.length) continue
+          if (r.noPark & 1) post(list, pos, 1, 4, 0)
+          if (r.noPark & 2) post(list, pos, -1, 4, 0)
+        }
+      }
+    }
+    // Curve and grade warnings are illustrative. Derive the direction
+    // from the tangent change, with Z increasing toward the south.
+    for (const list of ways.values()) {
+      const r = list[0].road
+      if (r.tier < 1 || r.tier > 4) continue
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i]
+        if (s.length > 11) {
+          const a = height(s, s.a, s.b),
+            b = height(s, ...at(s, s.length, 0))
+          if (Math.abs(a - b) > 0.118 * s.length) {
+            post(list, s.offset, 1, b > a ? 8 : 9, 14)
+            if (!r.one) post(list, s.offset + s.length, -1, b > a ? 9 : 8, 14)
+          }
+        }
+        const prev = list[i - 1]
+        if (!prev || Math.abs(prev.offset + prev.length - s.offset) > 0.02) continue
+        const dot = prev.dx * s.dx + prev.dz * s.dz
+        if (dot < 0.25 || dot > 0.756) continue
+        const right = prev.dx * s.dz - prev.dz * s.dx > 0
+        post(list, s.offset, 1, right ? 10 : 11, 18)
+        if (!r.one) post(list, s.offset, -1, right ? 11 : 10, 18)
+      }
+    }
+    for (const [u, v, k] of items) {
+      if ((k !== 1 && k !== 2) || Math.hypot(u - x, v - z) > 269) continue
+      let dist = 6,
+        axis: Strip | undefined,
+        pos = 0
+      for (const s of this.index.near(u, v)) {
+        if (s.road.tier < 1 || s.road.kind || s.road.tier > 4) continue
+        const p = closest(s, u, v)
+        if (p.dist < dist) {
+          axis = s
+          dist = p.dist
+          pos = s.offset + s.length * p.t
+        }
+      }
+      if (!axis) continue
+      const list = ways.get(axis.road.id)!
+      post(list, pos, 1, k === 1 ? 5 : 6, k === 1 ? 12 : 22)
+      if (!axis.road.one) post(list, pos, -1, k === 1 ? 5 : 6, k === 1 ? 12 : 22)
+    }
     for (const s of segments) {
       const r = s.road,
         w = r.width / 2,
@@ -385,6 +492,7 @@ export class Streetscape extends StreetMap {
         if (r.speedLimit)
           furnish(235, 27, (d, i) => {
             const side = r.one || i % 2 === 0 ? 1 : -1
+            if (!walkWidth(s, side)) return
             const [px, pz] = at(s, d, side * (w + 0.58))
             if (!this.free(px, pz, 0.51, s) || !this.open(px, pz, 1.62) || crossing(px, pz, w + 4)) return
             if (plates.some(([u, v, k]) => k === r.speedLimit && Math.hypot(u - px, v - pz) < 112)) return
@@ -401,6 +509,7 @@ export class Streetscape extends StreetMap {
           })
         furnish(beach ? 29 : 39, 6, (d, i) => {
           const side = r.one ? 1 : i % 2 ? 1 : -1
+          if (!walkWidth(s, side)) return
           const [px, pz] = at(s, d, side * (w + 0.55))
           if (this.free(px, pz, 0.47, s) && this.open(px, pz, 2.1) && !crossing(px, pz, w + 1.1)) {
             light(props, px, height(s, px, pz) + 0.135, pz, heading + (side > 0 ? Math.PI : 0))
@@ -423,7 +532,8 @@ export class Streetscape extends StreetMap {
         if (beach || r.tier < 4)
           furnish(beach ? 8.2 : 23, 4, (d, i) => {
             const side = beach ? -1 : i % 2 === 0 ? 1 : -1
-            const dist = w + (beach ? 1.32 : 2.95)
+            if ((r.noPark ?? 0) & (side > 0 ? 1 : 2) || !walkWidth(s, side) || r.tier === 0) return
+            const dist = w + (beach ? 1.32 : sidewalk + 1.17)
             const [px, pz] = at(s, d, side * dist)
             if (Math.hypot(x - px, z - pz) > 168 || crossing(px, pz, w + 5)) return
             const direction = side === -1 && !r.one ? -1 : 1
@@ -443,10 +553,12 @@ export class Streetscape extends StreetMap {
               direction * tilt,
               Math.abs(Math.imul(r.id, 8039) ^ Math.imul(i + 731, 87277)),
             ])
-            for (const step of [-1.3, 0, 1.3]) this.register(px + s.dx * step, pz + s.dz * step, 0.96)
+            const placed = parked[parked.length - 1]
+            this.registerBody(carBody(px, pz, placed[3], placed[5], true))
           })
         furnish(beach ? 31 : 49, 17, (d, i) => {
           const side = r.one ? 1 : i % 2 ? -1 : 1
+          if (!walkWidth(s, side)) return
           const [px, pz] = at(s, d, side * (w + 0.63))
           if (
             Math.hypot(px - x, pz - z) > 100 ||
@@ -477,7 +589,7 @@ export class Streetscape extends StreetMap {
           if (!this.free(px, pz, 1.32, s)) return
           const h = height(s, px, pz)
           bench(props, px, h, pz, heading - Math.PI / 2)
-          this.register(px, pz, 0.62)
+          this.registerBody(body(px, pz, heading, 0.315, 1.04))
           const a = px + s.dx * 1.7,
             b = pz + s.dz * 1.7
           if (this.free(a, b, 0.43, s)) {
@@ -490,7 +602,7 @@ export class Streetscape extends StreetMap {
           const h = ground(u, v)
           if (h > 0.8 && this.free(u, v, 1.26, s) && Math.hypot(x - u, z - v) < 185) {
             carrinho(props, u, h, v, heading + Math.PI / 2, i % 2 === 0)
-            this.register(u, v, 0.81)
+            this.registerBody(body(u, v, heading, 0.43, 0.79))
           }
         })
         furnish(16.6, 3, (d, i) => {
@@ -538,6 +650,7 @@ export class Streetscape extends StreetMap {
       lights: this.lights,
       windows,
       fixed: this.fixed,
+      bodies: this.bodies,
       obstacles,
       props: packets(props, 76),
       facades: packets(balconies, 48),
@@ -565,14 +678,40 @@ export class Streetscape extends StreetMap {
       return true
     }
     const roofDetail = (f: Footprint, seed: number) => {
-      if (f.h < 3.85 || f.radius < 4.1) return
+      const slab = f.profile === 1 && f.h < 17
+      if (f.h < (slab ? 2.55 : 3.85) || f.radius < (slab ? 2.1 : 4.1)) return
       const choice = seed % 19
       const x = f.x,
         y = f.y + f.h,
         z = f.z
-      if (choice < 4 && f.h < 32 && fits(f, 1.28)) {
+      if (slab && choice >= 8 && fits(f, 1.75)) {
+        // A covered part of the terrace or clothes pegged across the open laje.
+        const pole = choice < 13 ? 2.19 : 1.86
+        for (const a of [-1.27, 1.27]) {
+          b.box(x + a, y + pole / 2, z, 0.061, pole, 0.061, 0x52554d, 0, 3)
+          if (choice < 13) b.box(x + a, y + pole / 2, z + 0.88, 0.066, pole, 0.066, 0x655854)
+        }
+        if (choice < 13) {
+          b.box(x, y + pole, z + 0.43, 2.81, 0.089, 1.23, choice % 2 ? 0x938b7d : 0xbbbaa9, 0, 24, -0.092)
+          b.box(x, y + 0.42, z + 0.83, 2.64, 0.86, 0.15, 0xab694f, 0, 24)
+        } else {
+          b.box(x, y + pole - 0.015, z, 2.58, 0.018, 0.018, 0x413b33)
+          for (let j = 0; j < 4; j++) {
+            const left = x - 1.19 + j * 0.62,
+              h = 0.46 + ((seed >> j) & 7) * 0.061
+            b.quad(
+              [left, y + pole - h, z - 0.08],
+              [left + 0.48, y + pole - h + 0.04, z - 0.06],
+              [left + 0.48, y + pole, z],
+              [left, y + pole, z],
+              [0xf3eddb, 0x537da1, 0xa74336, 0x35837e, 0xddd0bb][(seed + j * 3) % 5],
+              5,
+            )
+          }
+        }
+      } else if ((choice < 4 || slab) && f.h < 32 && fits(f, 1.28)) {
         // Water cisterns, common on Rio's lower rooftops.
-        const blue = [0x396b94, 0x295881, 0x5d8385, 0x5c6268][choice]
+        const blue = [0x396b94, 0x295881, 0x5d8385, 0x5c6268][choice % 4]
         b.box(x, y + 0.087, z, 1.64, 0.19, 1.64, 0x9c988e, 0, 24)
         b.bar([x, y + 0.173, z], [x, y + 1.21, z], 0.688, blue)
         for (const lift of [0.37, 0.68, 0.95])
@@ -627,16 +766,21 @@ export class Streetscape extends StreetMap {
           Math.imul(Math.round(v[1] * 10), 6542989) ^
           Math.imul(Math.round(f.h * 10), 16061),
       )
-      if (range < (f.h > 22 ? 259 : 172)) roofDetail(f, seed)
+      if (!f.eave && range < (f.h > 22 ? 259 : 172)) roofDetail(f, seed)
+      const wallHeight = f.eave ?? f.h
       if (range > f.radius + 133) continue
-      const floor = f.h / Math.max(1, Math.round(f.h / 3.12))
+      const slab = f.profile === 1 && wallHeight < 17
+      const shed = f.profile === 8 || f.profile === 13
+      const house = slab || f.profile === 5 || f.profile === 6 || f.profile === 11 || f.profile === 7
+      const school = f.profile === 10
+      const floor = wallHeight / Math.max(1, Math.round(wallHeight / (slab ? 2.78 : 3.12)))
       const baseColor = coating[seed % coating.length]
       const trim = accents[Math.floor(seed / 71) % accents.length]
-      const historic = (f.x - 27176) ** 2 + (f.z + 1393) ** 2 < 2450 ** 2 && f.h < 19
-      const coastal = f.z > 4300 && f.x > 19000 && f.x < 28400
+      const historic = (f.profile === 2 || f.profile === 7) && wallHeight < 19
+      const coastal = f.profile === 3 || f.profile === 4 || f.profile === 12
       const style = seed % 11
-      const balcony = f.h > 8.6 && style < (coastal ? 7 : 4)
-      const bars = style === 0 || style === 3 || historic
+      const balcony = !school && !shed && wallHeight > (slab ? 5.4 : 8.6) && style < (coastal ? 9 : 4)
+      const bars = slab || style === 0 || style === 3 || historic
       const railTone = rail[Math.floor(seed / 19) % rail.length]
       for (let i = 0; i < v.length; i += 2) {
         const j = (i + 2) % v.length,
@@ -645,7 +789,7 @@ export class Streetscape extends StreetMap {
           x2 = v[j],
           z2 = v[j + 1]
         const len = Math.hypot(x2 - x1, z2 - z1)
-        if (len < 4.38) continue
+        if (len < (house ? 3.42 : 4.38)) continue
         const c = (x2 + x1) * 0.5,
           d = (z2 + z1) * 0.5
         const distance = Math.hypot(c - x, d - z)
@@ -655,9 +799,21 @@ export class Streetscape extends StreetMap {
         const rng0 = rng(seed ^ Math.imul(i + 7, 5647103))
         const base = this.buildingAt(c + uz * 0.14, d - ux * 0.14, 0.035, f)
         const exposed = base ? base.h + base.y - f.y : 0
-        if (exposed >= f.h - 0.68) continue
+        if (exposed >= wallHeight - 0.68) continue
         const reach = Math.min(len * 0.435, 10)
+        const clearLane = (u: number) => {
+          const a = c + ux * u + uz * 1.22,
+            b = d + uz * u - ux * 1.22
+          for (const strip of this.index.near(a, b)) {
+            if (strip.road.kind || strip.road.tier < 0) continue
+            if (closest(strip, a, b).dist < strip.road.width * 0.5 + 0.26) return false
+          }
+          return true
+        }
         const roomForProjection =
+          clearLane(0) &&
+          clearLane(-reach) &&
+          clearLane(reach) &&
           !this.buildingAt(c + uz * 1.15, d - ux * 1.15, 0.18, f, f.y + exposed + 0.6) &&
           !this.buildingAt(
             c + ux * reach + uz * 1.15,
@@ -674,7 +830,7 @@ export class Streetscape extends StreetMap {
             f.y + exposed + 0.6,
           )
         const street =
-          exposed < 0.66 && roomForProjection && len > 5.45
+          exposed < 0.66 && roomForProjection && len > (house ? 3.88 : 5.45)
             ? this.locate(c + uz * 1.2, d - ux * 1.2, false)
             : undefined
         const axis = street?.nearest
@@ -685,12 +841,13 @@ export class Streetscape extends StreetMap {
           Math.abs(axis.dx * ux + axis.dz * uz) > 0.69 &&
           (curb.x - c) * uz - (curb.z - d) * ux > 0
         const door = bound(this.terrain(c + uz * 0.45, d - ux * 0.45) - f.y, -2.25, 1.38)
-        const streetFront = street && street.off < 14 && street.off > 0.41 && facesStreet
+        const streetFront =
+          wallHeight - door > 2.95 && street && street.off < 14 && street.off > 0.41 && facesStreet
         // Only attach mapped names to a nearby street-facing wall on the same
         // side of the road. An OSM point may lie inside the shop or by its door.
         let local: Shop | undefined
         let score = 14
-        if (streetFront && f.h > 3.14 && names.length < 48) {
+        if (streetFront && wallHeight > 3.14 && names.length < 48) {
           for (const row of shops.near(c, d)) {
             const dx = row[0] - c,
               dz = row[1] - d
@@ -709,8 +866,18 @@ export class Streetscape extends StreetMap {
             }
           }
         }
-        const residential = f.h < 10 && !historic && (!axis || axis.road.tier < 3)
-        const shop = streetFront && f.h > 3.14 && (rng0() < (residential ? 0.12 : 0.68) || local)
+        const residential =
+          !school &&
+          !shed &&
+          f.profile !== 9 &&
+          ((house && wallHeight < 13) || (wallHeight < 10 && !historic && (!axis || axis.road.tier < 3)))
+        const shop =
+          !school &&
+          !shed &&
+          len > 5.45 &&
+          streetFront &&
+          wallHeight > 3.14 &&
+          (rng0() < (residential ? 0.12 : 0.68) || local)
         const accent = local ? branding(local)[0] : trim
         const pier = historic ? 0xf0e5cb : baseColor
         const pt = (u: number, out: number, h: number): XYZ => [
@@ -762,11 +929,68 @@ export class Streetscape extends StreetMap {
             y1 = h + height * 0.5
           b.quad(pt(r, out, y0), pt(l, out, y0), pt(l, out, y1), pt(r, out, y1), color, type, 1, 1, sub)
         }
-        wallBox(0, 0.026, f.h + 0.1, len - 0.12, 0.225, 0.181, pier)
+        if (
+          house &&
+          !streetFront &&
+          exposed < 0.3 &&
+          distance < 65 &&
+          len > 3.65 &&
+          wallHeight - door > 2.45 &&
+          !this.buildingAt(c + uz * 0.46, d - ux * 0.46, 0.26, f) &&
+          !this.buildingAt(c + uz * 0.89, d - ux * 0.89, 0.19, f)
+        ) {
+          // Low projection entrances for the narrow pedestrian alleys.
+          const gate = slab ? 1.09 : Math.min(len * 0.49, 2.56)
+          wallBox(0, 0.026, door + 1.09, gate + 0.17, 2.19, 0.066, 0xede4d5)
+          skin(0, 0.067, door + 1.052, gate, 2.094, railTone, 45, seed % 3)
+          wallBox(gate * 0.37, 0.078, door + 1.036, 0.058, 0.26, 0.041, 0xc3bda5, 3)
+          skin(0, 0.072, door + 2.294, gate, 0.192, 0xd1b599, 46)
+          wallBox(-gate * 0.5 - 0.32, 0.045, door + 1.47, 0.25, 0.32, 0.111, 0x8d9593, 3)
+        }
+        if (slab) {
+          const parapet = seed % 3 === 1 ? 0.72 : 0.32
+          wallBox(
+            0,
+            -0.052,
+            wallHeight + parapet * 0.49,
+            len - 0.04,
+            parapet,
+            0.147,
+            seed % 2 ? 0xaa6048 : 0xa79e8f,
+            24,
+          )
+          if (seed % 5 === 0 && distance < 79) {
+            for (const k of [-0.04, 0.04])
+              wallBox(len * 0.38 + k, -0.032, wallHeight + parapet + 0.265, 0.022, 0.58, 0.022, 0x76432b, 3)
+          }
+        } else if (f.eave) wallBox(0, 0.055, wallHeight - 0.06, len - 0.025, 0.14, 0.156, 0x743f2c)
+        else wallBox(0, 0.026, wallHeight + 0.1, len - 0.12, 0.225, 0.181, pier)
         if (historic || style === 6 || style === 8)
-          wallBox(0, 0.104, f.h - 0.181, len - 0.045, 0.171, 0.32, pier, 23)
-        if (streetFront && f.h > 3.14) {
-          const top = Math.min(f.h - 0.26, Math.max(3.17, door + 2.78))
+          wallBox(0, 0.104, wallHeight - 0.181, len - 0.045, 0.171, 0.32, pier, 23)
+        if (shed) {
+          if (streetFront && wallHeight - door > 4 && len > 5.55) {
+            const n = Math.min(5, Math.floor(len / 5.55)),
+              width = Math.min(len / n - 1, 4.7),
+              height = Math.min(wallHeight - door - 1, 4.51)
+            for (let k = 0; k < n; k++) {
+              const u = len * ((k + 0.5) / n - 0.5)
+              wallBox(u, 0.08, door + height * 0.5, width + 0.2, height + 0.22, 0.15, 0x353c3e, 3)
+              skin(u, 0.175, door + height * 0.5, width, height, 0x969b9a, 29)
+              wallBox(u, 0.56, door + height + 0.27, width + 0.52, 0.12, 1.15, trim, 3)
+              for (const sign of [-1, 1])
+                wallBox(u + sign * width * 0.52, 0.24, door + 0.48, 0.12, 0.96, 0.14, 0xe4aa32)
+            }
+          }
+          continue
+        }
+        if (school && roomForProjection && len > 5.2) {
+          for (let y = 3.2; y < wallHeight - 0.36; y += floor) {
+            if (y < exposed + 0.2) continue
+            for (const tier of [0, 0.33, 0.66]) wallBox(0, 0.298, y - tier, len - 0.2, 0.095, 0.65, 0xd9d6c2)
+          }
+        }
+        if (streetFront && wallHeight > (house ? 2.95 : 3.14)) {
+          const top = Math.min(wallHeight - 0.26, Math.max(3.17, door + 2.78))
           const ht = top - door
           const width = Math.min(len - 0.22, 19.8)
           const shade = rng0()
@@ -856,6 +1080,18 @@ export class Streetscape extends StreetMap {
               wallBox(u, 0.095, door + ht * 0.71, span, 0.063, 0.145, 0x434642, 3)
               wallBox(u, 0.096, door + ht * 0.5, 0.045, ht * 0.94, 0.146, 0x373d3c, 3)
             }
+          } else if (residential && width > 5.53 && seed % 4 !== 0) {
+            // Sliding steel garage gate beside a separate pedestrian door.
+            const span = Math.min(width - 2.24, 4.68),
+              height = Math.min(ht - 0.19, 2.41)
+            const center = (width - span) * 0.5 - 0.31
+            wallBox(center, 0.076, door + height / 2, span + 0.14, height + 0.12, 0.16, 0x474f4f, 3)
+            skin(center, 0.171, door + height / 2, span, height, railTone, 45, seed % 3)
+            const entry = center - span * 0.5 - 0.84
+            wallBox(entry, 0.09, door + 1.071, 1.12, 2.14, 0.16, trim, 3)
+            wallBox(entry + 0.37, 0.19, door + 1.03, 0.065, 0.29, 0.087, 0xada78a, 3)
+            wallBox(entry - 0.715, 0.116, door + 1.48, 0.239, 0.31, 0.14, 0xb7bcbc, 3)
+            if (ht > 2.52) skin(entry, 0.178, door + 2.33, 1.15, 0.32, 0xd0ae81, 46)
           } else if (residential) {
             // Glazed ceramic surround, sliding steel grille, and a letter slot.
             const tone = [0xb5dfdc, 0x7faac0, 0xf2d3b3, 0x97b5a1, 0xd1cbac][seed % 5]
@@ -871,11 +1107,13 @@ export class Streetscape extends StreetMap {
             wallBox(1.35, 0.197, door + 1.34, 0.29, 0.041, 0.012, 0x161717)
           }
           // Slim extrusions over the parallax glazing leave display windows visible.
-          const glazing = shop ? 1.126 : 0.872
-          for (const k of [-glazing, 0, glazing])
-            wallBox(k, 0.076, door + ht * 0.47, 0.072, ht * 0.94, 0.176, 0x374045, 3)
-          for (const k of [-0.146, 0.146]) wallBox(k, 0.177, door + 1.06, 0.035, 0.46, 0.067, 0xccc6b4, 3)
-          wallBox(0, 0.087, door + 0.075, 2 * glazing + 0.14, 0.168, 0.213, 0x7e7d76, 24)
+          if (!(residential && width > 5.53 && seed % 4 !== 0)) {
+            const glazing = shop ? 1.126 : 0.872
+            for (const k of [-glazing, 0, glazing])
+              wallBox(k, 0.076, door + ht * 0.47, 0.072, ht * 0.94, 0.176, 0x374045, 3)
+            for (const k of [-0.146, 0.146]) wallBox(k, 0.177, door + 1.06, 0.035, 0.46, 0.067, 0xccc6b4, 3)
+            wallBox(0, 0.087, door + 0.075, 2 * glazing + 0.14, 0.168, 0.213, 0x7e7d76, 24)
+          }
           for (const t of [-1, 1]) {
             const u = t * (width * 0.5 - 0.183)
             wallBox(u, 0.142, door + ht * 0.5, 0.26, ht, 0.344, pier, 23)
@@ -896,14 +1134,18 @@ export class Streetscape extends StreetMap {
           }
         }
         const w = Math.min(len - 0.48, 19)
-        if (style === 10 && f.h > 13 && len > 8) {
+        if (style === 10 && wallHeight > 13 && len > 8 && exposed < wallHeight - 0.5) {
           const n = Math.min(14, Math.ceil(w / 1.69))
           const low = Math.max(4.03, exposed + 0.17)
-          const high = f.h - 0.27
+          const high = wallHeight - 0.27
           for (let k = 0; k < n; k++)
             wallBox(((k + 0.5) / n - 0.5) * w, 0.156, (high + low) / 2, 0.136, high - low, 0.429, pier)
         }
-        for (let h = floor * Math.max(2, Math.ceil((exposed + 0.52) / floor)); h < f.h - 0.15; h += floor) {
+        for (
+          let h = floor * Math.max(slab && !streetFront ? 1 : 2, Math.ceil((exposed + 0.52) / floor));
+          h < wallHeight - 0.15;
+          h += floor
+        ) {
           if (balcony && roomForProjection) {
             const depth = bars ? 0.701 : 1.11
             wallBox(0, depth * 0.482, h, w, 0.164, depth + 0.08, baseColor)

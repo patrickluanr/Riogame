@@ -1,10 +1,11 @@
+import { hipRoof } from './roof'
 import earcut from 'earcut'
-import { parcels } from './data'
+import { urbanParcels } from './data'
 // Vertices for the entire tile are batched. Facade UVs are in metres.
 // Store two vertices per survey point, derive flat normals in the fragment shader.
 const cache = new Map<number, Int16Array>()
 async function build(id: number, threshold: number, ceiling = Infinity) {
-  const src = cache.get(id) || (await parcels(id))
+  const src = cache.get(id) || (await urbanParcels(id))
   if (cache.size > 42) cache.delete(cache.keys().next().value!)
   cache.set(id, src)
   let at = 0
@@ -17,7 +18,9 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     const n = src[at++],
       base = src[at++],
       h = src[at++],
-      type = src[at++]
+      category = src[at++],
+      type = category & 3,
+      profile = category >> 2
     if (h < threshold * 10) break
     // One dedicated stadium shell replaces this surveyed extrusion at every LOD.
     // Keep its ring in the collision survey, including the open pitch.
@@ -40,7 +43,8 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     const size = band === 0 ? 2500 : band === 8 ? 5000 : band === 15 ? 10000 : 23000
     const cell = band * 2048 + Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
     // Stable parcel styles are independent of LOD, scene position and draw order.
-    const style = 3 + ((Math.imul(src[at + 1], 3253) ^ Math.imul(src[at + 2], 13331) ^ (id * 53)) & 1023)
+    const style =
+      3 + profile * 512 + ((Math.imul(src[at + 1], 3253) ^ Math.imul(src[at + 2], 13331) ^ (id * 53)) & 511)
     if (!bins.has(cell))
       bins.set(cell, {
         band,
@@ -80,8 +84,35 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
         if (sx != x || sz != z) indices.push(left, right, left + 1, right, right + 1, left + 1)
       }
     }
-    const roof = earcut(outline, holes, 2)
-    for (let k = roof.length - 1; k >= 0; k--) indices.push(start + roof[k] * 2)
+    const hip = n === 1 && hipRoof(profile, h, outline)
+    if (hip) {
+      const wall = h - hip.drop,
+        tag = 3 + style * 4
+      for (let i = start; i < start + 8; i++) {
+        if (i % 2 === start % 2) {
+          points[i * 3 + 1] -= hip.drop
+          uv[i * 3 + 1] = wall
+        }
+        uv[i * 3] = wall
+        uv[i * 3 + 2] = tag
+      }
+      const [a, b, c, d] = [0, 1, 2, 3].map((i) => start + 2 * ((i + hip.edge) % 4))
+      const mid = (l: number, r: number, k: number) => (points[l * 3 + k] + points[r * 3 + k]) * 0.5
+      const ridge = (f: number) => {
+        const axis = (k: number) => Math.round(mid(a, b, k) * (1 - f) + mid(c, d, k) * f)
+        const index = points.length / 3
+        points.push(axis(0), base + h, axis(2))
+        axes.push(0, 0)
+        uv.push(wall, h, tag)
+        return index
+      }
+      const u = ridge(0.225),
+        v = ridge(0.775)
+      indices.push(a, u, b, b, u, c, c, u, v, c, v, d, d, v, a, a, v, u)
+    } else {
+      const roof = earcut(outline, holes, 2)
+      for (let k = roof.length - 1; k >= 0; k--) indices.push(start + roof[k] * 2)
+    }
   }
   const transfers: ArrayBuffer[] = []
   const chunks = []

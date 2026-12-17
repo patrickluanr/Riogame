@@ -9,6 +9,7 @@ type StaticBatch = {
   transforms: Float32Array
   colors?: Float32Array
   size: number
+  first: number
 }
 const sources = new WeakMap<T.InstancedMesh, StaticBatch>()
 export function indexInstances(m: T.InstancedMesh, sway = 0) {
@@ -32,7 +33,22 @@ export function indexInstances(m: T.InstancedMesh, sway = 0) {
     transforms: new Float32Array(m.instanceMatrix.array),
     colors: m.instanceColor ? new Float32Array(m.instanceColor.array) : undefined,
     size: m.count,
+    first: m.count,
   })
+}
+// Accumulate the union if a shadow pass was skipped. Only one pending
+// range per attribute, even if the mesh is culled again before its upload.
+function invalidate(attr: T.InstancedBufferAttribute, first: number, n: number) {
+  const prev = attr.updateRanges[0]
+  let a = first * attr.itemSize,
+    b = n * attr.itemSize
+  if (prev) {
+    a = Math.min(a, prev.start)
+    b = Math.max(b, prev.start + prev.count)
+    attr.clearUpdateRanges()
+  }
+  attr.addUpdateRange(a, b - a)
+  attr.needsUpdate = true
 }
 export class InstanceVisibility {
   private modified: T.InstancedMesh[] = []
@@ -46,10 +62,12 @@ export class InstanceVisibility {
         const matrices = m.instanceMatrix.array,
           colors = m.instanceColor?.array
         let n = 0
+        src.first = src.size
         for (let i = 0; i < src.size; i++) {
           const b = src.bounds[i]
           if (!frustum.intersectsBox(b) || occlusion.hides(b)) continue
           if (n !== i) {
+            if (src.first === src.size) src.first = n
             for (let k = 0; k < 16; k++) matrices[n * 16 + k] = src.transforms[i * 16 + k]
             if (colors && src.colors) for (let k = 0; k < 3; k++) colors[n * 3 + k] = src.colors[i * 3 + k]
           }
@@ -58,20 +76,26 @@ export class InstanceVisibility {
         if (n === src.size) continue
         this.modified.push(m)
         m.count = n
-        m.instanceMatrix.needsUpdate = true
-        if (m.instanceColor) m.instanceColor.needsUpdate = true
+        if (src.first < n) {
+          invalidate(m.instanceMatrix, src.first, n)
+          if (m.instanceColor) invalidate(m.instanceColor, src.first, n)
+        }
       }
     }
   }
   restore() {
     for (const m of this.modified) {
       const src = sources.get(m)!
+      const n = m.count,
+        first = src.first
       m.count = src.size
-      m.instanceMatrix.array.set(src.transforms)
-      m.instanceMatrix.needsUpdate = true
+      // A visible prefix and complete culls require a count change only.
+      if (first >= n) continue
+      m.instanceMatrix.array.set(src.transforms.subarray(first * 16, n * 16), first * 16)
+      invalidate(m.instanceMatrix, first, n)
       if (src.colors && m.instanceColor) {
-        m.instanceColor.array.set(src.colors)
-        m.instanceColor.needsUpdate = true
+        m.instanceColor.array.set(src.colors.subarray(first * 3, n * 3), first * 3)
+        invalidate(m.instanceColor, first, n)
       }
     }
     this.modified.length = 0

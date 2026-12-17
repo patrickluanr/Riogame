@@ -133,10 +133,13 @@ const vertexShader = /*glsl*/ `
     dim=vec3(fx,position.y);
     pigment=tint*instanceColor;
     N=mat3(instanceMatrix)*normal;
-    float gust=sin(clock*1.16+world.x*.193+world.z*.267);
-    float flutter=sin(clock*3.1+world.x*1.7+world.y*2.);
-    float sway=fx.x>.5 ? (.043*gust+.014*flutter)*fx.y : 0.;
-    world.xz+=sway*vec2(.86,-.46);
+    if(fx.x>.5 && fx.y>0.){
+      vec2 delta=world.xz-cameraPosition.xz;
+      float close=1.-smoothstep(2600.,8500.,dot(delta,delta));
+      float gust=sin(clock*1.16+world.x*.193+world.z*.267);
+      float flutter=close>0.?sin(clock*3.1+world.x*1.7+world.y*2.)*close:0.;
+      world.xz+=(.043*gust+.014*flutter)*fx.y*vec2(.86,-.46);
+    }
     P=world.xyz;
     gl_Position=projectionMatrix*viewMatrix*world;
   }
@@ -166,7 +169,7 @@ const fragmentShader =
       base=mix(base,vec3(.67,.759,.645),smoothstep(.05,.77,-norm.y)*.78);
       base*=.8+.31*st.y+.24*vein;
     }else if(dim.x>3.5){
-      base*=.64+.51*st.y+.11*pow(1.-abs(st.x*2.-1.),9.);
+      base*=.64+.51*st.y+.11*pow(max(0.,1.-abs(st.x*2.-1.)),9.);
       norm=normalize(vec3(.65*norm.x,.49+.45*abs(norm.y),.65*norm.z));
     }else if(dim.x>.5){
       vec3 sprig=detail();
@@ -197,9 +200,9 @@ const fragmentShader =
     float shadow=occult(P,norm);
     vec3 color=lit(base,norm,shadow);
     if(dim.x>.5){
-      float back=pow(max(.0,dot(normalize(P-cameraPosition),sunDir)),3.);
-      color+=day*base*vec3(.302,.428,.117)*(.16+back)*(.22+.78*shadow)*(1.-weather.x*.77);
       vec3 view=normalize(cameraPosition-P);
+      float back=pow(max(.0,dot(-view,sunDir)),3.);
+      color+=day*base*vec3(.302,.428,.117)*(.16+back)*(.22+.78*shadow)*(1.-weather.x*.77);
       float dew=pow(max(0.,dot(reflect(-sunDir,norm),view)),35.);
       color+=vec3(.178,.217,.149)*dew*day*shadow*(.45+.67*weather.y);
       color*=1.-.112*weather.y;

@@ -35,3 +35,25 @@ The application uses Three.js, Earcut, Delatin, proj4js, Inter and Lucide. Their
 ## Road clearance and terrain fitting
 
 Run `node scripts/roadClearance.mjs` after rebuilding either the building or route tiles. The derived ODbL clearance.json file lists 12,824 small roof records by tile and signed 16-bit word offset. The client skips them when the center and at least half the inward outline samples fall in a surface carriageway. This heuristic can hide real roadside structures. The original survey remains unchanged. The roadbed follows a locally adjusted elevation grid. Tunnel alignments come from road records. Tunnel grades, lining and lighting are approximations based on their endpoints.
+
+## Neighborhoods, buildings and traffic
+
+The added municipal inputs are [Limites de Bairros](https://www.arcgis.com/home/item.html?id=dc94b29fc3594a5bb4d297bee0c9a3f2) (167 bairros) and [SABREN Limites de Favelas, 2022](https://www.arcgis.com/home/item.html?id=211856b90ba64e3fb6fc0941f5dbda47) (1,072 boundaries), Prefeitura da Cidade do Rio de Janeiro, Instituto Pereira Passos, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The preparation script requests SIRGAS 2000 / UTM 23S polygons and assigns each exposed roof an interior point. It uses the enclosing district and SABREN area, shape, footprint area, height and selected OpenStreetMap building tags. The 14 visual profiles group similar buildings. A district can contain several profiles. Bounds and uses from different years can disagree.
+
+Architectural references include RioOnWatch reporting on [rooftop lajes](https://rioonwatch.org/?p=6620), [Rocinha and São Conrado](https://rioonwatch.org/?p=57417), [water storage in Rocinha](https://rioonwatch.org/?p=77113), [adapted housing in Cidade de Deus](https://rioonwatch.org/?p=14308) and [the Shangri-lá cooperative in Taquara](https://rioonwatch.org/?p=76699). The game includes no photographs from these articles. Individual materials, pitched roofs, cisterns, additions, shutters, ventilation blocks and planted species are artistic interpretations. A location within an official boundary does not establish the appearance of a specific building.
+
+The supplementary OpenStreetMap-derived data in `public/data/streetscape.bin` and `public/data/context` are distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), with the municipal attribution above. The streetscape file associates 9,161 route IDs with surface, sidewalk, parking or traffic information. It contains 760 stops, 188 yields, 5,586 traffic calming points, 70 mini-roundabouts and 362 camera locations. One mapped node may serve more than one approach. Signs are illustrative and use an estimated offset from their associated road. Curve, grade and crossing warnings are generated from local geometry or nearby facilities. This game is unsuitable for real navigation.
+
+After the initial clearance pass, the preprocessing step checks 2,267,585 exposed roof records against the rendered at-grade roads of tier 1 and up, including junction curves. It trims 135,925 records, omits 14,850 records with insufficient remaining area and retains 2,253,110 parts after splits. A 16 cm clearance accounts for the 10 cm storage grid. This resolves conflicts between survey years and estimated carriageway widths. It can also remove legitimate overhangs or roadside structures. Bridges, tunnels and service lanes are excluded from automatic subtraction. An unchanged source tile plus its compact context tile produce the same shapes for drawing and collisions.
+
+### Regeneration
+
+Use Node 24 and the Python dependencies in `scripts/requirements.txt`. After rebuilding the source road, speed, overlap and building datasets, run the following from the project root. Set RIO_DATA to the directory containing the original BBBike extract named rio.osm.pbf. Its default is ../scratch/data. The parent of that directory caches bairros.json and favelas.json. Preserve both files to repeat the same boundary snapshot.
+
+```sh
+python scripts/streetscape.py
+node scripts/roadClearance.mjs
+python scripts/context.py
+```
+
+The context script runs `scripts/carriageways.mjs` to get the same smoothed and joined edges as the game. Context words are little-endian signed 16-bit integers in the filtered parcel order. A nonnegative marker is a profile ID. A negative marker encodes minus one minus the profile ID and is followed by a word count and replacement records. Zero replacement words remove the old record. Regenerate context together with changes to road widths, corner geometry or building records.

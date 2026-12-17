@@ -1,5 +1,5 @@
 import { buildCorners, pointOn } from './junctions'
-import { at, bound, closest, cap, chainage, type Fixture } from './roads'
+import { lanePoint, at, bound, closest, cap, chainage, type Fixture } from './roads'
 import {
   type Strip,
   type Grade,
@@ -150,6 +150,7 @@ function patches(segments: Strip[]) {
     )
     if (sidewalk) {
       for (const side of [-1, 1]) {
+        if (!walkWidth(s, side)) continue
         function strip(start: number, end: number, mat: number) {
           patch(side < 0 ? -end : start, side < 0 ? -start : end, mat, 0.135, 25 - type)
         }
@@ -225,12 +226,15 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     used.add(patch, a, b, u, v)
     const nearby =
       material === 10 && !patch.corner
-        ? index
-            .near((a + u) / 2, (b + v) / 2)
-            .filter(
-              (t) =>
-                t.road.id !== r.id && t.road.kind === r.kind && Math.abs(t.dx * s.dx + t.dz * s.dz) < 0.92,
-            )
+        ? [
+            ...new Set([
+              ...index.near(s.a, s.b),
+              ...index.near((a + u) / 2, (b + v) / 2),
+              ...index.near(s.a + s.dx * s.length, s.b + s.dz * s.length),
+            ]),
+          ].filter(
+            (t) => t.road.id !== r.id && t.road.kind === r.kind && Math.abs(t.dx * s.dx + t.dz * s.dz) < 0.92,
+          )
         : []
     const lines = !patch.corner ? s.crossings : undefined
     const lane = Math.round(r.lanes * 25.5) << 16
@@ -280,6 +284,18 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       const cross = lines ? zebra(d, center) : 0
       return lane + (Math.round(coverage * 255) << 8) + cross
     }
+    // The integer part still orders the patch. The remaining bits select
+    // the pavement in the same draw, without extra attributes or textures.
+    const finish =
+      material === 10
+        ? (r.surface ?? 0)
+        : material === 13 && r.name
+          ? r.surface === 3
+            ? 3
+            : r.surface === 2
+              ? 2
+              : Math.abs(Math.imul(r.id, 15973) >>> 8) % 4
+          : 0
     const face = (p: Polygon) => {
       const base = batch.p.length / 3
       const mid = lines ? p.reduce((t, [x, z]) => t + station(x, z), 0) / p.length : 0
@@ -296,7 +312,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
             : lines && material === 13
               ? 0xffff00 + zebra(d, center)
               : 0xffffff,
-          material,
+          material + finish / 16,
           l,
           d + s.offset + (s.phase ?? 0),
           value,
@@ -305,7 +321,22 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       for (let i = 2; i < p.length; i++) batch.ix.push(base, base + i - 1, base + i)
     }
     for (const p of pieces) {
-      partition(p, face)
+      if (r.kind && s.heights.length > 1 && s.length <= 5.01 * (s.heights.length - 1)) {
+        // A bridge is a profile along the road, not a DTM. Split at its own
+        // cross sections, including the miter offset at both lane edges.
+        let rest = p
+        for (let j = 1; j < s.heights.length - 1 && rest.length >= 3; j++) {
+          const station = (j * s.length) / (s.heights.length - 1)
+          const a = lanePoint(s, station, -r.width / 2),
+            b = lanePoint(s, station, r.width / 2)
+          const dx = b[1] - a[1],
+            dz = a[0] - b[0]
+          const [after, before] = split(rest, dx, dz, dot(a, dx, dz))
+          if (before.length >= 3) face(before)
+          rest = after
+        }
+        if (rest.length >= 3) face(rest)
+      } else partition(p, face)
       // Only exposed boundaries receive a retaining face. Skip longitudinal
       // seams and clipped edges shared with pavement at exactly this height.
       for (let i = 0; i < p.length; i++) {
@@ -326,7 +357,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
             out = 0
             break
           }
-          if (off < walkWidth(q)) out = 0.135
+          if (off < walkWidth(q, closest(q, px, pz).lateral)) out = 0.135
         }
         if (!r.kind && cornerDistance(index, px, pz) <= 0) out = 0
         const diff = out - (top + (r.tier < 0 ? 0.115 : 0))
@@ -364,7 +395,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     fx: new Float32Array(batch.fx),
     uv: new Float32Array(batch.uv),
     rgb: new Uint8Array(batch.rgb),
-    ix: new Uint32Array(batch.ix),
+    ix: batch.p.length < 3 * 65535 ? new Uint16Array(batch.ix) : new Uint32Array(batch.ix),
     cuts: new Float32Array(cuts),
     crossings: recorded,
   }

@@ -1,3 +1,4 @@
+import { parkedScale } from './collision'
 import { indexInstances } from './instances'
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
@@ -610,7 +611,7 @@ export class Parking {
   }
   add(x: number, y: number, z: number, yaw: number, pitch: number, seed: number) {
     const type = seed % 5,
-      size = [0.97, 0.865, 1.01, 0.897, 0.94][type]
+      size = parkedScale[type]
     const paint = [
       0xcbc7bf, 0x972a21, 0x15212f, 0xdadddf, 0xc4ccca, 0x215077, 0x454349, 0xf2eee5, 0x32473c, 0xf6f2eb,
       0x73797c, 0x25374b, 0xbd673a, 0xe6ad17, 0x822121, 0xebedeb,

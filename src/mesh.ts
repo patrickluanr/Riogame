@@ -2,6 +2,19 @@ import * as T from 'three'
 export type XYZ = [number, number, number]
 type Color = number
 const cube = new T.BoxGeometry()
+// For materials with world-space shading all faces share eight positions.
+// Preserve Three's winding. UV-dependent boxes still use the split cube.
+const solid = new T.BufferGeometry()
+const xyz: number[] = [],
+  indices: number[] = []
+for (let i = 0; i < 8; i++) xyz.push((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5)
+for (const j of cube.index!.array) {
+  const v = cube.attributes.position
+  indices.push(Number(v.getX(j) > 0) + 2 * Number(v.getY(j) > 0) + 4 * Number(v.getZ(j) > 0))
+}
+solid.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
+solid.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(16), 2))
+solid.setIndex(indices)
 const wheel = new T.CylinderGeometry(1, 1, 1, 12)
 const cap = new T.SphereGeometry(1, 12, 8)
 const up = new T.Vector3(0, 1, 0)
@@ -31,6 +44,8 @@ export class Batch {
     this.ix.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   add(g: T.BufferGeometry, c: Color, kind: number) {
+    if (g === cube && (kind <= 5 || kind === 23 || kind === 24 || kind === 27 || kind === 29 || kind === 38))
+      g = solid
     const pos = g.getAttribute('position'),
       idx = g.getIndex(),
       base = this.p.length / 3,

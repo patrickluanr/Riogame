@@ -24,7 +24,7 @@ export class Visibility {
     this.slopes.fill(0)
     this.lower.fill(0)
     for (const b of avenue.obstacles) {
-      const high = b.y + b.h - y - 0.15,
+      const high = b.y + (b.eave ?? b.h) - y - 0.15,
         low = b.y - 3.05 - y
       if (high <= 0 || low >= 0 || Math.abs(x - b.x) > 110 + b.radius || Math.abs(z - b.z) > 110 + b.radius)
         continue

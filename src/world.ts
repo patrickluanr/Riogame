@@ -375,9 +375,12 @@ export class World {
     })
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
-    this.renderer.render(this.scene, cam)
-    this.instances.restore()
-    for (const o of hidden) o.visible = true
+    try {
+      this.renderer.render(this.scene, cam)
+    } finally {
+      this.instances.restore()
+      for (const o of hidden) o.visible = true
+    }
   }
   private draw = (now: number) => {
     const dt = clamp((now - this.last) * 0.001, 0.001, 0.1)
@@ -446,7 +449,15 @@ export class World {
         traffic.root.visible &&
         (moved || this.city.changed || now - this.lastTraffic > (this.slow ? 340 : 32))
       ) {
-        if (traffic.update(Math.min(0.11, (now - this.lastTraffic) * 0.001), x, z, ground.pos.y))
+        if (
+          traffic.update(
+            Math.min(0.11, (now - this.lastTraffic) * 0.001),
+            x,
+            z,
+            ground.pos.y,
+            ground.driving ? ground.yaw : undefined,
+          )
+        )
           this.redraw = true
         this.lastTraffic = now
       }
@@ -491,7 +502,7 @@ export class World {
       if (
         !this.lastWet ||
         this.dirty ||
-        this.city.changed ||
+        (this.city.changed && now - this.lastWet > (this.slow ? 240 : 100)) ||
         (moved && now - this.lastWet > (this.slow ? 250 : 85)) ||
         (this.redraw && now - this.lastWet > 500)
       ) {

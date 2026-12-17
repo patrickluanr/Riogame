@@ -244,3 +244,13 @@ export function speedPlate(b: Batch, x: number, y: number, z: number, angle: num
     limit / 5 - 1,
   )
 }
+
+// The sign face shares the road-name atlas. Its back is unprinted galvanized steel.
+export function trafficPlate(b: Batch, x: number, y: number, z: number, angle: number, kind: number) {
+  const c = Math.cos(angle),
+    s = Math.sin(angle),
+    r = kind === 0 ? 0.383 : 0.444
+  const face = (u: number, h: number): XYZ => [x + c * u - s * 0.052, y + 2.53 + h, z + s * u + c * 0.052]
+  b.bar([x, y - 0.2, z], [x, y + 2.67, z], 0.038, 0x969891, 3)
+  b.quad(face(-r, -r), face(r, -r), face(r, r), face(-r, r), 0xffffff, 44, 1, 1, kind)
+}

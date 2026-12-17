@@ -111,8 +111,13 @@ test('Worker and fallback terrain masks preserve tunnel, deck, street and court 
     assert.deepEqual(
       events.filter(([key]) => key === 'lineTo'),
       [
-        ['lineTo', 25, 112],
-        ['lineTo', 25, 124],
+        // The two mitered tunnel quads meet at both edges of the bore.
+        ['lineTo', 29.21, 112],
+        ['lineTo', 20.79, 112],
+        ['lineTo', 20.79, 100],
+        ['lineTo', 29.21, 124],
+        ['lineTo', 20.79, 124],
+        ['lineTo', 20.79, 112],
         ['lineTo', 30, 94],
         ['lineTo', 34, 92],
         ['lineTo', 42, 124],

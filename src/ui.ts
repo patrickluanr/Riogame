@@ -56,7 +56,7 @@ export function interfaceFor(w: World) {
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB rear view, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
- <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · IPP / Data.Rio · Copernicus</footer>
+ <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · <a href="https://www.data.rio/" target="_blank" rel="noreferrer">IPP / Data.Rio</a> · Copernicus</footer>
  </section><div class="location"><small>Rio de Janeiro</small><div id="here"></div></div></div>`
   const shade = el('shade'),
     find = el('find') as HTMLInputElement,
@@ -69,6 +69,12 @@ export function interfaceFor(w: World) {
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
     ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
     ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
+    ['Rocinha · Rua Dioneia', 19502, 7208],
+    ['Cidade de Deus · Rua Noé', 7944, 2810],
+    ['Bangu · Avenida de Santa Cruz', -2432, -5386],
+    ['Madureira · Rua Carolina Machado', 10395, -5357],
+    ['Santa Teresa · Rua Filadélfia', 26011, -56],
+    ['Centro · Rua Buenos Aires', 26774, -2063],
     ['Jardim Botânico · Palmeiras', 21995.8, 5275.2, Math.PI * 0.5],
     ...destinations
       .filter((q) => q.name !== 'Copacabana')

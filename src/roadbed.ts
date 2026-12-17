@@ -50,6 +50,7 @@ export function roadbed(g: Grade, segments: Segment[]) {
   fitSlopes(g, segments, raw)
   // Lock approaches to the globally sampled deck endpoints, even when
   // the opposite portal lies outside the active stream window.
+  const locks = new Map<number, { weight: number; sum: number; blend: number; anchor: boolean }>()
   const seen = new Set<number>()
   for (const { road } of segments) {
     if (!road.kind || road.tier <= 0 || seen.has(road.id)) continue
@@ -74,10 +75,23 @@ export function roadbed(g: Grade, segments: Segment[]) {
             ? 0
             : bound((d - 5.05) / Math.max(tunnel ? 8.6 : 4.5, road.width * 0.58), 0, 1)
           const blend = 1 - falloff * falloff * (3 - 2 * falloff)
-          g.values[k] += (height - g.values[k]) * blend
+          if (blend <= 0) continue
+          const prior = locks.get(k)
+          if (prior?.anchor && !onAnchor) continue
+          const weight = blend / Math.max(0.01, d * d)
+          if (!prior || (onAnchor && !prior.anchor))
+            locks.set(k, { weight, sum: weight * height, blend, anchor: onAnchor })
+          else {
+            prior.sum += height * weight
+            prior.weight += weight
+            prior.blend = Math.max(prior.blend, blend)
+          }
         }
     }
   }
+  // Opposed ramps can share a grid node. Blend the constraints once so
+  // swapping road tile order does not move a bridge approach.
+  for (const [i, lock] of locks) g.values[i] += (lock.sum / lock.weight - g.values[i]) * lock.blend
   return raw
 }
 

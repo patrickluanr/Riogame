@@ -1,5 +1,6 @@
+import { type Body, carBody, touches, overlaps, trafficScale } from './collision'
 import * as T from 'three'
-import { along, at, nodeKey, bound, lanePoint } from './roads'
+import { along, at, nodeKey, bound, lanePoint, closest } from './roads'
 import type { Strip } from './surface'
 import type { Avenue } from './avenue'
 import type { Parking } from './vehicle'
@@ -17,6 +18,9 @@ interface Driver {
   y: number
   yaw: number
   s: Strip
+  stoppingAt?: number
+  dwell?: number
+  passed?: number
 }
 const colors = [0xbdbab6, 0x20354b, 0xfcbd22, 0xd6d9db, 0x631718, 0x233532, 0xf2efe4, 0x2d6e89, 0xb7522e]
 const near = (a: number, b: number, x: number, z: number, r: number) => (a - x) ** 2 + (b - z) ** 2 < r * r
@@ -52,13 +56,30 @@ export class Traffic {
   private connections = new Map<number, Strip[]>()
   private previous = new Map<number, Strip[]>()
   private signals = new Map<number, { d: number; axis: number }[]>()
+  private regulatory = new Map<number, { id: number; station: number; dir: number; kind: number }[]>()
   private link() {
     this.connections.clear()
     this.previous.clear()
     this.signals.clear()
+    this.regulatory.clear()
     const starts = new Map<number, Strip[][]>()
     for (const [id, path] of this.paths) {
       const first = path[0]
+      for (const [x, z, kind, dir] of first.road.controls ?? []) {
+        if (kind > 3) continue
+        let dist = 2.5,
+          station = -1
+        for (const s of path) {
+          const p = closest(s, x, z)
+          if (p.dist < dist) {
+            dist = p.dist
+            station = s.offset + p.t * s.length
+          }
+        }
+        if (station < 0) continue
+        if (!this.regulatory.has(id)) this.regulatory.set(id, [])
+        this.regulatory.get(id)!.push({ id: nodeKey(x, z), station, kind, dir })
+      }
       const signals = path.flatMap((s) => s.signals ?? [])
       if (signals.length) this.signals.set(id, signals)
       if (first.offset > 0.03) continue
@@ -140,19 +161,22 @@ export class Traffic {
     return this.avenue.trackHeight?.(pt.s, pt.x, pt.z) ?? this.avenue.locate(pt.x, pt.z, true).ground
   }
   private skip(x: number, z: number, except?: Driver, clearance = 4.98) {
+    const hull = except ? carBody(x, z, except.yaw, except.style) : undefined
     return this.agents.some(
-      (d) => d !== except && (!except || Math.abs(except.y - d.y) < 2.8) && near(x, z, d.x, d.z, clearance),
+      (d) =>
+        d !== except &&
+        (!except || Math.abs(except.y - d.y) < 2.8) &&
+        near(x, z, d.x, d.z, except ? 5.6 : clearance) &&
+        (!hull || overlaps(hull, carBody(d.x, d.z, d.yaw, d.style), 0.35)),
     )
   }
-  blocked(x: number, z: number, margin: number, height?: number) {
+  blocked(x: number, z: number, margin: number, height?: number, hull?: Body) {
     if (!this.enabled || !this.root.visible) return false
     return this.agents.some((d) => {
-      const vx = x - d.x,
-        vz = z - d.z
-      if ((height !== undefined && Math.abs(d.y - height) > 2.8) || vx * vx + vz * vz > 36) return false
-      const a = Math.sin(d.yaw),
-        c = Math.cos(d.yaw)
-      return Math.abs(vx * a - vz * c) < 2.24 + margin && Math.abs(vx * c + vz * a) < 0.966 + margin
+      if ((height !== undefined && Math.abs(d.y - height) > 2.8) || !near(x, z, d.x, d.z, 6 + margin))
+        return false
+      const other = carBody(d.x, d.z, d.yaw, d.style)
+      return hull ? overlaps(hull, other) : touches(other, x, z, margin)
     })
   }
   seed(lines: Strip[], cx: number, cz: number) {
@@ -219,13 +243,18 @@ export class Traffic {
       }
     }
   }
-  update(dt: number, x: number, z: number, height?: number) {
+  update(dt: number, x: number, z: number, height?: number, playerYaw?: number) {
     const parked = this.parked
-    const occupied = (u: number, v: number, r: number, y: number) =>
-      ((height === undefined || Math.abs(y - height) < 2.8) && near(u, v, x, z, r)) ||
-      (parked?.visible &&
-        Math.abs(parked.position.y - y) < 2.8 &&
-        near(u, v, parked.position.x, parked.position.z, r))
+    const player = playerYaw === undefined ? null : carBody(x, z, playerYaw)
+    const stopped = parked?.visible ? carBody(parked.position.x, parked.position.z, -parked.rotation.y) : null
+    const occupied = (u: number, v: number, driver: Driver, pad: number) => {
+      const hull = carBody(u, v, driver.yaw, driver.style)
+      return (
+        ((height === undefined || Math.abs(driver.y - height) < 2.8) &&
+          (player ? overlaps(player, hull, pad) : touches(hull, x, z, 0.41 + pad))) ||
+        (stopped && Math.abs(parked!.position.y - driver.y) < 2.8 && overlaps(stopped, hull, pad))
+      )
+    }
     if (!this.enabled || !this.root.visible) return false
     for (const m of this.meshes) m.count = 0
     let changed = false
@@ -252,7 +281,7 @@ export class Traffic {
         const pt = next(d)
         if (
           !pt ||
-          occupied(pt.x, pt.z, 5.43, driver.y) ||
+          occupied(pt.x, pt.z, driver, 0.63) ||
           this.skip(pt.x, pt.z, driver) ||
           (!pt.s.road.kind && this.avenue.blocked(pt.x, pt.z, 1.21))
         ) {
@@ -260,7 +289,25 @@ export class Traffic {
           break
         }
       }
-      const cruise = Math.min(driver.limit, (driver.s?.road.speedLimit ?? 120) / 3.6)
+      let cruise = Math.min(driver.limit, (driver.s?.road.speedLimit ?? 120) / 3.6)
+      if (driver.s?.road.surface === 4) cruise = Math.min(cruise, 6.7)
+      for (const rule of this.regulatory.get(driver.id) ?? []) {
+        if (rule.kind < 2 && rule.dir !== driver.direction) continue
+        const d = (rule.station - driver.distance) * driver.direction
+        if (d < -2.4 || d > 32 || driver.passed === rule.id) continue
+        // Braking distance v²/(2a). Allow space for the front overhang.
+        const target = rule.kind === 0 ? 0 : rule.kind === 2 ? 3.45 : 4.2
+        const remaining = Math.max(0, d - (rule.kind === 0 ? 3.6 : 2.55))
+        if (rule.kind === 0 && remaining <= 0.28) {
+          stop = true
+          if (driver.stoppingAt !== rule.id) {
+            driver.stoppingAt = rule.id
+            driver.dwell = 0
+          }
+          if (driver.speed <= 0.08) driver.dwell = (driver.dwell ?? 0) + dt
+          if ((driver.dwell ?? 0) >= 1) driver.passed = rule.id
+        } else cruise = Math.min(cruise, Math.sqrt(target * target + 6.8 * remaining))
+      }
       driver.speed = stop
         ? Math.max(0, driver.speed - dt * 8.5)
         : driver.speed + bound(cruise - driver.speed, -4.2 * dt, 2.8 * dt)
@@ -269,9 +316,13 @@ export class Traffic {
       if (
         ds > 0 &&
         pt &&
-        !occupied(pt.x, pt.z, 4.75, driver.y) &&
+        !occupied(pt.x, pt.z, driver, 0.18) &&
         !this.skip(pt.x, pt.z, driver) &&
-        (pt.s.road.kind || !this.avenue.blocked(pt.x, pt.z, 1.16))
+        (pt.s.road.kind ||
+          !(
+            this.avenue.vehicleBlocked?.(carBody(pt.x, pt.z, along(pt.s), driver.style)) ??
+            this.avenue.blocked(pt.x, pt.z, 1.16)
+          ))
       ) {
         driver.id = pt.s.road.id
         driver.distance = pt.station
@@ -299,7 +350,7 @@ export class Traffic {
         matrix.compose(
           position.set(driver.x, driver.y + 0.024, driver.z),
           rotation,
-          scale.set(0.94, 1, [0.97, 0.86, 1.01, 0.94, 0.91][i]),
+          scale.set(0.94, 1, trafficScale[i]),
         ),
       )
       m.setColorAt(idx, new T.Color().setHex(colors[driver.style % colors.length], T.LinearSRGBColorSpace))
