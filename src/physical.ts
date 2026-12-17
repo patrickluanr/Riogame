@@ -3,6 +3,7 @@ import { showroom } from './showroom'
 import { branding, type Shop } from './lojas'
 import * as T from 'three'
 import { atmosphere } from './shaders'
+import { asset } from './data'
 const vertex = /*glsl*/ `
 attribute vec3 tint;
 attribute vec2 fx;
@@ -488,8 +489,8 @@ export function surfaces(onLoaded: () => void) {
   result.streetAtlas = { value: streetAtlas }
   result.signalClock = { value: 0 }
   const loader = new T.TextureLoader()
-  result.shopRooms = { value: loader.load('/materials/shop-interiors.png', onLoaded) }
-  result.shopSpecialists = { value: loader.load('/materials/shop-specialists.png', onLoaded) }
+  result.shopRooms = { value: loader.load(asset('materials/shop-interiors.png'), onLoaded) }
+  result.shopSpecialists = { value: loader.load(asset('materials/shop-specialists.png'), onLoaded) }
   for (const name of [
     'sky',
     'asphalt',
@@ -508,7 +509,7 @@ export function surfaces(onLoaded: () => void) {
     'marble',
     'brick',
   ]) {
-    const texture = loader.load('/materials/' + name + '.jpg', onLoaded)
+    const texture = loader.load(asset('materials/' + name + '.jpg'), onLoaded)
     texture.wrapS = texture.wrapT = T.RepeatWrapping
     texture.anisotropy = name === 'sky' ? 1 : 4
     result[name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')] = {
