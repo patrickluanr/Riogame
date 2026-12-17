@@ -745,8 +745,7 @@ details[open] summary {
 #altimeter,
 .flying #mini,
 .flying #steer,
-.flying #walk,
-.flying #brake {
+.flying #walk {
   display: none;
 }
 .flying #flight {
@@ -839,5 +838,58 @@ details[open] summary {
 @media (max-width: 340px) {
   nav button {
     width: 38px;
+  }
+}
+
+#horizon,
+#flightWarn {
+  display: none;
+}
+.flying #horizon {
+  display: block;
+  position: absolute;
+  top: calc(var(--t) + 64px);
+  left: var(--x);
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #ffffffcc;
+  background: #080909d9;
+}
+#horizon i {
+  display: block;
+  width: 200%;
+  height: 200%;
+  margin: -50%;
+  background: linear-gradient(#7fb2d9 50%, #8a6b48 50%);
+}
+.flying #flightWarn {
+  display: block;
+  position: absolute;
+  top: calc(var(--t) + 110px);
+  left: 50%;
+  transform: translateX(-50%);
+  font: 800 22px monospace;
+  letter-spacing: 2px;
+  color: #ff3b30;
+  text-shadow: 0 1px 4px #000;
+  animation: warnBlink 0.5s steps(2) infinite;
+  pointer-events: none;
+}
+.flying #flightWarn.amber {
+  color: #ffb020;
+}
+.flying #flightWarn:empty {
+  display: none;
+}
+@keyframes warnBlink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (max-width: 520px) {
+  .flying #horizon {
+    display: none;
   }
 }
