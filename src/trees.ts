@@ -2,7 +2,7 @@ import { indexInstances } from './instances'
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
 import { rng } from './roads'
-import { read, file } from './data'
+import { fetchJson, read, file } from './data'
 import type { City } from './city'
 import { atmosphere } from './shaders'
 import { treeMaterials } from './foliage'
@@ -533,9 +533,7 @@ export class Forest {
   material: T.ShaderMaterial
   constructor(public city: City) {
     city.root.add(this.group)
-    fetch('/data/trees.json')
-      .then((r) => r.json())
-      .then((a) => (this.valid = new Set(a)))
+    fetchJson<number[]>('data/trees.json').then((a) => (this.valid = new Set(a)))
     this.material = new T.ShaderMaterial({
       uniforms: city.shared,
       vertexShader: `
