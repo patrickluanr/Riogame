@@ -1,4 +1,6 @@
 import { RenderResolution } from './resolution'
+import { FsrPipeline } from './fsr'
+import type { GpuTimer, PerfContext, PerfFlags } from './perf'
 import { ipanemaWalk } from './showroom'
 import { rioSun } from './solar'
 import { pitch, stadium } from './maracana'
@@ -152,9 +154,75 @@ export class World {
   // ?perf instrumentation: subsystem ms accumulated per draw, averaged
   // into an overlay twice a second. Off by default; when off, mark()
   // is a single boolean check and no timers run.
-  readonly perfEnabled = new URLSearchParams(location.search).has('perf')
+  // Pass-disable A/B switches (?noShadow ?noMirror ?noWet) ride along
+  // with ?perf. perf.ts stays a lazy chunk (ui.ts loads the monitor the
+  // same way): flags start as all-passes-on and parsePerfParams()
+  // replaces them when the chunk lands, a frame or two after boot —
+  // irrelevant for A/B measurement, and normal play pays no bundle bytes.
+  private perfFlags: PerfFlags = {
+    // ?perf=0/false is off, matching parsePerfParams in perf.ts.
+    enabled: (() => {
+      const value = new URLSearchParams(location.search).get('perf')
+      return value !== null && value !== '0' && value.toLowerCase() !== 'false'
+    })(),
+    noShadow: false,
+    noMirror: false,
+    noWet: false,
+  }
+  readonly perfEnabled = this.perfFlags.enabled
+  private gpuTimer?: GpuTimer
+  // Constructor kept so context-restore can build a fresh timer
+  // synchronously (the disposed one must not be reused). ?perf only.
+  private gpuTimerClass?: typeof GpuTimer
+  private createGpuTimer() {
+    if (!this.gpuTimerClass) return
+    this.gpuTimer?.dispose()
+    this.gpuTimer = new this.gpuTimerClass(
+      this.renderer.getContext() as WebGL2RenderingContext,
+    )
+    this.attachGpuTimer()
+  }
+  private dropGpuTimer() {
+    const timer = this.gpuTimer
+    timer?.dispose()
+    this.gpuTimer = undefined
+    // Detach from the monitor too: it must not keep polling/exporting a
+    // disposed timer while the context is lost.
+    const monitor = (window as unknown as { rioPerf?: { gpu?: GpuTimer } }).rioPerf
+    if (monitor && monitor.gpu === timer) monitor.gpu = undefined
+  }
+  private gpuBegin(name: string) {
+    this.gpuTimer?.begin(name)
+  }
+  private gpuEnd() {
+    this.gpuTimer?.end()
+  }
+  // The PerfMonitor (ui.ts, also lazy) may start before or after the
+  // timer exists; attach whenever both are present. ?perf only.
+  private attachGpuTimer() {
+    if (!this.gpuTimer) return
+    const monitor = (window as unknown as { rioPerf?: { gpu?: GpuTimer } }).rioPerf
+    if (monitor && monitor.gpu !== this.gpuTimer) monitor.gpu = this.gpuTimer
+  }
   perf: Record<string, number> = {}
   private perfCounts: Record<string, number> = {}
+  // Means from the most recently completed showPerf window, retained so
+  // the PerfMonitor export (ui.ts context callback) carries the world
+  // CPU buckets instead of racing the 500 ms accumulator reset.
+  private perfWindow: Record<string, number> = {}
+  /** Snapshot for the ?perf monitor: CPU buckets, scene size, ratios. */
+  perfSnapshot(): PerfContext {
+    return {
+      renderBuffer: [this.fsr.sceneTarget.width, this.fsr.sceneTarget.height],
+      renderRatio: this.resolution.ratio,
+      outputRatio: this.resolution.output,
+      fsrEnabled: this.fsr.enabled,
+      // renderer.info describes the last (present) pass, not the scene.
+      lastPassDrawCalls: this.renderer.info.render.calls,
+      lastPassTriangles: this.renderer.info.render.triangles,
+      cpu: Object.keys(this.perfWindow).length ? { ...this.perfWindow } : undefined,
+    }
+  }
   private perfOverlay?: HTMLDivElement
   private perfStamp = 0
   private mark(name: string, start: number) {
@@ -172,30 +240,60 @@ export class World {
         'font:11px monospace;padding:6px 8px;white-space:pre;pointer-events:none'
       document.body.append(this.perfOverlay)
     }
-    const lines = Object.keys(this.perf)
+    this.perfWindow = Object.fromEntries(
+      Object.keys(this.perf).map((k) => [
+        k,
+        this.perf[k] / Math.max(1, this.perfCounts[k]),
+      ]),
+    )
+    const lines = Object.keys(this.perfWindow)
       .sort()
-      .map((k) => `${k} ${(this.perf[k] / Math.max(1, this.perfCounts[k])).toFixed(2)}ms`)
+      .map((k) => `${k} ${this.perfWindow[k].toFixed(2)}ms`)
     const mem = this.renderer.info.memory
     lines.push(`geometries ${mem.geometries} textures ${mem.textures}`)
     lines.push(`lastPassDraws ${this.renderer.info.render.calls} tris ${this.renderer.info.render.triangles}`)
+    lines.push(
+      `render ${this.fsr.sceneTarget.width}x${this.fsr.sceneTarget.height} ` +
+        `canvas ${this.renderer.domElement.width}x${this.renderer.domElement.height} ` +
+        `fsr ${this.fsr.enabled ? 'on' : 'off'}`,
+    )
     this.perfOverlay.textContent = lines.join('\n')
     this.perf = {}
     this.perfCounts = {}
   }
   private deviceRatio = 0
   private fullFrame = false
+  // Scene renders into this pipeline's MSAA target at the dynamic render
+  // resolution and is presented to the canvas with FSR 1 EASU+RCAS
+  // (?fsr=0 disables the upscale, leaving a bilinear blit). The retained
+  // target replaces preserveDrawingBuffer for water-only frames.
+  private fsr: FsrPipeline
   constructor(el: HTMLCanvasElement) {
     // Display-referred custom shaders throughout: no tone mapping, output
-    // colour space or post composer (see docs/shaders.md). MSAA on the
-    // default framebuffer and preserveDrawingBuffer (retained-buffer water
-    // redraw) are load-bearing; do not remove either casually.
+    // colour space or post composer (see docs/shaders.md). The scene
+    // renders into the FSR pipeline's MSAA target (src/fsr.ts), so the
+    // default framebuffer needs neither MSAA nor preserveDrawingBuffer:
+    // the retained target serves the stationary water-only redraw, and
+    // dropping preservation removes a full-buffer copy per frame on
+    // tile-based mobile GPUs.
     const r = (this.renderer = new T.WebGLRenderer({
       canvas: el,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
       alpha: false,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     }))
+    this.fsr = new FsrPipeline(
+      new URLSearchParams(location.search).get('fsr') !== '0' && r.capabilities.isWebGL2,
+    )
+    if (this.perfEnabled)
+      void import('./perf').then(({ GpuTimer, parsePerfParams }) => {
+        this.perfFlags = parsePerfParams()
+        this.gpuTimerClass = GpuTimer
+        // If the context is currently lost, the restore handler builds
+        // the timer; creating one now would bind it to a dead context.
+        if (!this.contextLost) this.createGpuTimer()
+      })
     const gl = r.getContext()
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
@@ -229,9 +327,11 @@ export class World {
     this.pedestrians = new Pedestrians(this.pilot.ground.avenue)
     this.scene.add(this.lighting.lamps, this.drops, this.pedestrians.group)
     const params = new URLSearchParams(location.search)
-    const fixed = params.get('resolution')
+    // ?ratio= is the perf A/B spelling of ?resolution= (same fixed
+    // render-ratio override); ?resolution= wins if both are present.
+    const fixed = params.get('resolution') ?? params.get('ratio')
     const ratio = fixed === 'full' ? 2 : Number(fixed)
-    this.resolution = new RenderResolution(ratio >= 1 && ratio <= 2 ? ratio : undefined)
+    this.resolution = new RenderResolution(ratio >= 0.5 && ratio <= 2 ? ratio : undefined)
     const climate = params.get('weather'),
       time = params.get('time')
     if (climate && Object.hasOwn(climates, climate)) this.setWeather(climate as Weather)
@@ -248,6 +348,7 @@ export class World {
     el.addEventListener('webglcontextlost', (e) => {
       e.preventDefault()
       this.contextLost = true
+      this.dropGpuTimer()
       if (!this.contextOverlay) {
         this.contextOverlay = document.createElement('div')
         this.contextOverlay.textContent = 'Graphics context lost — restoring…'
@@ -261,11 +362,15 @@ export class World {
     })
     el.addEventListener('webglcontextrestored', () => {
       this.contextLost = false
+      // Fresh timer against the restored context (new extension handle,
+      // empty query queue); the pre-loss timer was disposed on loss.
+      if (this.perfEnabled) this.createGpuTimer()
       if (this.contextOverlay) this.contextOverlay.style.display = 'none'
       this.dirty = this.redraw = true
       this.invalidShadow = true
       this.pending = true
       this.lastView.identity()
+      this.fsr.invalidate()
       this.applyResize(true)
       console.warn('WebGL context restored')
     })
@@ -360,7 +465,17 @@ export class World {
     }
     if (this.deviceRatio !== window.devicePixelRatio) {
       this.deviceRatio = window.devicePixelRatio
-      this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow)
+      this.resolution.configure(
+        this.deviceRatio,
+        matchMedia('(pointer: coarse)').matches,
+        this.slow,
+        w,
+        h,
+      )
+    } else {
+      // Window size feeds the megapixel cap; re-budget without losing
+      // the ratio the dynamic sampler converged to.
+      this.resolution.rebudget(w, h)
     }
     this.resolution.reset()
     this.resizeMainBuffer()
@@ -376,14 +491,24 @@ export class World {
     this.dirty = this.redraw = true
   }
   private resizeMainBuffer() {
-    // The canvas CSS and HUD stay at their original size. Three.js updates
-    // its viewport as well as the default framebuffer in one operation.
-    this.renderer.setDrawingBufferSize(
-      this.viewWidth || innerWidth,
-      this.viewHeight || innerHeight,
-      this.resolution.ratio,
+    // Canvas backing store is presentation resolution; the scene target
+    // is the dynamic render resolution the FSR passes upscale from.
+    // With FSR disabled the canvas tracks the render ratio directly
+    // (the pre-FSR behaviour, plus a bilinear blit from the target).
+    const w = this.viewWidth || innerWidth,
+      h = this.viewHeight || innerHeight
+    const outputRatio = this.fsr.enabled ? this.resolution.output : this.resolution.ratio
+    this.renderer.setDrawingBufferSize(w, h, outputRatio)
+    const renderWidth = Math.max(2, Math.round(w * this.resolution.ratio)),
+      renderHeight = Math.max(2, Math.round(h * this.resolution.ratio))
+    this.fsr.resize(
+      renderWidth,
+      renderHeight,
+      this.renderer.domElement.width,
+      this.renderer.domElement.height,
     )
-    this.uniforms.screenHeight.value = this.renderer.domElement.height
+    // Rain point size is computed in scene-target pixels.
+    this.uniforms.screenHeight.value = renderHeight
   }
   setWeather(name: Weather) {
     if (!Object.hasOwn(climates, name)) throw new Error('Unknown weather preset')
@@ -482,7 +607,12 @@ export class World {
       if (obj instanceof T.InstancedMesh && obj.material === nursery.mat) obj.material = nursery.shadow
     scene.overrideMaterial = this.shadowMat
     r.setRenderTarget(this.shadow)
-    r.render(scene, s)
+    this.gpuBegin('shadow')
+    try {
+      r.render(scene, s)
+    } finally {
+      this.gpuEnd()
+    }
     scene.overrideMaterial = null
     for (const obj of trees.children)
       if (obj instanceof T.InstancedMesh && obj.material === nursery.shadow) obj.material = nursery.mat
@@ -532,7 +662,12 @@ export class World {
       this.lighting.lamps,
     ].filter((o) => o.visible)
     hide.forEach((o) => (o.visible = false))
-    r.render(scene, b)
+    this.gpuBegin('mirror')
+    try {
+      r.render(scene, b)
+    } finally {
+      this.gpuEnd()
+    }
     hide.forEach((o) => (o.visible = true))
     this.drops.visible = rain
     this.city.blocks.visible = prev
@@ -573,7 +708,12 @@ export class World {
     this.sky.position.copy(b.position)
     this.sky.scale.setScalar(0.002)
     u.grading.value = 0
-    r.render(scene, b)
+    this.gpuBegin('wet')
+    try {
+      r.render(scene, b)
+    } finally {
+      this.gpuEnd()
+    }
     u.grading.value = 1
     this.sky.scale.setScalar(1)
     this.sky.position.copy(skyZ)
@@ -607,9 +747,11 @@ export class World {
     })
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
+    this.gpuBegin('main')
     try {
       this.renderer.render(this.scene, cam)
     } finally {
+      this.gpuEnd()
       this.instances.restore()
       for (const o of hidden) o.visible = true
     }
@@ -618,6 +760,10 @@ export class World {
     if (this.contextLost) {
       this.last = now
       return
+    }
+    if (this.perfEnabled) {
+      this.gpuTimer?.poll()
+      this.attachGpuTimer()
     }
     const frameStart = this.perfEnabled ? performance.now() : 0
     const dt = clamp((now - this.last) * 0.001, 0.001, 0.1)
@@ -740,7 +886,7 @@ export class World {
         (this.invalidShadow && (!moved || now - this.lastShadow > 350))
       ) {
         this.invalidShadow = false
-        this.renderShadow()
+        if (!this.perfFlags.noShadow) this.renderShadow()
         this.lastShadow = now
       }
       if (
@@ -748,14 +894,19 @@ export class World {
         !this.frames ||
         (now - this.lastReflection > (ground.avenue.coastal ? 650 : 5500) && (!moved || ground.speed !== 0))
       ) {
-        this.reflection()
+        if (!this.perfFlags.noMirror) this.reflection()
         this.lastReflection = now
       }
       this.lastScene = now
       this.pending = false
       this.redraw = true
     }
-    if (ground.mode && ground.avenue.ready && this.uniforms.weather.value.y > 0.4) {
+    if (
+      !this.perfFlags.noWet &&
+      ground.mode &&
+      ground.avenue.ready &&
+      this.uniforms.weather.value.y > 0.4
+    ) {
       if (
         !this.lastWet ||
         this.dirty ||
@@ -775,8 +926,8 @@ export class World {
     const continuous = full && this.fullFrame && !document.hidden
     if (this.resolution.sample(now, continuous)) {
       this.resizeMainBuffer()
-      // Resizing clears the preserved buffer. Redraw the city and depth
-      // together before the water-only path can reuse them.
+      // Resizing clears the retained scene target. Redraw the city and
+      // depth together before the water-only path can reuse them.
       this.redraw = true
     }
     this.fullFrame = full && !document.hidden
@@ -784,19 +935,34 @@ export class World {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001
       this.sky.position.copy(this.camera.position)
-      this.renderer.setRenderTarget(null)
+      this.renderer.setRenderTarget(this.fsr.sceneTarget)
       if (change || this.redraw) {
         this.uniforms.skySeconds.value = now * 0.001
         const drawStart = this.perfEnabled ? performance.now() : 0
         this.drawCity()
         this.mark('drawCity', drawStart)
       } else {
-        // Retain the full-resolution color and depth buffer for a stationary camera.
-        // Only animated, visible water needs to be shaded between camera movements.
+        // The scene target retains colour and depth for a stationary
+        // camera (this is what preserveDrawingBuffer used to provide).
+        // Only animated, visible water needs to be shaded between
+        // camera movements; it depth-tests against the retained scene.
         this.renderer.autoClear = false
-        this.renderer.render(this.waterOnly, this.camera)
+        this.gpuBegin('main')
+        try {
+          this.renderer.render(this.waterOnly, this.camera)
+        } finally {
+          this.gpuEnd()
+        }
         this.renderer.autoClear = true
       }
+      const presentStart = this.perfEnabled ? performance.now() : 0
+      this.gpuBegin('present')
+      try {
+        this.fsr.present(this.renderer)
+      } finally {
+        this.gpuEnd()
+      }
+      this.mark('present', presentStart)
       if (!this.frames++) this.onReady()
       if (change || this.redraw) this.overlay()
       this.city.changed = false
