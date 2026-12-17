@@ -1,1 +1,14 @@
-Ly8gU2hhcmVkIHRlc3QgYm9vdHN0cmFwOiBzcmMgbW9kdWxlcyBpbXBvcnQgZWFjaCBvdGhlciBleHRlbnNpb25sZXNzbHkKLy8gKCcuL2RhdGEnKSwgd2hpY2ggTm9kZSBjYW5ub3QgcmVzb2x2ZSBmb3IgLnRzIGZpbGVzIHdpdGhvdXQgdGhpcyBob29rLgovLyBJbXBvcnQgdGhpcyBtb2R1bGUgYmVmb3JlIGR5bmFtaWNhbGx5IGltcG9ydGluZyBhbnkgc3JjIG1vZHVsZSB0aGF0IGhhcwovLyBleHRlbnNpb25sZXNzIHJlbGF0aXZlIGltcG9ydHMuIEV4aXN0aW5nIHN1aXRlcyBrZWVwIHRoZWlyIGlubGluZSBjb3B5OwovLyBuZXcgc3VpdGVzIHNob3VsZCBpbXBvcnQgdGhpcyBpbnN0ZWFkIG9mIGR1cGxpY2F0aW5nIHRoZSBob29rLgppbXBvcnQgeyByZWdpc3Rlckhvb2tzIH0gZnJvbSAnbm9kZTptb2R1bGUnCgpyZWdpc3Rlckhvb2tzKHsKICByZXNvbHZlKGlkLCBjb250ZXh0LCBuZXh0KSB7CiAgICBpZiAoaWQuc3RhcnRzV2l0aCgnLicpICYmIGNvbnRleHQucGFyZW50VVJMPy5pbmNsdWRlcygnL3NyYy8nKSAmJiAhaWQuZW5kc1dpdGgoJy50cycpKQogICAgICByZXR1cm4gbmV4dChpZCArICcudHMnLCBjb250ZXh0KQogICAgcmV0dXJuIG5leHQoaWQsIGNvbnRleHQpCiAgfSwKfSkK
+// Shared test bootstrap: src modules import each other extensionlessly
+// ('./data'), which Node cannot resolve for .ts files without this hook.
+// Import this module before dynamically importing any src module that has
+// extensionless relative imports. Existing suites keep their inline copy;
+// new suites should import this instead of duplicating the hook.
+import { registerHooks } from 'node:module'
+
+registerHooks({
+  resolve(id, context, next) {
+    if (id.startsWith('.') && context.parentURL?.includes('/src/') && !id.endsWith('.ts'))
+      return next(id + '.ts', context)
+    return next(id, context)
+  },
+})
