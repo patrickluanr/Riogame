@@ -39,6 +39,8 @@ const { locate } = await import('../src/surface.ts')
 const { Roads, at } = await import('../src/roads.ts')
 const { carBody } = await import('../src/collision.ts')
 const roads = new Roads()
+const details = [0, 0, 0, 0]
+const finishes = new Set()
 for (const [place, x, z] of [
   ['Rocinha', 19502, 7208],
   ['Cidade de Deus', 7944, 2810],
@@ -61,6 +63,21 @@ for (const [place, x, z] of [
   assert(near, place)
 
   const scene = await stream(near.x, near.z)
+  const { fx, uv, rgb } = scene.facades
+  for (let i = 0; i < fx.length; i += 2) {
+    const type = fx[i]
+    if (type === 39) finishes.add(rgb[i * 1.5 + 2])
+    if (type < 58 || type > 61) continue
+    assert(Number.isInteger(type))
+    assert(fx[i + 1] >= 0 && fx[i + 1] <= 2)
+    assert(uv[i + 2] > 0 && uv[i + 5] > 0, place + ' invalid facade panel dimensions')
+    for (let j = 1; j < 4; j++) {
+      assert.equal(fx[i + 2 * j], type)
+      assert.equal(fx[i + 2 * j + 1], fx[i + 1])
+    }
+    details[type - 58]++
+    i += 6
+  }
   const av = new StreetMap()
   av.bind(tile.segments, tile.g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
   const counts = {}
@@ -146,3 +163,7 @@ for (const [place, x, z] of [
     JSON.stringify(counts),
   )
 }
+
+console.log('Screens, blinds, AC units, murals', details, 'Shop finishes', finishes.size)
+assert(details.every((count) => count > 0))
+assert(finishes.size > 64)

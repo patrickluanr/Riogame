@@ -4,6 +4,18 @@ export function aperture(width: number, height: number, seed: number) {
   return (Math.round(width * 32) << 16) | (Math.round(height * 64) << 8) | (seed & 255)
 }
 
+export const fixtureBox = /*glsl*/ `
+// Finite fixture intersection, including the visible end caps and worktop.
+float fixtureBoxHit(vec3 origin,vec3 inverseRay,vec3 center,vec3 halfSize,out vec3 normal){
+  vec3 delta=(center-origin)*inverseRay,reach=halfSize*abs(inverseRay);
+  vec3 a=delta-reach,b=delta+reach;
+  float first=max(max(a.x,a.y),a.z);
+  float last=min(min(b.x,b.y),b.z);
+  normal=step(vec3(first),a)*(-sign(inverseRay));
+  return (last>first&&first>.001)?first:10000.;
+}
+`
+
 // Room coordinates in metres. The camera ray enters at z=0. The picture is
 // only a continuation beyond the back of the modeled retail area.
 export const showroom = /*glsl*/ `
@@ -17,22 +29,17 @@ vec3 shopDetail(float slot, vec2 q,float lod){
   vec2 tile=vec2(mod(slot,4.),3.-mod(floor(slot*.25),4.));
   float gap=.022+.003*exp2(lod);
   vec2 uv=(tile+clamp(q,gap,1.-gap))*.25;
+  if(slot>31.5)return textureLod(shopAlt,uv,lod).rgb;
   return slot<15.5?textureLod(shopRooms,uv,lod).rgb:textureLod(shopSpecialists,uv,lod).rgb;
 }
-// Finite fixture intersection, including the visible end caps and worktop.
-float shopBox(vec3 origin,vec3 inverseRay,vec3 center,vec3 halfSize,out vec3 normal){
-  vec3 delta=(center-origin)*inverseRay,reach=halfSize*abs(inverseRay);
-  vec3 a=delta-reach,b=delta+reach;
-  float first=max(max(a.x,a.y),a.z);
-  float last=min(min(b.x,b.y),b.z);
-  normal=step(vec3(first),a)*(-sign(inverseRay));
-  return (last>first&&first>.001)?first:10000.;
-}
+${fixtureBox}
 vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist){
   // Varying interpolation can shift an integral atlas index across a row boundary.
   slot=floor(slot+.5);
   vec2 size=code.rg*vec2(255./32.,255./64.);
-  float variation=code.b;
+  float variation=floor(code.b*255.+.5)/255.;
+  vec3 plan=fract(variation*vec3(53.79,109.17,37.81));
+  float artwork=slot<15.5&&plan.x<.5?slot+32.:slot;
   bool cool=slot==1.||slot==7.||slot==16.||slot==23.||slot==24.||slot==25.||slot==28.;
   bool shelves=cool||slot==3.||slot==18.||slot==20.||slot==21.||slot==31.;
   bool cafe=slot==2.||slot==5.||slot==11.||slot==14.;
@@ -40,7 +47,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
   bool market=slot==8.||slot==10.;
   bool cash=slot==16.;
   float depth=clamp(size.y*(.84+variation*.42)+(shelves?.91:.21),1.88,4.54);
-  float handed=variation<.5?1.:-1.;
+  float handed=plan.y<.5?1.:-1.;
   vec3 origin=vec3(size*uv,0.);
   vec3 tangent=vec3(normal.z,0.,-normal.x);
   vec3 ray=vec3(dot(eyeRay,tangent),eyeRay.y,max(.003,-dot(eyeRay,normal)));
@@ -55,12 +62,14 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
   float barWidth=min(size.x*.225,1.08);
   float barX=size.x*.5+handed*(size.x*.5-barWidth*.5-.055);
   float seatX=barX-handed*(barWidth*.5+.39);
+  lamp=mix(lamp,vec3(1.,.97,.945),plan.z*.52);
   float exposure=.83+.1*day+.11*variation;
   vec3 color;
   if(t==endT.z){
     vec2 q=p.xy/size;
-    // Clamp to the individual atlas cell at oblique viewing angles.
-    color=shopDetail(slot,q,lod)*exposure;
+    // Vary framing independently of the category and preserve sign lettering.
+    q=mix(q,vec2(plan.y,.56),.2*plan.z);
+    color=shopDetail(artwork,q,lod)*exposure;
     color*=.73+.27*smoothstep(.0,.09,min(q.x,1.-q.x));
   }else if(t==endT.y){
     vec2 grid=p.xz;
@@ -83,7 +92,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
         foot.y=abs(foot.y)-.43;
         color*=1.-.58*exp(-dot(foot,foot)*18.);
       }
-      color=mix(color,shopDetail(slot,vec2(p.x/size.x,.13+.29*(depth-p.z)),3.),.17);
+      color=mix(color,shopDetail(artwork,vec2(p.x/size.x,.13+.29*(depth-p.z)),3.),.17);
       vec2 spec=fract((p.xz+ray.xz*size.y/max(abs(ray.y),.1))*.64)-.5;
       color+=.13*lamp*exp(-dot(spec,spec)*23.);
       color*=.66+.28*smoothstep(.0,.5,min(p.x,size.x-p.x));
@@ -107,7 +116,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
         float r=shopHash(id+variation);
         vec2 art=vec2(.035+.273*fract(wall.x/max(depth*.5,.75)),.126+.741*v);
         if(ray.x>0.)art.x=1.-art.x;
-        color=shopDetail(slot,art,lod);
+        color=shopDetail(artwork,art,lod);
         float trim=step(f.y,.082);
         color*=.62+.44*(1.-f.y);
         color=mix(color,vec3(.88,.807,.665),trim);
@@ -116,7 +125,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
       }else{
         vec2 a=abs(vec2(wall.x/depth-.51,v-.56));
         float panel=max(a.x*1.39,a.y*1.96);
-        if(panel<.409)color=panel>.377?vec3(.159,.116,.067):shopDetail(slot,vec2(.17+.68*wall.x/depth,v),lod);
+        if(panel<.409)color=panel>.377?vec3(.159,.116,.067):shopDetail(artwork,vec2(.17+.68*wall.x/depth,v),lod);
       }
     }
     color*=lamp*(.57+.38*smoothstep(.0,.43,p.y))*(.83+.17*cos(wall.x*3.8));
@@ -126,7 +135,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
   // merchandise on the walls and at the back from different eye positions.
   if(dist<62.){
     for(int i=0;i<2;i++){
-      if((cafe||cash)&&i==1)break;
+      if((cafe||cash||plan.z<.21)&&i==1)break;
       float side=i==0?handed:-handed;
       float span=min(size.x*(i==0?.232:.18),1.19);
       float height=i==0?(shelves&&!service?1.31:1.02):(cafe?.76:.86);
@@ -136,12 +145,15 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
       if(market)height=i==0?.84:.63;
       if(counter&&i==1){reach=.56;height=.97;}
       if(counter&&i==0)height=1.16;
-      float start=i==0?.38:.81;
+      float start=cafe?.38:(i==0?.24+.45*plan.x:.54+.63*plan.y);
+      // A transverse display island leaves an aisle on the other side.
+      bool island=i==1&&plan.z>.56&&size.x>2.52;
+      if(island){span=size.x*(.37+.12*plan.x);reach=.31;height*=.9;}
       if(cash)start=.63+variation*.36;
       reach=min(reach,(depth-start)*.5);
-      vec3 center=vec3(size.x*.5+side*(size.x*.5-span*.5-.055),height*.5,reach+start);
+      vec3 center=vec3(size.x*.5+side*(size.x*.5-span*.5-(island?.25:.055)),height*.5,reach+start);
       vec3 n;
-      float hit=shopBox(origin,inv,center,vec3(span*.5,height*.5,reach),n);
+      float hit=fixtureBoxHit(origin,inv,center,vec3(span*.5,height*.5,reach),n);
       if(hit>=t)continue;
       t=hit;
       vec3 point=origin+ray*hit;
@@ -193,7 +205,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
       }else if(!service && (shelves||i==0)&&h>.19&&height-h>.115&&(!cafe||abs(n.z)<.2)){
         float row=fract((h-.19)/(height-.305)*(shelves?3.:2.));
         vec2 art=vec2(.043+.281*fract(sx*1.25),.177+.62*h/height);
-        surface=shopDetail(slot,art,max(0.,lod-1.))*(.85+.25*row);
+        surface=shopDetail(artwork,art,max(0.,lod-1.))*(.85+.25*row);
         if(abs(n.z)>.5&&!shelves&&!counter)surface=mix(accent,vec3(.18),step(.6,fract(sx*13.)));
         if(fract(sx*1.25)<.042)surface=vec3(.13,.17,.17);
         if(row<.064)surface=vec3(.913,.821,.671);
@@ -236,7 +248,7 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
             }
           }
           vec3 n;
-          float lead=shopBox(origin,inv,bulb+vec3(0.,.27,0.),vec3(.008,.185,.008),n);
+          float lead=fixtureBoxHit(origin,inv,bulb+vec3(0.,.27,0.),vec3(.008,.185,.008),n);
           if(lead<t){t=lead;color=mix(color,vec3(.125,.093,.073),fade);}
         }
         if(cafe&&size.x>2.18){

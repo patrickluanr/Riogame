@@ -1106,6 +1106,35 @@ export class Streetscape extends StreetMap {
             y1 = h + height * 0.5
           b.quad(pt(r, out, y0), pt(l, out, y0), pt(l, out, y1), pt(r, out, y1), color, type, 1, 1, sub)
         }
+        // Metric UVs keep the screen modules and paint motifs at a fixed pitch.
+        function screen(
+          u: number,
+          out: number,
+          h: number,
+          sx: number,
+          sy: number,
+          tone: number,
+          type: number,
+          pattern: number,
+        ) {
+          const l = u - sx * 0.5,
+            r = u + sx * 0.5,
+            low = h - sy * 0.5,
+            high = h + sy * 0.5
+          b.quad(
+            pt(r, out, low),
+            pt(l, out, low),
+            pt(l, out, high),
+            pt(r, out, high),
+            tone,
+            type,
+            sx,
+            sy,
+            pattern,
+          )
+        }
+        const pattern = Math.floor(seed / 41) % 3
+        const screenTone = [0xe2ce9f, 0xebeadc, 0xbc6042, 0x629fa0, 0xebd5ba][Math.floor(seed / 193) % 5]
         if (
           house &&
           !streetFront &&
@@ -1145,6 +1174,19 @@ export class Streetscape extends StreetMap {
         if (historic || style === 6 || style === 8)
           wallBox(0, 0.104, wallHeight - 0.181, len - 0.045, 0.171, 0.32, pier, 23)
         if (shed) {
+          if (
+            !streetFront &&
+            roomForProjection &&
+            distance < 91 &&
+            len > 6.8 &&
+            wallHeight - exposed > 4.2 &&
+            seed % 3 !== 0
+          ) {
+            // Leave the clerestory and plinth exposed on long blank side walls.
+            const bottom = Math.max(door + 0.52, exposed + 0.41)
+            const panel = Math.min(wallHeight * 0.57 - bottom, 4.16)
+            if (panel > 1.35) screen(0, 0.047, bottom + panel * 0.5, len - 0.43, panel, trim, 61, pattern)
+          }
           if (streetFront && wallHeight - door > 4 && len > 5.55) {
             const n = Math.min(5, Math.floor(len / 5.55)),
               width = Math.min(len / n - 1, 4.7),
@@ -1234,7 +1276,7 @@ export class Streetscape extends StreetMap {
               door + 0.12 + opening * 0.5,
               roomWidth,
               opening,
-              aperture(roomWidth, opening, seed ^ i),
+              aperture(roomWidth, opening, Math.imul(seed ^ Math.imul(i + 1, 0x9e3779b1), 0x85ebca6b) >>> 24),
               39,
               slot,
             )
@@ -1305,6 +1347,22 @@ export class Streetscape extends StreetMap {
             const u = t * (width * 0.5 - 0.183)
             wallBox(u, 0.142, door + ht * 0.5, 0.26, ht, 0.344, pier, 23)
             if (historic) wallBox(u, 0.184, top - 0.34, 0.408, 0.251, 0.401, 0xede8d2)
+          }
+          if (
+            residential &&
+            !shop &&
+            roomForProjection &&
+            distance < 78 &&
+            width > 5.4 &&
+            ht > 2.83 &&
+            !historic
+          ) {
+            // Ventilated transoms over the gate, capped by a drip edge.
+            const run = Math.min(width - 0.94, 7.5)
+            if (seed % 3 !== 0) {
+              screen(0, 0.159, door + 2.661, run, 0.25, screenTone, 58, pattern)
+              wallBox(0, 0.13, door + 2.812, run + 0.1, 0.063, 0.33, pier)
+            }
           }
           if (shop && width > 12 && rng0() < 0.33) {
             const u = -width * 0.383
@@ -1377,6 +1435,25 @@ export class Streetscape extends StreetMap {
           }
         }
         const w = Math.min(len - 0.48, 19)
+        if (
+          roomForProjection &&
+          distance < 97 &&
+          !balcony &&
+          !historic &&
+          !shed &&
+          len > 6.1 &&
+          (school || style === 5 || style === 7) &&
+          wallHeight - Math.max(3.82, exposed) > 3.31
+        ) {
+          // A vertical service bay of cobogós with a deep return on either edge.
+          const low = Math.max(3.82, exposed + 0.16),
+            height = wallHeight - low - 0.33
+          const run = Math.min(2.25, Math.floor(len * 0.8) * 0.25)
+          const u = (seed % 2 ? 1 : -1) * (len * 0.5 - run * 0.5 - 0.28)
+          screen(u, 0.36, low + height * 0.5, run, height, screenTone, 58, pattern)
+          for (const k of [-1, 1])
+            wallBox(u + k * run * 0.5, 0.197, low + height * 0.5, 0.096, height + 0.06, 0.411, pier, 23)
+        }
         if (style === 10 && wallHeight > 13 && len > 8 && exposed < wallHeight - 0.5) {
           const n = Math.min(14, Math.ceil(w / 1.69))
           const low = Math.max(4.03, exposed + 0.17)
@@ -1413,6 +1490,17 @@ export class Streetscape extends StreetMap {
               }
             }
             wallBox(0, depth, h + 0.986, w, 0.066, 0.076, bars ? 0x303536 : 0xece5d8, 3)
+            // Independently varied sun protection without consuming the stream RNG.
+            const shade = Math.imul(seed ^ Math.imul(i + 17, 197), Math.round(h / floor) * 2654435761) >>> 24
+            if (distance < 85 && w > 3.2 && h + floor < wallHeight - 0.14 && shade < 96) {
+              const run = Math.min(w * 0.44, 3.31)
+              const u = (shade % 2 ? 1 : -1) * (0.47 * w - run * 0.5)
+              const drop = Math.min(floor - 1.23, 0.62 + ((shade >> 1) % 8) * 0.18)
+              const y = h + floor - 0.083
+              const tone = pattern === 1 ? 0xb68a58 : pattern === 2 ? pier : screenTone
+              screen(u, depth - 0.085, y - drop * 0.5, run, drop, tone, 59, pattern)
+              wallBox(u, depth - 0.085, y - drop, run + 0.031, 0.057, 0.074, railTone, 3)
+            }
             if (rng0() < 0.352 && distance < 95 && w > 4.24) {
               const u = w * (rng0() > 0.5 ? 0.314 : -0.314)
               wallBox(u, depth - 0.243, h + 0.268, 1.13, 0.355, 0.324, 0xb47652)
@@ -1426,7 +1514,13 @@ export class Streetscape extends StreetMap {
             if (rng0() > 0.696 && roomForProjection && distance < 98 && len > 5.9) {
               const u = len * 0.266
               wallBox(u, 0.219, h - 0.555, 0.868, 0.535, 0.418, 0xc3c1aa, 24)
-              skin(u - 0.088, 0.444, h - 0.555, 0.514, 0.388, 0x555957, 29)
+              skin(u, 0.444, h - 0.555, 0.846, 0.507, 0xd1d2bf, 60)
+              if (distance < 54) {
+                for (const leg of [-0.277, 0.277])
+                  wallBox(u + leg, 0.211, h - 0.851, 0.061, 0.061, 0.456, 0x434a4b, 3)
+                wallBox(u + 0.468, 0.081, h - 0.335, 0.044, 0.65, 0.091, 0xd9d7c9)
+                wallBox(u + 0.422, 0.081, h - 0.646, 0.118, 0.048, 0.089, 0xd9d7c9)
+              }
             }
           }
         }

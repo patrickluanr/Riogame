@@ -28,7 +28,7 @@ Regional terrain uses [Copernicus DEM GLO-30](https://registry.opendata.aws/cope
 
 [Poly Haven](https://polyhaven.com/license) public-domain materials and sky, CC0. Source asset names are in scripts/materials.py. They include Kloofendal 48d Partly Cloudy PureSky, asphalt_04, coast_sand_01, dark_rock_02, grass_ground, concrete_wall_004, concrete_pavement_02, bark_brown_01, clay_roof_tiles_02, concrete_tile_facade, brick_wall_006, tree_small_02. These textures provide surface detail. Generic storefronts, facade interiors, roof details, foliage, pedestrians and vehicles were modeled for this application. The street sign text uses mapped way names. Signal phases, road surface markings, lighting and weather are illustrative.
 
-Two ImageGen atlases in public/materials, shop-interiors.png and shop-specialists.png, provide 32 synthetic storefront scenes. Business categories select the imagery. They illustrate common store types and do not document the actual premises.
+Four ImageGen atlases in public/materials provide synthetic interior views. shop-interiors.png and shop-specialists.png cover 32 storefront categories. lojas-alt.webp supplies 16 alternate shop scenes and apartamentos.webp adds 16 residential, school, lobby and office scenes. The two WebP files were encoded at quality 95 from generated 4 × 4 sheets. Room contents, finishes, decorative screens, blinds, AC units and wall paintings are illustrative. Actual premises may differ.
 
 The application uses Three.js, Earcut, Delatin, proj4js, Inter and Lucide. Their licenses remain with their respective authors. No proprietary game assets are included.
 

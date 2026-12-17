@@ -93,7 +93,7 @@ tileColor/streets/atlas` in City).
 | `weather` | vec3 | Climate vector from `climates`: x=overcast, y=wetness, z=rainfall (streaks/ripples). |
 | `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
-| `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt(+n), paving(+n), wall(+n), tiles, brick, terracotta, rock(+n), sand(+n), grass, bark, shop atlases/rooms. |
+| `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt(+n), paving(+n), wall(+n), tiles, brick, terracotta, rock(+n), sand(+n), grass, bark, shop signage. |
 | `shadowMapRio`, `sunVP`, `bias` | sampler/mat4/float | Sun shadow pass outputs. |
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
@@ -105,6 +105,7 @@ tileColor/streets/atlas` in City).
 | `screenHeight` | float | Drawing-buffer height for point sizing. |
 | `braking`, `autoBody` | float/vec4 | Player brake-light state; car x/z/yaw/visible for contact shadow. |
 | `signalClock` | float | 36 s traffic-signal cycle (from `surfaces()`). |
+| `apartments`, `shopRooms`, `shopAlt`, `shopSpecialists` | sampler2D | Four 4 × 4 interior atlases. The facade samples the first three and the physical shop shader samples the last three. |
 | `shopAtlas`, `localShops`, `streetAtlas` | sampler2D | The street canvas uses 1,536 rows for names and two 256-row bands of 8 × 3 cells for speed limits and sign faces. Sign cell 23 holds the PARE asphalt stencil. |
 
 Adding a uniform: declare it in the chunk/fragment that uses it, register it
@@ -159,6 +160,22 @@ Facade UVs are in metres; building positions are decimetres scaled ×0.1 by
 the mesh transform. Flat normals are derived in fragment shaders for
 buildings (`dFdx/dFdy`) — do not add a normal attribute there.
 
+### Window depth
+
+The facade shader groups adjacent ground-floor bays in pairs before hashing the
+room position, keeping the frames independent. Upper windows select rooms by
+building profile and bay. A ray in wall coordinates hits one of five interior
+surfaces. The back wall uses a cropped atlas cell. Side walls, the floor and
+ceiling have separate finishes. For nearby panes, `fixtureBoxHit` in
+`showroom.ts` also intersects furniture. Furniture fades out over 39–57 m and
+room shading over 41–159 m. The night term preserves the transmitted image.
+
+The physical street layer uses kind 39 for dedicated storefronts. RGB encodes
+width × 32, height × 64 and a stable finish byte. The material tag holds the
+business category. The shader can swap in alternate artwork for categories
+0–15 independently of fixture orientation. All four atlases use top-left
+row-major order with inset UVs to avoid mip bleed.
+
 ## Defines
 
 Only two, both set at material construction:
@@ -179,5 +196,7 @@ half-width and vertical tangent. Materials 48–52 cover concrete poles, stair
 treads, satellite dishes, electricity meters and clay awnings. Materials 53–55
 use the track gauge in the tag, negative for flush grooves and positive for
 ballast. Flags use materials 56 and 57 with motion weighted by distance from
-the mast. The facade fragment limits detailed patterned tiles, flutes, shutters
+the mast. Facade details use 58 for perforated blocks, 59 for balcony shades,
+60 for condenser grilles and 61 for gable murals. Screens and murals use
+metre UVs and a motif tag from 0 to 2. The facade fragment limits detailed patterned tiles, flutes, shutters
 and blinds by distance and pixel footprint.

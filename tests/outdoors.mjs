@@ -94,6 +94,15 @@ test('Metro entrances clear buildings and imperial palms use mapped locations', 
   for (const [x, , z] of palms) assert(pts.some((p) => p[0] === x && p[1] === z && p[2] === 'imperial'))
 })
 
+test('Generated room atlases are bundled WebP assets', () => {
+  for (const name of ['apartamentos', 'lojas-alt']) {
+    const bytes = readFileSync('public/materials/' + name + '.webp')
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF')
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
+    assert.equal(bytes.readUInt32LE(4) + 8, bytes.length)
+  }
+})
+
 test('Ipanema shopfront walk starts on clear pavement facing a dimensioned window', async () => {
   const {
     ipanemaWalk: { x, z, yaw },
@@ -105,11 +114,14 @@ test('Ipanema shopfront walk starts on clear pavement facing a dimensioned windo
   assert(!s.blocked(x, z, 0.46))
   assert(s.locate(x, z, false).off > 0)
   const { p, rgb, fx } = scene.facades
+  const finishes = new Set()
   let seen = false,
     num = 0
   for (let i = 0; i < fx.length; i += 2) {
     if (fx[i] !== 39) continue
     const k = (i / 2) * 3
+    finishes.add(rgb[k + 2])
+    assert.equal(rgb[k + 2], rgb[k + 11])
     const dx = p[k + 3] - p[k],
       dz = p[k + 5] - p[k + 2]
     const width = Math.hypot(dx, dz),
@@ -123,5 +135,6 @@ test('Ipanema shopfront walk starts on clear pavement facing a dimensioned windo
     i += 6
   }
   assert(seen)
+  assert(finishes.size > 8)
   assert.equal(scene.windows.length, 3 * num)
 })

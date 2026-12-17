@@ -64,6 +64,7 @@ varying vec2 stopAhead;
 uniform sampler2D shopAtlas;
 uniform sampler2D localShops;
 uniform sampler2D shopRooms;
+uniform sampler2D shopAlt;
 uniform sampler2D shopSpecialists;
 uniform sampler2D asphalt;
 uniform sampler2D asphalt_n;
@@ -289,7 +290,54 @@ void main(){
     gl_FragColor=vec4(aerial(skin*(.38+.62*day)),1.);
     return;
   }
-  if(k>55.5&&k<57.5){
+  if(k>60.5&&k<61.5){
+    // Painted gable panels. The UV grid is in metres, independent of wall length.
+    vec2 tile=st*1.45;
+    vec2 p=fract(tile)-.5;
+    if(mod(floor(tile.x)+floor(tile.y)+tag.y,2.)<1.)p.x=-p.x;
+    float shape=tag.y<1.?length(p-.5):tag.y<2.?abs(p.x+p.y):length(.5-abs(p));
+    float stripe=smoothstep(.244,.27,shape)*(1.-smoothstep(.462,.49,shape));
+    float wear=texture2D(noiseTex,st*vec2(.51,.14)).a;
+    col=mix(mix(paint,vec3(.104,.222,.315),.54),vec3(.912,.838,.64),stripe);
+    col*=.69+.51*wear;
+  }else if(k>59.5&&k<60.5){
+    // Fan guard, hub and service panel of a split-system condenser.
+    vec2 p=(st-vec2(.334,.5))*vec2(1.72,1.);
+    float r=length(p);
+    float aa=max(.003,fwidth(r));
+    float ring=1.-smoothstep(.032,.055,abs(r-.41));
+    float grille=(.5+.5*cos(172.*r))*(1.-smoothstep(.011,.053,aa));
+    float blade=sin(5.*atan(p.y,p.x+.00001)+r*10.);
+    vec3 fan=vec3(.125+.093*blade+.23*grille);
+    if(r<.092)fan=paint*.67;
+    col=mix(paint,fan,1.-smoothstep(.398,.424,r));
+    col*=1.-.26*ring;
+    if(st.x>.67){
+      col*=.78+.2*smoothstep(.67,.694,st.x);
+      if(st.x<.952&&st.x>.736&&st.y>.63&&st.y<.812)col=vec3(.134,.355,.476);
+      if(st.y<.47&&st.x>.726&&st.x<.961)col*=.73+.21*cos(st.y*93.);
+    }
+    spec=.23;
+  }else if(k>58.5&&k<59.5){
+    // Canvas blinds, individual bamboo slats or anodized aluminium louvers.
+    float u=tag.y<1.?st.y*17.:tag.y<2.?st.x*11.:st.y*8.;
+    float sharp=1.-smoothstep(.21,.75,fwidth(u));
+    float slat=fract(u);
+    if(slat<.128&&sharp>.83&&tag.y>0.)discard;
+    col=paint*mix(.83,.62+.43*slat,sharp);
+    if(tag.y<1.)col*=mix(vec3(1.),vec3(1.25,1.17,1.06),step(.54,fract(st.x*3.6)));
+    if(tag.y==1.)col*=.74+.45*texture2D(noiseTex,st*vec2(3.,.18)).r;
+    spec=tag.y>1.?.35:.08;
+  }else if(k>57.5&&k<58.5){
+    // Perforated concrete sunscreens: reveal the inset glass through openings.
+    vec2 cell=st*4.;
+    vec2 p=abs(fract(cell)-.5);
+    float r=tag.y<1.?length(p):tag.y<2.?max(p.x,p.y):.74*(p.x+p.y);
+    float detail=1.-smoothstep(.24,.8,fwidth(r));
+    if(r<.308&&detail>.27)discard;
+    col=paint*mix(.69,.48+.54*smoothstep(.31,.413,r),detail);
+    col*=1.-.21*smoothstep(.467,.5,max(p.x,p.y))*detail;
+  }else if(k>55.5&&k<57.5){
     if(k<56.5)col=mix(vec3(.984,.79,.063),vec3(.863,.151,.089),step(.5,st.y));
     else{
       vec2 flag=(st-.5)*vec2(1.42857,1.);
@@ -612,6 +660,8 @@ export function surfaces(onLoaded: () => void) {
   result.streetAtlas = { value: streetAtlas }
   result.signalClock = { value: 0 }
   const loader = new T.TextureLoader()
+  result.apartments = { value: loader.load(asset('materials/apartamentos.webp'), onLoaded) }
+  result.shopAlt = { value: loader.load(asset('materials/lojas-alt.webp'), onLoaded) }
   result.shopRooms = { value: loader.load(asset('materials/shop-interiors.png'), onLoaded) }
   result.shopSpecialists = { value: loader.load(asset('materials/shop-specialists.png'), onLoaded) }
   for (const name of [
