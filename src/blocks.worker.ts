@@ -1,3 +1,6 @@
+// Worker hosted by city.ts: extrudes one 2 km tile's surveyed buildings
+// into height-band chunks for the facade shader. Positions and heights
+// are decimetres local to the tile; city scales the group by 0.1.
 import { hipRoof } from './roof'
 import earcut from 'earcut'
 import { urbanParcels } from './data'
@@ -14,6 +17,9 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     { band: number; bounds: number[]; axes: number[]; points: number[]; indices: number[]; uv: number[] }
   >()
 
+  // Records arrive sorted by descending height (scripts/buildings.py), so
+  // the first record below threshold ends the scan. Preserve that order
+  // in any upstream filtering; do not re-sort here.
   while (at < src.length) {
     const n = src[at++],
       base = src[at++],
@@ -24,6 +30,9 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     if (h < threshold * 10) break
     // One dedicated stadium shell replaces this surveyed extrusion at every LOD.
     // Keep its ring in the collision survey, including the open pitch.
+    // The signature (tile 470 = 30_11, ring count, base, height, first
+    // points) must be re-derived whenever the IPP survey tile is rebuilt,
+    // or the surveyed shell reappears inside maracana.ts's stadium.
     if (
       h >= ceiling * 10 ||
       (id === 470 &&
@@ -39,6 +48,8 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     }
     // Bands are disjoint in height, so approaching a block appends only
     // the newly visible roofs. Previously triangulated towers stay resident.
+    // Band edges 8/15/32 m are coupled to city.ts goal/keep thresholds;
+    // change both sides together or bands fetch/evict inconsistently.
     const band = h >= 320 ? 32 : h >= 150 ? 15 : h >= 80 ? 8 : 0
     const size = band === 0 ? 2500 : band === 8 ? 5000 : band === 15 ? 10000 : 23000
     const cell = band * 2048 + Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
