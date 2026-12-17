@@ -3,7 +3,7 @@
 // blocks.worker.ts (buildings) and relief.worker.ts (terrain). Street
 // masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
-import { elevation, file, read } from './data'
+import { asset, elevation, fetchJson, file, read } from './data'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
 
@@ -154,10 +154,12 @@ export class City {
   }
   async init() {
     const [region, horizon, land, building, streets, atlas] = await Promise.all([
-      elevation('/data/region.bin', 2001),
-      elevation('/data/horizon.bin', 1101),
-      ...['region', 'buildings', 'streets'].map((f) => fetch('/data/' + f + '.json').then((r) => r.json())),
-      load.loadAsync('/data/city.webp'),
+      elevation('data/region.bin', 2001),
+      elevation('data/horizon.bin', 1101),
+      fetchJson<Record<string, number>>('data/region.json'),
+      fetchJson<{ cells: Record<string, unknown> }>('data/buildings.json'),
+      fetchJson<number[]>('data/streets.json'),
+      load.loadAsync(asset('data/city.webp')),
     ])
     this.heights = region
     this.atlas = atlas
@@ -194,7 +196,7 @@ export class City {
       })
     }
     const mat = this.mat(0, 0, 1)
-    mat.uniforms.atlas.value = load.load('/data/surrounds.webp', () => (this.changed = true))
+    mat.uniforms.atlas.value = load.load(asset('data/surrounds.webp'), () => (this.changed = true))
     for (let i = 0; i < 11; i++)
       for (let j = 0; j < 9; j++) {
         if (i >= 3 && i < 8 && j >= 3 && j < 6) continue
