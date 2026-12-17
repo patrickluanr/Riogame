@@ -8,6 +8,21 @@ import { atmosphere } from './shaders'
 import { treeMaterials } from './foliage'
 
 const tau = 2 * Math.PI
+// Yield to the next frame so sliced work spreads across frames; the
+// timeout arm keeps progress in a hidden tab (rAF paused) and in Node
+// tests (no rAF), where it degrades to a plain macrotask yield.
+export const yieldFrame = () =>
+  new Promise<void>((resolve) => {
+    let done = false
+    const finish = () => {
+      if (!done) {
+        done = true
+        resolve()
+      }
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(finish)
+    setTimeout(finish, typeof requestAnimationFrame === 'function' ? 50 : 0)
+  })
 type Joint = [number, number, number, number]
 
 // Continuous tapered rings follow the centerline. Transport the section along
@@ -481,6 +496,15 @@ export class Nursery {
     this.shadow = shadow
   }
   plant(list: Tree[], x: number, z: number, group: T.Group) {
+    for (const _ of this.plantSteps(list, x, z, group)) {
+      // Synchronous drain: identical placement to the sliced path.
+    }
+  }
+  // Placement as a generator so the avenue rebuild can time-slice it
+  // across frames. Every tree's style/transform comes from a per-position
+  // seeded rng and batches keep Map insertion order, so yielding between
+  // batches (or inside a large one) cannot change the result.
+  *plantSteps(list: Tree[], x: number, z: number, group: T.Group) {
     const batches = new Map<number, Tree[]>()
     for (const tree of list) {
       const [px, y, pz, , p] = tree
@@ -506,7 +530,9 @@ export class Nursery {
         this.cache.set(key, id >= 100 ? palm(id - 100, lod) : crown(id, lod))
       }
       const mesh = new T.InstancedMesh(this.cache.get(key)!, this.mat, trees.length)
+      yield
       for (let i = 0; i < trees.length; i++) {
+        if (i && i % 256 === 0) yield
         const [px, y, pz, size] = trees[i]
         const r = rng(Math.imul(Math.round(px * 10), 177871) ^ Math.imul(Math.round(pz * 10), 177827))
         const w = size * (0.88 + r() * 0.21)
@@ -519,6 +545,7 @@ export class Nursery {
       }
       indexInstances(mesh, 0.15)
       group.add(mesh)
+      yield
     }
   }
 }
@@ -532,6 +559,10 @@ export class Forest {
   private validRetryAt = Date.now() + 30000
   private validLoading = false
   private validLoaded = false
+  // Chunk placement is time-sliced (below); cap how many chunks slice
+  // concurrently so their per-frame budgets cannot stack into a hitch.
+  private building = 0
+  private buildQueue: (() => void)[] = []
   group = new T.Group()
   geo = new T.IcosahedronGeometry(1, 0)
   material: T.ShaderMaterial
@@ -627,52 +658,92 @@ export class Forest {
       const id = c.id
       this.waiting.add(id)
       read(file('trees', id))
-        .then((data) => {
-          if (!c.data || !c.visible) return
-          const bits = new Uint8Array(data)
-          this.mask.set(id, bits)
-          // A center and a signed size replace 16 floats per instance.
-          const batches = new Map<number, { coarse: number[]; fine: number[]; bounds: T.Box3 }>()
-          const center = new T.Vector3()
-          for (let i = 0; i < bits.length; i++) {
-            if (!bits[i]) continue
-            const col = i % 200,
-              row = Math.floor(i / 200)
-            const r = rng(Math.imul(id + 8, 628937) ^ Math.imul(i, 8157817))
-            const x = c.x + col * 10 + 1 + r() * 8,
-              z = c.z + row * 10 + 1 + r() * 8
-            const height = r()
-            if (r() < 0.34) continue
-            const y = this.city.ground(x, z)
-            if (y < 0.6) continue
-            const h = 2.8 + height * 3.6
-            const key = Math.floor(col / 50) + 4 * Math.floor(row / 50)
-            if (!batches.has(key)) batches.set(key, { coarse: [], fine: [], bounds: new T.Box3() })
-            const batch = batches.get(key)!
-            const extra = !!(col % 2 || row % 2)
-            ;(extra ? batch.fine : batch.coarse).push(x, y + h * 0.5, z, extra ? -h : h)
-            batch.bounds.expandByPoint(center.set(x, y + h * 0.5, z))
-          }
-          const group = new T.Group()
-          for (const { coarse, fine, bounds } of batches.values()) {
-            const g = new T.InstancedBufferGeometry()
-            g.setAttribute('position', this.geo.attributes.position.clone())
-            g.setAttribute('crown', new T.InstancedBufferAttribute(new Float32Array(coarse.concat(fine)), 4))
-            g.boundingBox = bounds.expandByScalar(10.5)
-            g.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
-            g.instanceCount = g.attributes.crown.count
-            const mesh = new T.Mesh(g, this.material)
-            mesh.userData.bounds = bounds
-            mesh.userData.coarse = coarse.length / 4
-            group.add(mesh)
-          }
-          this.group.add(group)
-          this.chunks.set(id, group)
-          this.failed.delete(id)
-          this.city.changed = true
-        })
+        .then((data) => this.buildChunk(id, c, data))
         .catch(() => this.failed.set(id, Date.now() + 30000))
         .finally(() => this.waiting.delete(id))
     }
   }
+  // Placement loop for one 2 km tile, time-sliced across frames under a
+  // ~4 ms budget. Determinism is structural: each cell's rng is seeded by
+  // (tile id, cell index), indices are visited in ascending order, and
+  // batches keep insertion order, so slicing cannot change counts or
+  // positions. The finished group is added atomically; a cell that left
+  // range while slicing is discarded instead of added stale.
+  private async buildChunk(
+    id: number,
+    c: { x: number; z: number; data?: unknown; visible: boolean; distance: number },
+    data: ArrayBuffer,
+  ) {
+    if (!c.data || !c.visible) return
+    // Reserve the slot synchronously. A queued builder does not
+    // increment on wake: the finishing builder hands its slot over
+    // directly (finally below), so `building` already counts it.
+    // Incrementing after the await would let a fresh arrival slip in
+    // during the wake microtask and stack a third slicer.
+    if (this.building >= 2) await new Promise<void>((resolve) => this.buildQueue.push(resolve))
+    else this.building++
+    try {
+      // The queue wait may outlast the cell's residency; do not build
+      // a chunk only to discard it at the end.
+      if (!c.data || !c.visible) return
+      const bits = new Uint8Array(data)
+      this.mask.set(id, bits)
+      // A center and a signed size replace 16 floats per instance.
+      const batches = new Map<number, { coarse: number[]; fine: number[]; bounds: T.Box3 }>()
+      const center = new T.Vector3()
+      let sliceStart = performance.now()
+      for (let i = 0; i < bits.length; i++) {
+        if (i && i % 512 === 0 && performance.now() - sliceStart > 4) {
+          await yieldFrame()
+          sliceStart = performance.now()
+        }
+        if (!bits[i]) continue
+        const col = i % 200,
+          row = Math.floor(i / 200)
+        const r = rng(Math.imul(id + 8, 628937) ^ Math.imul(i, 8157817))
+        const x = c.x + col * 10 + 1 + r() * 8,
+          z = c.z + row * 10 + 1 + r() * 8
+        const height = r()
+        if (r() < 0.34) continue
+        const y = this.city.ground(x, z)
+        if (y < 0.6) continue
+        const h = 2.8 + height * 3.6
+        const key = Math.floor(col / 50) + 4 * Math.floor(row / 50)
+        if (!batches.has(key)) batches.set(key, { coarse: [], fine: [], bounds: new T.Box3() })
+        const batch = batches.get(key)!
+        const extra = !!(col % 2 || row % 2)
+        ;(extra ? batch.fine : batch.coarse).push(x, y + h * 0.5, z, extra ? -h : h)
+        batch.bounds.expandByPoint(center.set(x, y + h * 0.5, z))
+      }
+      const group = new T.Group()
+      for (const { coarse, fine, bounds } of batches.values()) {
+        const g = new T.InstancedBufferGeometry()
+        g.setAttribute('position', this.geo.attributes.position.clone())
+        g.setAttribute('crown', new T.InstancedBufferAttribute(new Float32Array(coarse.concat(fine)), 4))
+        g.boundingBox = bounds.expandByScalar(10.5)
+        g.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+        g.instanceCount = g.attributes.crown.count
+        const mesh = new T.Mesh(g, this.material)
+        mesh.userData.bounds = bounds
+        mesh.userData.coarse = coarse.length / 4
+        group.add(mesh)
+      }
+      if (!c.visible || c.distance > 3450) {
+        group.children.forEach((obj) => (obj as T.Mesh).geometry.dispose())
+        this.mask.delete(id)
+        return
+      }
+      this.group.add(group)
+      this.chunks.set(id, group)
+      this.failed.delete(id)
+      this.city.changed = true
+    } finally {
+      // Hand the slot to the head waiter without decrementing: it was
+      // reserved for them the moment they queued behind a full house.
+      const next = this.buildQueue.shift()
+      if (next) next()
+      else this.building--
+    }
+  }
+
 }
