@@ -19,7 +19,7 @@ npm run build
 npm run preview
 ```
 
-For a static host, serve the contents of dist at the origin root over HTTPS. Keep the binary files intact. The app decompresses each .bin payload with DecompressionStream. The host must serve workers as JavaScript modules. Enable hardware acceleration in a WebGL 2 browser. The loading image is an in-engine capture of Sugarloaf Mountain. The interactive canvas replaces it as soon as the first frame is ready.
+For a static host, serve the contents of dist at the origin root over HTTPS. Keep the binary files intact. The app decompresses each .bin payload with DecompressionStream. The host must serve workers as JavaScript modules. Enable hardware acceleration in a WebGL 2 browser. Warning: .bin files are already gzip payloads, so the host must not add Content-Encoding: gzip or otherwise recompress them — double-gzip breaks decoding. Disable on-the-fly compression for .bin files. The loading image is an in-engine capture of Sugarloaf Mountain. The interactive canvas replaces it as soon as the first frame is ready.
 
 ## Explore Rio
 
@@ -128,3 +128,7 @@ python scripts/bridgeLayers.py ../scratch/data/rio.osm.pbf
 python scripts/decks.py
 node scripts/roadClearance.mjs
 ```
+
+## Contributors and AI agents
+
+Start with [AGENTS.md](AGENTS.md): commands, repo map, coordinate conventions, invariants and the deployment contract. Deeper references live in [docs/architecture.md](docs/architecture.md) (modules, frame loop, streaming), [docs/shaders.md](docs/shaders.md) (GLSL, colour pipeline, uniforms), [docs/data-pipeline.md](docs/data-pipeline.md) (generated assets, record layouts, rebuild order) and [docs/testing-deployment.md](docs/testing-deployment.md) (test inventory, verification tiers, hosting checklist). Generated files under public/data and public/materials are never hand-edited; regenerate them with the scripts above.
