@@ -1,1 +1,55 @@
-aW1wb3J0IHsgZWxldmF0aW9uLCBmaWxlIH0gZnJvbSAnLi9kYXRhJwppbXBvcnQgeyBncmlkIH0gZnJvbSAnLi9yZWxpZWYnCi8vIE1lc3NhZ2UgYm91bmRhcnkgd2l0aCBjaXR5LnRzIChpdHMgb25tZXNzYWdlIGRlc3RydWN0dXJlcyB0aGUgcmVwbHkKLy8gYW5kIHBhc3NlcyBpdCB0byBnZW9tZXRyeSgpKS4gTG9jYWwgdHlwZXMsIG5vdCBleHBvcnRlZCwgc28gaW1wb3J0aW5nCi8vIHRoaXMgbW9kdWxlIGZyb20gdGhlIG1haW4gdGhyZWFkIGlzIG5ldmVyIG5lZWRlZCBmb3IgdGhlbS4KdHlwZSBSZWxpZWZSZXF1ZXN0ID0geyBpZDogbnVtYmVyOyB0b2xlcmFuY2U6IG51bWJlciB9CnR5cGUgUmVsaWVmUmVwbHkgPQogIHwgewogICAgICBpZDogbnVtYmVyCiAgICAgIHRvbGVyYW5jZTogbnVtYmVyCiAgICAgIHA6IEZsb2F0MzJBcnJheQogICAgICBub3JtYWw6IEZsb2F0MzJBcnJheQogICAgICBpeDogVWludDMyQXJyYXkKICAgICAgaGVpZ2h0czogSW50MTZBcnJheQogICAgfQogIHwgeyBpZDogbnVtYmVyOyBlcnJvcjogc3RyaW5nIH0KY29uc3QgcG9zdCA9IChyZXBseTogUmVsaWVmUmVwbHksIHRyYW5zZmVyPzogQXJyYXlCdWZmZXJbXSkgPT4KICBzZWxmLnBvc3RNZXNzYWdlKHJlcGx5LCB0cmFuc2ZlciA/IHsgdHJhbnNmZXIgfSA6IHVuZGVmaW5lZCkKLy8gS2VlcCBkZWNvZGVkIGVsZXZhdGlvbnMgYWNyb3NzIGNvYXJzZS10by1maW5lIHJlbWVzaGluZyBhbmQgc2hvcnQgcmV2aXNpdHMuCi8vIERldmljZS1jbGFzcyBjYWNoZSBjYXA6IGxvdy1jb3JlIC8gbG93LW1lbW9yeSBkZXZpY2VzIHJldGFpbiBmZXdlcgovLyBkZWNvZGVkIGVsZXZhdGlvbiB0aWxlczsgZGVza3RvcCBjYXAgdW5jaGFuZ2VkLgpjb25zdCBjb25zdHJhaW5lZCA9CiAgdHlwZW9mIG5hdmlnYXRvciAhPT0gJ3VuZGVmaW5lZCcgJiYKICAoKG5hdmlnYXRvci5oYXJkd2FyZUNvbmN1cnJlbmN5IHx8IDgpIDw9IDQgfHwKICAgICgobmF2aWdhdG9yIGFzIE5hdmlnYXRvciAmIHsgZGV2aWNlTWVtb3J5PzogbnVtYmVyIH0pLmRldmljZU1lbW9yeSA/PyA4KSA8PSA0KQpjb25zdCBjYWNoZUNhcCA9IGNvbnN0cmFpbmVkID8gMTIgOiAyMApjb25zdCByZXNpZGVudCA9IG5ldyBNYXA8bnVtYmVyLCBJbnQxNkFycmF5PigpCmNvbnN0IHBlbmRpbmcgPSBuZXcgTWFwPG51bWJlciwgUHJvbWlzZTxJbnQxNkFycmF5Pj4oKQpmdW5jdGlvbiBsb2FkKGlkOiBudW1iZXIpIHsKICBsZXQgbG9hZGluZyA9IHBlbmRpbmcuZ2V0KGlkKQogIGlmICghbG9hZGluZykgewogICAgbG9hZGluZyA9IGVsZXZhdGlvbihmaWxlKCdsYW5kJywgaWQpLCA0MDEpLmZpbmFsbHkoKCkgPT4gcGVuZGluZy5kZWxldGUoaWQpKQogICAgcGVuZGluZy5zZXQoaWQsIGxvYWRpbmcpCiAgfQogIHJldHVybiBsb2FkaW5nCn0Kc2VsZi5vbm1lc3NhZ2UgPSBhc3luYyAoZTogTWVzc2FnZUV2ZW50PFJlbGllZlJlcXVlc3Q+KSA9PiB7CiAgY29uc3QgeyBpZCwgdG9sZXJhbmNlIH0gPSBlLmRhdGEKICB0cnkgewogICAgY29uc3Qgc3RvcmVkID0gcmVzaWRlbnQuZ2V0KGlkKSA/PyAoYXdhaXQgbG9hZChpZCkpCiAgICByZXNpZGVudC5kZWxldGUoaWQpCiAgICByZXNpZGVudC5zZXQoaWQsIHN0b3JlZCkKICAgIGlmIChyZXNpZGVudC5zaXplID4gY2FjaGVDYXApIHJlc2lkZW50LmRlbGV0ZShyZXNpZGVudC5rZXlzKCkubmV4dCgpLnZhbHVlISkKICAgIGNvbnN0IGhlaWdodHMgPSBzdG9yZWQuc2xpY2UoKQogICAgY29uc3QgeyBwLCBub3JtYWwsIGl4IH0gPSBncmlkKGhlaWdodHMsIDQwMSwgMCwgdG9sZXJhbmNlLCA0MDAsIDUsIHRydWUpCiAgICBwb3N0KHsgaWQsIHRvbGVyYW5jZSwgcCwgbm9ybWFsLCBpeCwgaGVpZ2h0cyB9LCBbCiAgICAgIHAuYnVmZmVyLAogICAgICBub3JtYWwuYnVmZmVyLAogICAgICBpeC5idWZmZXIsCiAgICAgIGhlaWdodHMuYnVmZmVyLAogICAgXSkKICB9IGNhdGNoIChlcnJvcikgewogICAgcG9zdCh7IGlkLCBlcnJvcjogU3RyaW5nKGVycm9yKSB9KQogIH0KfQo=
+import { elevation, file } from './data'
+import { grid } from './relief'
+// Message boundary with city.ts (its onmessage destructures the reply
+// and passes it to geometry()). Local types, not exported, so importing
+// this module from the main thread is never needed for them.
+type ReliefRequest = { id: number; tolerance: number }
+type ReliefReply =
+  | {
+      id: number
+      tolerance: number
+      p: Float32Array
+      normal: Float32Array
+      ix: Uint32Array
+      heights: Int16Array
+    }
+  | { id: number; error: string }
+const post = (reply: ReliefReply, transfer?: ArrayBuffer[]) =>
+  self.postMessage(reply, transfer ? { transfer } : undefined)
+// Keep decoded elevations across coarse-to-fine remeshing and short revisits.
+// Device-class cache cap: low-core / low-memory devices retain fewer
+// decoded elevation tiles; desktop cap unchanged.
+const constrained =
+  typeof navigator !== 'undefined' &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4)
+const cacheCap = constrained ? 12 : 20
+const resident = new Map<number, Int16Array>()
+const pending = new Map<number, Promise<Int16Array>>()
+function load(id: number) {
+  let loading = pending.get(id)
+  if (!loading) {
+    loading = elevation(file('land', id), 401).finally(() => pending.delete(id))
+    pending.set(id, loading)
+  }
+  return loading
+}
+self.onmessage = async (e: MessageEvent<ReliefRequest>) => {
+  const { id, tolerance } = e.data
+  try {
+    const stored = resident.get(id) ?? (await load(id))
+    resident.delete(id)
+    resident.set(id, stored)
+    if (resident.size > cacheCap) resident.delete(resident.keys().next().value!)
+    const heights = stored.slice()
+    const { p, normal, ix } = grid(heights, 401, 0, tolerance, 400, 5, true)
+    post({ id, tolerance, p, normal, ix, heights }, [
+      p.buffer,
+      normal.buffer,
+      ix.buffer,
+      heights.buffer,
+    ])
+  } catch (error) {
+    post({ id, error: String(error) })
+  }
+}
