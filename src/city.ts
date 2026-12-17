@@ -31,7 +31,25 @@ interface Cell {
   landBusy?: boolean
   cityBusy?: boolean
   streetBusy?: boolean
+  // Terrain request itself errored: tolerance is pinned to 0 and must
+  // never retry, even across dropLand()/unload(). Distinct from a cell
+  // merely settled by worker death, whose tolerance is preserved so
+  // stream() retries it once a respawned worker is available.
+  landError?: boolean
+  // Earliest time a failed colour tile may be retried (bounded retry).
+  imageRetry?: number
   lastSeen: number
+}
+// One streaming worker plus its respawn discipline. worker is undefined
+// while dead (backing off or cooling down) so stream() never posts to
+// a corpse; generation increments on every death so replies from a
+// previous incarnation can never settle current requests.
+interface WorkerSlot {
+  worker?: Worker
+  generation: number
+  respawns: number
+  timer?: ReturnType<typeof setTimeout>
+  respawnAfter: number
 }
 function geometry({ p, normal, ix }: ReturnType<typeof grid>) {
   const g = new T.BufferGeometry()
@@ -67,13 +85,83 @@ export class City {
   atlas!: T.Texture
   shared: Record<string, T.IUniform>
   buildingMat: T.ShaderMaterial
-  buildingWorker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
-  terrainWorker = new Worker(new URL('./relief.worker.ts', import.meta.url), { type: 'module' })
-  // Failures degrade per cell for the session and never retry: a building
-  // error clears canBuild, a terrain error pins tolerance to 0 (the base
-  // mesh stays), a street error clears canRoad. Replies that arrive after
-  // the cell moved on are dropped by the visible/threshold checks, but
-  // the busy counters must still settle so stream() keeps scheduling.
+  private buildingSlot: WorkerSlot = { generation: 0, respawns: 0, respawnAfter: 0 }
+  private terrainSlot: WorkerSlot = { generation: 0, respawns: 0, respawnAfter: 0 }
+  // Respawn discipline, shared with avenue.ts: at most 5 consecutive
+  // respawns without a successful reply, backing off 1 s, 2 s, 4 s,
+  // 8 s, 16 s (30 s cap). A worker chunk that fails to load errors on
+  // every spawn; unbounded respawn would loop for the page lifetime.
+  // After exhaustion the slot stays dead for a 30 s cooldown, then the
+  // next stream() that needs it retries with a fresh budget. Any valid
+  // reply (even a per-cell error reply: the worker is alive) resets
+  // the counter.
+  private static readonly maxRespawns = 5
+  private static readonly respawnCooldownMs = 30_000
+  // Worker death (script-load failure, uncaught handler exception, or
+  // message error): terminate it, settle outstanding requests via the
+  // caller's settle(), and schedule a bounded-backoff respawn. The
+  // generation bump makes any late reply from this incarnation inert,
+  // and the dead slot stops stream() posting until the respawn lands,
+  // so caps can never refill with requests nobody will answer.
+  private workerDied(
+    slot: WorkerSlot,
+    worker: Worker,
+    why: string,
+    settle: () => void,
+    respawn: () => void,
+  ) {
+    if (worker !== slot.worker) return
+    console.warn('streaming worker failed:', why)
+    worker.terminate()
+    slot.worker = undefined
+    slot.generation++
+    settle()
+    this.scheduleRespawn(slot, respawn)
+  }
+  private scheduleRespawn(slot: WorkerSlot, respawn: () => void) {
+    if (slot.respawns >= City.maxRespawns) {
+      slot.respawnAfter = Date.now() + City.respawnCooldownMs
+      console.warn('streaming worker respawn budget exhausted; cooling down')
+      return
+    }
+    const delay = Math.min(1000 * 2 ** slot.respawns, 30_000)
+    slot.respawns++
+    slot.timer = setTimeout(() => {
+      slot.timer = undefined
+      if (!slot.worker) {
+        respawn()
+        if (slot.worker) this.stream()
+      }
+    }, delay)
+  }
+  // Synchronous Worker construction failure: same bounded budget, no
+  // escape into stream() callers, no frame-rate retry.
+  private spawnFailed(slot: WorkerSlot, err: unknown, respawn: () => void) {
+    console.warn('streaming worker failed to start:', err)
+    slot.worker = undefined
+    slot.generation++
+    this.scheduleRespawn(slot, respawn)
+  }
+  // True when the slot has a live worker. When the respawn budget was
+  // exhausted and the cooldown has passed, this explicit need retries
+  // with a fresh budget; while backing off it stays dead.
+  private ensureWorker(slot: WorkerSlot, respawn: () => void) {
+    if (slot.worker) return true
+    if (slot.timer || Date.now() < slot.respawnAfter) return false
+    slot.respawns = 0
+    slot.respawnAfter = 0
+    respawn()
+    return !!slot.worker
+  }
+  // Per-cell failures degrade for the session and never retry: a building
+  // error clears canBuild, a terrain error pins tolerance to 0 via
+  // landError (the base mesh stays), a street error clears canRoad.
+  // Worker death is different: settle() only clears busy flags/counters
+  // and preserves canBuild/tolerance, so cells settled by a death are
+  // retried by stream() once the respawned worker is available.
+  // Replies that arrive after the cell moved on are dropped by the
+  // visible/threshold checks, but the busy counters must still settle
+  // (clamped at zero) so stream() keeps scheduling.
   constructor(uniforms: Record<string, T.IUniform>) {
     this.shared = uniforms
     this.root.add(this.blocks)
@@ -84,9 +172,34 @@ export class City {
       uniforms: { ...uniforms },
       side: T.FrontSide,
     })
-    this.buildingWorker.onmessage = (e) => {
+    this.spawnBuildingWorker()
+    this.spawnTerrainWorker()
+  }
+  private spawnBuildingWorker() {
+    try {
+      this.spawnBuildingInner()
+    } catch (err) {
+      this.spawnFailed(this.buildingSlot, err, () => this.spawnBuildingWorker())
+    }
+  }
+  private spawnBuildingInner() {
+    const slot = this.buildingSlot
+    const worker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
+    slot.worker = worker
+    const generation = slot.generation
+    worker.onerror = (e) =>
+      this.workerDied(slot, worker, e.message, () => this.settleBuildings(), () =>
+        this.spawnBuildingWorker(),
+      )
+    worker.onmessageerror = () =>
+      this.workerDied(slot, worker, 'message error', () => this.settleBuildings(), () =>
+        this.spawnBuildingWorker(),
+      )
+    worker.onmessage = (e) => {
+      if (worker !== slot.worker || generation !== slot.generation) return
+      slot.respawns = 0
       const { id, threshold, ceiling, chunks, error } = e.data
-      this.cityBusy--
+      this.cityBusy = Math.max(0, this.cityBusy - 1)
       queueMicrotask(() => this.stream())
       const c = this.cells.get(id)!
       c.cityBusy = false
@@ -120,14 +233,38 @@ export class City {
       c.threshold = threshold
       this.changed = true
     }
-    this.terrainWorker.onmessage = (e) => {
+  }
+  private spawnTerrainWorker() {
+    try {
+      this.spawnTerrainInner()
+    } catch (err) {
+      this.spawnFailed(this.terrainSlot, err, () => this.spawnTerrainWorker())
+    }
+  }
+  private spawnTerrainInner() {
+    const slot = this.terrainSlot
+    const worker = new Worker(new URL('./relief.worker.ts', import.meta.url), { type: 'module' })
+    slot.worker = worker
+    const generation = slot.generation
+    worker.onerror = (e) =>
+      this.workerDied(slot, worker, e.message, () => this.settleTerrain(), () =>
+        this.spawnTerrainWorker(),
+      )
+    worker.onmessageerror = () =>
+      this.workerDied(slot, worker, 'message error', () => this.settleTerrain(), () =>
+        this.spawnTerrainWorker(),
+      )
+    worker.onmessage = (e) => {
+      if (worker !== slot.worker || generation !== slot.generation) return
+      slot.respawns = 0
       const { id, tolerance, heights, error } = e.data
-      this.landBusy--
+      this.landBusy = Math.max(0, this.landBusy - 1)
       queueMicrotask(() => this.stream())
       const c = this.cells.get(id)!
       c.landBusy = false
       if (error) {
         console.warn(error)
+        c.landError = true
         c.tolerance = 0
         return
       }
@@ -138,6 +275,18 @@ export class City {
       c.data = heights
       this.changed = true
     }
+  }
+  // Settle outstanding requests after worker death: clear busy flags and
+  // counters only. canBuild/tolerance are preserved (unlike per-cell
+  // error replies), so stream() retries these cells once the respawned
+  // worker is available instead of degrading them for the session.
+  private settleBuildings() {
+    this.cityBusy = 0
+    for (const c of this.cells.values()) if (c.cityBusy) c.cityBusy = false
+  }
+  private settleTerrain() {
+    this.landBusy = 0
+    for (const c of this.cells.values()) if (c.landBusy) c.landBusy = false
   }
   mat(x: number, z: number, outer = 0) {
     const uniforms = {
@@ -196,7 +345,12 @@ export class City {
       })
     }
     const mat = this.mat(0, 0, 1)
-    mat.uniforms.atlas.value = load.load(asset('data/surrounds.webp'), () => (this.changed = true))
+    mat.uniforms.atlas.value = load.load(
+      asset('data/surrounds.webp'),
+      () => (this.changed = true),
+      undefined,
+      (err) => console.warn('surrounds texture failed', err),
+    )
     for (let i = 0; i < 11; i++)
       for (let j = 0; j < 9; j++) {
         if (i >= 3 && i < 8 && j >= 3 && j < 6) continue
@@ -225,9 +379,12 @@ export class City {
   private lastScan = new T.Vector3(Infinity, Infinity, Infinity)
   private lastDirection = new T.Vector3()
   private lastAspect = 0
+  private scanDirection = new T.Vector3()
+  private scanMatrix = new T.Matrix4()
+  private scanFrustum = new T.Frustum()
   refresh(camera: T.PerspectiveCamera) {
     const pos = camera.position
-    const looking = camera.getWorldDirection(new T.Vector3())
+    const looking = camera.getWorldDirection(this.scanDirection)
     // The render frustum is still updated every frame. Only re-rank the
     // multi-kilometre streaming cells after meaningful camera motion.
     if (
@@ -242,11 +399,12 @@ export class City {
     const street = pos.y - this.ground(pos.x, pos.z) < 48
     // Keep a thin peripheral strip resident between streaming scans. The
     // render pass still culls to the exact projection on every frame.
-    const padded = camera.projectionMatrix.clone()
+    const padded = this.scanMatrix.copy(camera.projectionMatrix)
     padded.elements[0] *= 0.92
     padded.elements[5] *= 0.94
-    const view = new T.Frustum().setFromProjectionMatrix(padded.multiply(camera.matrixWorldInverse))
-    const active = []
+    const view = this.scanFrustum.setFromProjectionMatrix(padded.multiply(camera.matrixWorldInverse))
+    const active = this.active
+    active.length = 0
     this.sequence++
     for (const c of this.cells.values()) {
       const d = c.limits.distanceToPoint(pos)
@@ -316,7 +474,7 @@ export class City {
         }
       }
     }
-    this.active = active.sort((a, b) => a.priority - b.priority)
+    active.sort((a, b) => a.priority - b.priority)
     for (let i = 0; i < active.length; i++) {
       const c = active[i],
         d = c.distance
@@ -356,9 +514,18 @@ export class City {
     if (c.surface.geometry !== c.base) {
       c.surface.geometry.dispose()
       c.surface.geometry = c.base
-      c.tolerance = Infinity
-      c.data = undefined
     }
+    // Reset so re-approach re-streams detailed terrain, unless the
+    // terrain request itself errored: that pin (landError) is
+    // never-retry and survives unload, so a permanently failing cell
+    // is not re-posted on every return.
+    c.tolerance = c.landError ? 0 : Infinity
+    // c.data is the fine (5 m) height lattice ground() samples, gated on
+    // by trees.ts and reported by the game API, so it cannot be dropped
+    // while the cell is resident without degrading height queries to the
+    // 40 m region grid. Clear it unconditionally here (not only when the
+    // detailed geometry was resident) so dropLand always releases it.
+    c.data = undefined
   }
   dropBuildings(c: Cell) {
     if (c.buildings) {
@@ -396,22 +563,52 @@ export class City {
       queueMicrotask(() => this.stream())
     }
   }
+  // Colour tile for a precision cell. Deliberately not nested inside
+  // the terrain request: tolerance <= precision (terrain resident, or
+  // pinned by landError) must not make a failed tile's retry
+  // unreachable. Failure clears the slot and arms a 30 s retry bound
+  // so a missing tile cannot refetch at stream() rate.
+  private loadColour(c: Cell) {
+    const img = load.load(
+      file('color', c.id, 'webp'),
+      (tex) => {
+        // Cell unloaded (or slot replaced) while loading: the
+        // texture is not resident anywhere, so dispose it.
+        if (c.image !== tex) {
+          tex.dispose()
+          return
+        }
+        tex.anisotropy = 4
+        c.surface.material.uniforms.tileColor.value = tex
+        c.surface.material.uniforms.detail.value = 1
+        this.changed = true
+      },
+      undefined,
+      (err) => {
+        console.warn('color tile failed', c.id, err)
+        if (c.image === img) {
+          c.image = undefined
+          c.imageRetry = Date.now() + 30_000
+        }
+        img.dispose()
+      },
+    )
+    c.image = img
+  }
   stream() {
     for (let i = 0; i < Math.min(42, this.active.length); i++) {
       const c = this.active[i]
-      if (!c.landBusy && this.landBusy < 3 && c.tolerance > c.precision) {
+      if (
+        !c.landBusy &&
+        this.landBusy < 3 &&
+        c.tolerance > c.precision &&
+        this.ensureWorker(this.terrainSlot, () => this.spawnTerrainWorker())
+      ) {
         c.landBusy = true
         this.landBusy++
-        this.terrainWorker.postMessage({ id: c.id, tolerance: c.precision })
-        if (!c.image)
-          c.image = load.load(file('color', c.id, 'webp'), (img) => {
-            if (c.image !== img) return
-            img.anisotropy = 4
-            c.surface.material.uniforms.tileColor.value = img
-            c.surface.material.uniforms.detail.value = 1
-            this.changed = true
-          })
+        this.terrainSlot.worker!.postMessage({ id: c.id, tolerance: c.precision })
       }
+      if (c.precision < Infinity && !c.image && Date.now() >= (c.imageRetry ?? 0)) this.loadColour(c)
       if (
         this.roads &&
         i < 10 &&
@@ -422,12 +619,19 @@ export class City {
         this.streetBusy < 2
       )
         this.street(c)
-      if (this.blocks.visible && c.canBuild && !c.cityBusy && this.cityBusy < 2 && c.threshold > c.goal) {
+      if (
+        this.blocks.visible &&
+        c.canBuild &&
+        !c.cityBusy &&
+        this.cityBusy < 2 &&
+        c.threshold > c.goal &&
+        this.ensureWorker(this.buildingSlot, () => this.spawnBuildingWorker())
+      ) {
         c.cityBusy = true
         this.cityBusy++
         // The worker returns only [goal, current threshold): resident
         // bands are kept and approaching appends the lower bands.
-        this.buildingWorker.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
+        this.buildingSlot.worker!.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
       }
     }
   }

@@ -4,13 +4,57 @@
 import { hipRoof } from './roof'
 import earcut from 'earcut'
 import { urbanParcels } from './data'
+// Message boundary with city.ts (its onmessage destructures the reply).
+// Keep these shapes in sync with the postMessage/onmessage pair there;
+// they are local types, not exported, so importing this module from the
+// main thread (which would bundle the worker) is never needed for them.
+type BlocksRequest = { id: number; threshold: number; ceiling?: number }
+type BlocksChunk = {
+  axis: Int16Array
+  p: Int16Array
+  u: Int16Array
+  ix: Uint16Array | Uint32Array
+  band: number
+  bounds: number[]
+}
+type BlocksReply =
+  | { id: number; threshold: number; ceiling: number; chunks: BlocksChunk[] }
+  | { id: number; error: string }
+const post = (reply: BlocksReply, transfer?: ArrayBuffer[]) =>
+  self.postMessage(reply, transfer ? { transfer } : undefined)
 // Vertices for the entire tile are batched. Facade UVs are in metres.
 // Store two vertices per survey point, derive flat normals in the fragment shader.
+// Device-class cache cap: low-core / low-memory devices (typical phones)
+// retain fewer decoded building tiles; desktop cap unchanged.
+const constrained =
+  typeof navigator !== 'undefined' &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4)
+const cacheCap = constrained ? 24 : 42
 const cache = new Map<number, Int16Array>()
+const pending = new Map<number, Promise<Int16Array>>()
+async function parcels(id: number) {
+  const hit = cache.get(id)
+  if (hit) {
+    cache.delete(id)
+    cache.set(id, hit)
+    return hit
+  }
+  let loading = pending.get(id)
+  if (!loading) {
+    loading = urbanParcels(id)
+      .then((src) => {
+        if (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
+        cache.set(id, src)
+        return src
+      })
+      .finally(() => pending.delete(id))
+    pending.set(id, loading)
+  }
+  return loading
+}
 async function build(id: number, threshold: number, ceiling = Infinity) {
-  const src = cache.get(id) || (await urbanParcels(id))
-  if (cache.size > 42) cache.delete(cache.keys().next().value!)
-  cache.set(id, src)
+  const src = await parcels(id)
   let at = 0
   const bins = new Map<
     number,
@@ -126,7 +170,7 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     }
   }
   const transfers: ArrayBuffer[] = []
-  const chunks = []
+  const chunks: BlocksChunk[] = []
   for (const { points, indices, uv, axes, band, bounds } of bins.values()) {
     const axis = new Int16Array(axes),
       p = new Int16Array(points),
@@ -135,9 +179,9 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     chunks.push({ axis, p, u, ix, band, bounds })
     transfers.push(axis.buffer, p.buffer, u.buffer, ix.buffer)
   }
-  self.postMessage({ id, threshold, ceiling, chunks }, { transfer: transfers })
+  post({ id, threshold, ceiling, chunks }, transfers)
 }
-self.onmessage = (event) => {
+self.onmessage = (event: MessageEvent<BlocksRequest>) => {
   const { id, threshold, ceiling } = event.data
-  return build(id, threshold, ceiling).catch((e) => self.postMessage({ id, error: String(e) }))
+  return build(id, threshold, ceiling).catch((e) => post({ id, error: String(e) }))
 }

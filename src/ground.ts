@@ -53,6 +53,9 @@ export class Ground {
   get driving() {
     return this.mode === 'drive'
   }
+  setPaused(paused: boolean) {
+    this.flight.setAudioPaused(paused)
+  }
   private spawnRoad?: number
   parkedYaw = 0
   slip = 0
@@ -71,6 +74,9 @@ export class Ground {
     const returnToCar = !target && this.mode === 'walk' && this.nearby
     const current = this.pos.clone()
     const previous = this.mode
+    const previousYaw = this.yaw
+    const carWasVisible = this.car.group.visible
+    const parkedWas = this.avenue.traffic.parked
     this.spawnRoad = undefined
 
     const rev = ++this.revision
@@ -102,67 +108,96 @@ export class Ground {
       return
     }
     if (this.flight.model) this.flight.model.plane.visible = false
-    if (target && mode === 'walk' && fieldYaw !== undefined) {
-      this.pos.set(target.x, 0, target.z)
-      this.yaw = fieldYaw
-    } else if (!target && previous && previous !== 'flight' && previous !== mode) {
-      this.pos.copy(current)
-      if (mode === 'walk') {
-        this.parkedYaw = this.yaw
-        for (const [d, t] of [
-          [-1.85, 0],
-          [1.85, 0],
-          [-1.67, -1.25],
-          [1.67, -1.25],
-          [0, -2.98],
-          [0, 2.98],
-          [-2.6, 0],
-          [2.6, 0],
-        ]) {
-          const x = current.x + Math.cos(this.yaw) * d + Math.sin(this.yaw) * t,
-            z = current.z + Math.sin(this.yaw) * d - Math.cos(this.yaw) * t
-          const path = this.avenue.locate(x, z, false, current.y)
-          if (
-            Math.abs(path.ground - current.y) < 0.86 &&
-            (path.nearest?.road.kind ? path.off < -0.36 : !this.avenue.blocked(x, z, 0.36)) &&
-            !this.avenue.traffic.blocked(x, z, 0.36, current.y)
-          ) {
-            this.pos.set(x, current.y, z)
-            break
+    this.flight.hideSmoke()
+    this.flight.silenceAudio()
+    let completed = false
+    try {
+      if (target && mode === 'walk' && fieldYaw !== undefined) {
+        this.pos.set(target.x, 0, target.z)
+        this.yaw = fieldYaw
+      } else if (!target && previous && previous !== 'flight' && previous !== mode) {
+        this.pos.copy(current)
+        if (mode === 'walk') {
+          this.parkedYaw = this.yaw
+          for (const [d, t] of [
+            [-1.85, 0],
+            [1.85, 0],
+            [-1.67, -1.25],
+            [1.67, -1.25],
+            [0, -2.98],
+            [0, 2.98],
+            [-2.6, 0],
+            [2.6, 0],
+          ]) {
+            const x = current.x + Math.cos(this.yaw) * d + Math.sin(this.yaw) * t,
+              z = current.z + Math.sin(this.yaw) * d - Math.cos(this.yaw) * t
+            const path = this.avenue.locate(x, z, false, current.y)
+            if (
+              Math.abs(path.ground - current.y) < 0.86 &&
+              (path.nearest?.road.kind ? path.off < -0.36 : !this.avenue.blocked(x, z, 0.36)) &&
+              !this.avenue.traffic.blocked(x, z, 0.36, current.y)
+            ) {
+              this.pos.set(x, current.y, z)
+              break
+            }
+          }
+          // Remain in the driver's seat when both doors and bumpers are obstructed.
+          if (this.pos.equals(current)) {
+            this.mode = 'drive'
+            this.avenue.traffic.parked = undefined
+            this.onMode()
+            return
+          }
+        } else if (returnToCar) {
+          this.pos.copy(this.car.group.position)
+          this.yaw = this.parkedYaw
+        } else {
+          const found = await this.avenue.roads.nearest(current.x, current.z)
+          if (rev !== this.revision) return
+          if (found) {
+            this.pos.set(found.x, 0, found.z)
+            this.spawnRoad = found.s.road.id
+            this.yaw = found.bearing
           }
         }
-        // Remain in the driver's seat when both doors and bumpers are obstructed.
-        if (this.pos.equals(current)) {
-          this.mode = 'drive'
-          this.avenue.traffic.parked = undefined
-          this.entering = false
-          this.onMode()
-          return
-        }
-      } else if (returnToCar) {
-        this.pos.copy(this.car.group.position)
-        this.yaw = this.parkedYaw
+      } else if (inStart || (!target && previous === mode)) {
+        this.spawn()
       } else {
-        const found = await this.avenue.roads.nearest(current.x, current.z)
+        const found = await this.avenue.roads.nearest(v.x, v.z, mode === 'walk')
         if (rev !== this.revision) return
         if (found) {
           this.pos.set(found.x, 0, found.z)
           this.spawnRoad = found.s.road.id
           this.yaw = found.bearing
-        }
+        } else this.spawn()
       }
-    } else if (inStart || (!target && previous === mode)) {
-      this.spawn()
-    } else {
-      const found = await this.avenue.roads.nearest(v.x, v.z, mode === 'walk')
+      completed = true
+    } catch (err) {
+      // A failed road lookup (network blip, bad tile) must not softlock
+      // the player in `entering`, nor teleport them across the map:
+      // restore the previous mode/position when there is one, stay at
+      // the current position in the requested mode after flight, and
+      // only use the default spawn for a failed first entry. A
+      // superseded enter() leaves state to the newer call.
       if (rev !== this.revision) return
-      if (found) {
-        this.pos.set(found.x, 0, found.z)
-        this.spawnRoad = found.s.road.id
-        this.yaw = found.bearing
+      console.warn('enter failed; staying in place', err)
+      if (previous && previous !== 'flight') {
+        this.mode = previous
+        this.pos.copy(current)
+        this.yaw = previousYaw
+        this.car.group.visible = carWasVisible
+        this.avenue.traffic.parked = parkedWas
+      } else if (previous === 'flight') {
+        this.pos.copy(current)
+        this.yaw = previousYaw
       } else this.spawn()
+      completed = true
+    } finally {
+      // Cleared even if spawn()/fallback throws; a superseded call must
+      // not clear the newer call's flag.
+      if (rev === this.revision) this.entering = false
     }
-    this.entering = false
+    if (!completed || rev !== this.revision) return
     this.wasReady = false
     this.lastGround = NaN
     this.onMode()

@@ -166,7 +166,6 @@ export function furnishPoint(
   const tube = (start: XYZ, end: XYZ, d: number, col: number) => b.bar(start, end, d, col, 3, false)
   const steel = 0xb9bfbc,
     dark = 0x2c3335,
-    blue = 0x145f91,
     orange = 0xed6a12,
     white = 0xf3f0e4
   const random = rng(Math.round(ox * 7381) ^ Math.round(oz * 8197))

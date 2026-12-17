@@ -528,12 +528,16 @@ export class Forest {
   chunks = new Map<number, T.Group>()
   waiting = new Set<number>()
   valid = new Set<number>()
+  private failed = new Map<number, number>()
+  private validRetryAt = Date.now() + 30000
+  private validLoading = false
+  private validLoaded = false
   group = new T.Group()
   geo = new T.IcosahedronGeometry(1, 0)
   material: T.ShaderMaterial
   constructor(public city: City) {
     city.root.add(this.group)
-    fetchJson<number[]>('data/trees.json').then((a) => (this.valid = new Set(a)))
+    this.loadValid()
     this.material = new T.ShaderMaterial({
       uniforms: city.shared,
       vertexShader: `
@@ -572,8 +576,23 @@ export class Forest {
       }`,
     })
   }
-  update(cx: number, cz: number, alt: number) {
+  private loadValid() {
+    if (this.validLoading || this.validLoaded) return
+    this.validLoading = true
+    fetchJson<number[]>('data/trees.json')
+      .then((a) => {
+        this.valid = new Set(a)
+        this.validLoaded = true
+      })
+      .catch(() => (this.validRetryAt = Date.now() + 30000))
+      .finally(() => (this.validLoading = false))
+  }
+  update(cx: number, cz: number, _alt: number) {
     if (!this.group.visible) return
+    if (!this.validLoaded && !this.validLoading && Date.now() >= this.validRetryAt) {
+      this.validRetryAt = Date.now() + 30000
+      this.loadValid()
+    }
     for (const [id, m] of this.chunks) {
       const c = this.city.cells.get(id)!
       if (c.distance > 3450 || !c.visible) {
@@ -593,13 +612,16 @@ export class Forest {
         }
       }
     }
-    for (const c of this.city.active.slice(0, 12)) {
+    const now = Date.now()
+    for (let i = 0, n = Math.min(12, this.city.active.length); i < n; i++) {
+      const c = this.city.active[i]
       if (
         !c.data ||
         c.distance > 3000 ||
         !this.valid.has(c.id) ||
         this.chunks.has(c.id) ||
-        this.waiting.has(c.id)
+        this.waiting.has(c.id) ||
+        (this.failed.get(c.id) ?? 0) > now
       )
         continue
       const id = c.id
@@ -646,8 +668,10 @@ export class Forest {
           }
           this.group.add(group)
           this.chunks.set(id, group)
+          this.failed.delete(id)
           this.city.changed = true
         })
+        .catch(() => this.failed.set(id, Date.now() + 30000))
         .finally(() => this.waiting.delete(id))
     }
   }

@@ -606,6 +606,114 @@ export function physical(uniforms: Record<string, T.IUniform>, pavement = false)
     side: T.DoubleSide,
   })
 }
+// One uniform entry per URL for the page lifetime. physical() is called
+// twice (material + pavement) over the same shared uniforms, and any
+// repeat surfaces() call must return the SAME entry objects materials
+// already captured: a retry that minted a fresh entry would never reach
+// existing materials (shared-uniforms invariant). So loads and retries
+// mutate entry.value in place, and every caller's onLoaded fires when
+// the texture is resident — including cache hits, where no load callback
+// would otherwise run and render-on-demand might keep a stale frame.
+// Canvas atlases below stay per-call: they are mutated by writeShops /
+// writeSigns, so they are not shared through this cache.
+type TextureSlot = {
+  entry: T.IUniform
+  placeholder?: T.DataTexture
+  loading: boolean
+  loaded: boolean
+  attempts: number
+  waiters: Set<() => void>
+  configure?: (texture: T.Texture) => void
+}
+const textureSlots = new Map<string, TextureSlot>()
+const textureWarned = new Set<string>()
+function loadSlot(url: string, slot: TextureSlot) {
+  if (slot.loading || slot.loaded) return
+  slot.loading = true
+  slot.attempts++
+  const texture = new T.TextureLoader().load(
+    url,
+    () => {
+      slot.loading = false
+      slot.loaded = true
+      slot.entry.value = texture
+      slot.placeholder?.dispose()
+      slot.placeholder = undefined
+      for (const waiter of slot.waiters) waiter()
+      slot.waiters.clear()
+    },
+    undefined,
+    (err) => {
+      slot.loading = false
+      if (!textureWarned.has(url)) {
+        textureWarned.add(url)
+        console.warn('material texture failed', url, err)
+      }
+      texture.dispose()
+      // Retry into the same entry with backoff; waiters stay queued so
+      // their onLoaded still fires when a retry finally lands.
+      if (slot.attempts < 4)
+        setTimeout(() => loadSlot(url, slot), 2000 * slot.attempts)
+    },
+  )
+  slot.configure?.(texture)
+}
+function textureEntry(
+  url: string,
+  onLoaded: () => void,
+  configure?: (texture: T.Texture) => void,
+) {
+  let slot = textureSlots.get(url)
+  if (!slot) {
+    slot = {
+      entry: { value: null },
+      loading: false,
+      loaded: false,
+      attempts: 0,
+      waiters: new Set(),
+      configure,
+    }
+    textureSlots.set(url, slot)
+  }
+  if (configure) slot.configure = configure
+  if (slot.loaded) onLoaded()
+  else {
+    slot.waiters.add(onLoaded)
+    loadSlot(url, slot)
+  }
+  return slot.entry
+}
+// Shop-interior atlases are ~6.8 MB of PNG/WebP that only shopfronts and
+// facade windows sample, yet surfaces() runs at World construction, so
+// eager loading made them compete with the critical startup path
+// (region/horizon/city atlas). Defer them to idle time behind a 1x1
+// placeholder in the shared entry; only entry.value mutates when the
+// real texture arrives, and a failed load retries into that same entry
+// instead of orphaning the placeholder in existing materials. Until
+// then shop windows sample the placeholder, no worse than the
+// incomplete-texture black they showed while loading eagerly.
+function lazyShopTexture(url: string, onLoaded: () => void) {
+  let slot = textureSlots.get(url)
+  if (!slot) {
+    const placeholder = new T.DataTexture(new Uint8Array([24, 24, 24, 255]), 1, 1)
+    placeholder.needsUpdate = true
+    slot = {
+      entry: { value: placeholder },
+      placeholder,
+      loading: false,
+      loaded: false,
+      attempts: 0,
+      waiters: new Set(),
+    }
+    textureSlots.set(url, slot)
+    const start = () => loadSlot(url, slot!)
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 1500 })
+    else setTimeout(start, 500)
+  }
+  if (slot.loaded) onLoaded()
+  else slot.waiters.add(onLoaded)
+  return slot.entry
+}
 export function surfaces(onLoaded: () => void) {
   const result: Record<string, T.IUniform> = {}
   // Generic Portuguese storefront categories, with no claim about occupants.
@@ -659,11 +767,10 @@ export function surfaces(onLoaded: () => void) {
   streetAtlas.anisotropy = 8
   result.streetAtlas = { value: streetAtlas }
   result.signalClock = { value: 0 }
-  const loader = new T.TextureLoader()
-  result.apartments = { value: loader.load(asset('materials/apartamentos.webp'), onLoaded) }
-  result.shopAlt = { value: loader.load(asset('materials/lojas-alt.webp'), onLoaded) }
-  result.shopRooms = { value: loader.load(asset('materials/shop-interiors.png'), onLoaded) }
-  result.shopSpecialists = { value: loader.load(asset('materials/shop-specialists.png'), onLoaded) }
+  result.apartments = textureEntry(asset('materials/apartamentos.webp'), onLoaded)
+  result.shopAlt = lazyShopTexture(asset('materials/lojas-alt.webp'), onLoaded)
+  result.shopRooms = lazyShopTexture(asset('materials/shop-interiors.png'), onLoaded)
+  result.shopSpecialists = lazyShopTexture(asset('materials/shop-specialists.png'), onLoaded)
   for (const name of [
     'sky',
     'asphalt',
@@ -682,12 +789,17 @@ export function surfaces(onLoaded: () => void) {
     'marble',
     'brick',
   ]) {
-    const texture = loader.load(asset('materials/' + name + '.jpg'), onLoaded)
-    texture.wrapS = texture.wrapT = T.RepeatWrapping
-    texture.anisotropy = name === 'sky' ? 1 : 4
-    result[name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')] = {
-      value: texture,
-    }
+    result[name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')] =
+      textureEntry(asset('materials/' + name + '.jpg'), onLoaded, (texture) => {
+        texture.wrapS = texture.wrapT = T.RepeatWrapping
+        texture.anisotropy = name === 'sky' ? 1 : 4
+        if (name === 'sky') {
+          // skySample() reads textureLod(skyTex, uv, 0.) only (shaders.ts),
+          // so the mip chain is pure VRAM waste on a 4096x2048 texture.
+          texture.generateMipmaps = false
+          texture.minFilter = T.LinearFilter
+        }
+      })
   }
   return result
 }

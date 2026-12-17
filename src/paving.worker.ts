@@ -3,14 +3,32 @@ import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
 import { roadbed } from './roadbed'
 import { fetchJson, file, elevation } from './data'
-import { type Segment, type Road, Roads, at, zone, bound } from './roads'
+import { type Segment, type Road, Roads, zone, bound } from './roads'
 import { type Grade, type Strip, gradeAt } from './surface'
 import { pave } from './paving'
 import { Streetscape, type CellRef } from './streetscape'
 import { packets, buffers } from './packets'
 
+// Device-class cache cap: low-core / low-memory devices retain fewer
+// decoded land tiles; desktop cap unchanged.
+const constrained =
+  typeof navigator !== 'undefined' &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4)
+const cacheCap = constrained ? 10 : 16
 const cache = new Map<number, Int16Array>()
-const land = fetchJson<Record<string, number>>('data/region.json')
+const cachePending = new Map<number, Promise<Int16Array>>()
+// Catalogue promises reset on reject so the next build retries instead of
+// one transient failure disabling the worker for the session.
+const retryable = <T>(load: () => Promise<T>) => {
+  let pending: Promise<T> | undefined
+  return () =>
+    (pending ??= load().catch((error) => {
+      pending = undefined
+      throw error
+    }))
+}
+const land = retryable(() => fetchJson<Record<string, number>>('data/region.json'))
 // Keep the sampling lattice fixed in projected meters. A 4x4 patch at a
 // remote bridge end uses exactly the same filter as the street-height grid.
 async function prepare(x: number, z: number, n = 195) {
@@ -18,7 +36,7 @@ async function prepare(x: number, z: number, n = 195) {
     margin = Math.floor((n - 1) / 2) * 5,
     left = Math.floor(x / 5) * 5 - margin,
     top = Math.floor(z / 5) * 5 - margin
-  const region = await land
+  const region = await land()
   const cells = new Set([
     zone(left, top),
     zone(left + extent, top),
@@ -34,8 +52,12 @@ async function prepare(x: number, z: number, n = 195) {
         cache.set(k, current)
         return
       }
-      const values = await elevation(file('land', k), 401)
-      cache.set(k, values)
+      let loading = cachePending.get(k)
+      if (!loading) {
+        loading = elevation(file('land', k), 401).finally(() => cachePending.delete(k))
+        cachePending.set(k, loading)
+      }
+      cache.set(k, await loading)
     }),
   )
   const raw = new Float32Array(n * n)
@@ -64,10 +86,10 @@ async function prepare(x: number, z: number, n = 195) {
   return grade
 }
 type Portals = Record<number, [number, number, boolean, boolean]>
-const mouths: Promise<Portals> = fetchJson<Portals>('data/portals.json')
+const mouths = retryable(() => fetchJson<Portals>('data/portals.json'))
 type Profile = { total: number; start: number; end: number } | ReturnType<typeof profile>
 async function deckProfiles(local: Segment[], g: Grade) {
-  const [catalog, tunnels] = await Promise.all([decks(), mouths])
+  const [catalog, tunnels] = await Promise.all([decks(), mouths()])
   const paths = new Set<Road>(),
     anchors = new Map<string, number>()
   for (const s of local) if (s.road.kind === 1 || (s.road.kind < 0 && s.road.tier > 0)) paths.add(s.road)
@@ -166,7 +188,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)
-  while (cache.size > 16) cache.delete(cache.keys().next().value!)
+  while (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
   const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
   return { g, segments, geo, scene, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
 }

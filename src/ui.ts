@@ -37,18 +37,18 @@ export function interfaceFor(w: World) {
     hud = el('hud')
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
- <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246"></canvas><span id="street"></span></button>
- <div id="altimeter"></div><div id="horizon"><i></i></div><div id="flightWarn" aria-live="polite"></div>
+ <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
+ <div id="altimeter" aria-hidden="true"></div><div id="horizon" aria-hidden="true"><i></i></div><div id="flightWarn" aria-live="polite"></div>
  <div id="flightHint"><span>W S throttle · A D bank · ↑ climb · ↓ dive · Q E rudder</span><span>Push stick to climb · Pull to dive · Arrows throttle · P brake</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
  <div class="touch" id="steer">${action('left', 'Steer left', ChevronLeft)}${action('rightTurn', 'Steer right', ChevronRight)}</div>
- <div class="touch" id="stick"><i></i></div>
+ <div class="touch" id="stick" aria-hidden="true"><i></i></div>
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
  <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
  <div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
  <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
- <div id="places"></div></div>
+ <span id="placesCount" class="visually-hidden" aria-live="polite"></span><div id="places"></div></div>
  <div class="conditions"><h2>Time & weather <time></time></h2><input id="sun" type="range" min="5" max="20" step="0.25" aria-label="Time of day">
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
@@ -65,6 +65,11 @@ export function interfaceFor(w: World) {
     find = el('find') as HTMLInputElement,
     sun = el('sun') as HTMLInputElement
   const places = el('places')
+  // Menu close returns focus here, not to a HUD button: Space/Enter are game
+  // actions, and a focused button would re-trigger on the next press. The
+  // canvas is tabindex=-1, so Tab from here still reaches the HUD in order.
+  const view = el('view')
+  view.tabIndex = -1
   type Spot = [string, number, number, number?]
   let index: Spot[] = []
   const quick: Spot[] = [
@@ -93,21 +98,49 @@ export function interfaceFor(w: World) {
     searchable = [...quick, ...index].map((spot) => ({ spot, key: normalize(spot[0]) }))
   }
   prepareSearch()
+  const placesCount = el('placesCount')
+  let searchFailed = false
+  let countTimer: ReturnType<typeof setTimeout> | undefined
+  // Announce the match count only once typing settles, not per keystroke.
+  function announceCount(text: string) {
+    clearTimeout(countTimer)
+    countTimer = setTimeout(() => (placesCount.textContent = text), 400)
+  }
   function list() {
     const query = normalize(find.value.trim())
-    const result = query
-      ? searchable
-          .filter((row) => row.key.includes(query))
-          .map(({ spot, key }) => ({
-            spot,
-            priority: key === query ? 0 : key.startsWith(query) ? 1 : 2,
-            distance: (spot[1] - g.pos.x) ** 2 + (spot[2] - g.pos.z) ** 2,
-          }))
-          .sort((a, b) => a.priority - b.priority || a.distance - b.distance)
-          .slice(0, 32)
-          .map((t) => t.spot)
-      : quick
+    // Single pass keeping only the best 32, in the same priority/distance
+    // order (stable by index order on ties) as a full sort would produce.
+    type Ranked = { spot: Spot; priority: number; distance: number; seq: number }
+    const ranked: Ranked[] = []
+    let matches = 0
+    if (query)
+      searchable.forEach(({ spot, key }, seq) => {
+        if (!key.includes(query)) return
+        matches++
+        const entry: Ranked = {
+          spot,
+          priority: key === query ? 0 : key.startsWith(query) ? 1 : 2,
+          distance: (spot[1] - g.pos.x) ** 2 + (spot[2] - g.pos.z) ** 2,
+          seq,
+        }
+        const before = (a: Ranked, b: Ranked) =>
+          a.priority - b.priority || a.distance - b.distance || a.seq - b.seq
+        if (ranked.length === 32 && before(entry, ranked[31]) >= 0) return
+        let at = ranked.length
+        while (at > 0 && before(entry, ranked[at - 1]) < 0) at--
+        ranked.splice(at, 0, entry)
+        if (ranked.length > 32) ranked.pop()
+      })
+    const result = query ? ranked.map((t) => t.spot) : quick
+    announceCount(query ? matches + (matches === 1 ? ' place found' : ' places found') : '')
     places.replaceChildren()
+    if (searchFailed && !index.length) {
+      // Visible even alongside the quick list, not only on an empty result.
+      const notice = document.createElement('div')
+      notice.className = 'places-error'
+      notice.textContent = 'Places unavailable — reopen to retry'
+      places.append(notice)
+    }
     for (const [name, x, z, yaw] of result) {
       const btn = document.createElement('button'),
         label = document.createElement('span')
@@ -127,18 +160,45 @@ export function interfaceFor(w: World) {
       }
       places.append(btn)
     }
-    if (!result.length) places.textContent = index.length ? 'No matches' : 'Loading places…'
+    if (!result.length)
+      places.textContent = index.length
+        ? 'No matches'
+        : searchFailed
+          ? 'Places unavailable — reopen to retry'
+          : 'Loading places…'
   }
   find.oninput = list
   let loading = false
+  // Document-level so Tab is trapped even after clicking a non-focusable part
+  // of the dialog leaves focus on <body>.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || shade.hidden) return
+    const focusable = [
+      ...shade.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input, summary, a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((node) => node.getClientRects().length > 0)
+    if (!focusable.length) return
+    const first = focusable[0],
+      last = focusable[focusable.length - 1],
+      active = document.activeElement
+    if (e.shiftKey && (active === first || !shade.contains(active))) {
+      e.preventDefault()
+      last.focus({ preventScroll: true })
+    } else if (!e.shiftKey && (active === last || !shade.contains(active))) {
+      e.preventDefault()
+      first.focus({ preventScroll: true })
+    }
+  })
   p.menu = () => {
     if (!g.mode) return
     p.cancel()
     p.paused = !p.paused
+    g.setPaused(p.paused)
     shade.hidden = !p.paused
     hud.classList.toggle('paused', p.paused)
     if (!p.paused) {
-      ;(document.activeElement as HTMLElement)?.blur()
+      view.focus({ preventScroll: true })
       w.dirty = true
       return
     }
@@ -149,6 +209,7 @@ export function interfaceFor(w: World) {
     el('resume').focus({ preventScroll: true })
     if (!loading) {
       loading = true
+      searchFailed = false
       void Promise.all([
         fetchJson<[string, number, number][]>('data/places.json'),
         read('data/lojas.bin'),
@@ -176,6 +237,8 @@ export function interfaceFor(w: World) {
         })
         .catch(() => {
           loading = false
+          searchFailed = true
+          list()
         })
     }
   }
@@ -203,6 +266,7 @@ export function interfaceFor(w: World) {
   w.onClimateChange = () => {
     document.querySelector('time')!.textContent = format(w.time)
     sun.value = String(w.time)
+    sun.setAttribute('aria-valuetext', format(w.time))
     weather.forEach((btn) => btn.setAttribute('aria-pressed', String(w.weather === btn.dataset.climate)))
   }
   w.onClimateChange()
@@ -217,7 +281,6 @@ export function interfaceFor(w: World) {
     el('flight').title = g.flying ? 'Return to road · P' : 'Fly Cessna 172 · P'
     el('flight').setAttribute('aria-label', el('flight').title)
     el('reverse').setAttribute('aria-label', g.flying ? 'Slow down' : 'Brake and reverse')
-    el('stick').setAttribute('aria-label', g.flying ? 'Bank; push to climb, pull to descend' : 'Walk')
     for (const mode of ['drive', 'walk', 'flight'])
       el(mode).setAttribute('aria-pressed', String(g.mode === mode))
   }
@@ -230,24 +293,36 @@ export function interfaceFor(w: World) {
     rear: 'KeyV',
   })) {
     const button = el(id)
+    button.tabIndex = -1
+    const pointers = new Set<number>()
     button.onpointerdown = (e) => {
       e.preventDefault()
-      button.setPointerCapture(e.pointerId)
+      // Capture first: it throws for an already-released pointer, and
+      // recording ownership before that would leak the id forever.
+      try {
+        button.setPointerCapture(e.pointerId)
+      } catch {
+        return
+      }
+      pointers.add(e.pointerId)
       g.keys.add(code)
       button.classList.add('held')
     }
     button.onlostpointercapture =
       button.onpointerup =
       button.onpointercancel =
-        () => {
+        (e) => {
+          pointers.delete(e.pointerId)
+          if (pointers.size) return
           g.keys.delete(code)
           button.classList.remove('held')
         }
   }
   const stick = el('stick'),
     knob = stick.firstElementChild as HTMLElement
+  let stickPointer: number | null = null
   function joystick(e: PointerEvent) {
-    if (!stick.hasPointerCapture(e.pointerId)) return
+    if (e.pointerId !== stickPointer || !stick.hasPointerCapture(e.pointerId)) return
     const r = stick.getBoundingClientRect(),
       dx = e.clientX - r.left - r.width / 2,
       dy = e.clientY - r.top - r.height / 2
@@ -259,15 +334,26 @@ export function interfaceFor(w: World) {
     knob.style.transform = `translate(${dx * scale * 34}px,${dy * scale * 34}px)`
   }
   stick.onpointerdown = (e) => {
-    stick.setPointerCapture(e.pointerId)
+    if (stickPointer !== null) return
+    try {
+      stick.setPointerCapture(e.pointerId)
+    } catch {
+      return
+    }
+    stickPointer = e.pointerId
     joystick(e)
   }
   stick.onpointermove = joystick
-  stick.onlostpointercapture = () => {
-    p.move.setScalar(0)
-    g.keys.delete('ShiftLeft')
-    knob.style.transform = ''
-  }
+  stick.onlostpointercapture =
+    stick.onpointerup =
+    stick.onpointercancel =
+      (e) => {
+        if (e.pointerId !== stickPointer) return
+        stickPointer = null
+        p.move.setScalar(0)
+        g.keys.delete('ShiftLeft')
+        knob.style.transform = ''
+      }
   const localMap = document.createElement('canvas')
   localMap.width = localMap.height = 1024
   let mapped: typeof p.ground.avenue.profiles | undefined
@@ -351,14 +437,21 @@ export function interfaceFor(w: World) {
   const ctx = document.querySelector<HTMLCanvasElement>('#mini canvas')!.getContext('2d')!
   let previous = '',
     stamp = 0
-  const digits = document.querySelector('strong')!
+  const digits = document.querySelector('strong')!,
+    gearEl = el('gear'),
+    streetEl = el('street'),
+    altimeterEl = el('altimeter'),
+    warnEl = el('flightWarn'),
+    horizonBall = el('horizon').firstElementChild as HTMLElement,
+    revEl = el('rev'),
+    marker = new Path2D('M0 -20 L15 14 L0 8 L-15 14 Z')
   g.streetText = () => {
     const speed = String(Math.round(Math.abs(g.speed) * 3.6))
     if (digits.textContent !== speed) digits.textContent = speed
     const gear = g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
-    if (el('gear').textContent !== gear) el('gear').textContent = gear
+    if (gearEl.textContent !== gear) gearEl.textContent = gear
     if (previous !== g.street) {
-      el('street').textContent = previous = g.street
+      streetEl.textContent = previous = g.street
     }
     const a = g.avenue,
       now = performance.now()
@@ -367,7 +460,7 @@ export function interfaceFor(w: World) {
       stamp = now
       const heading = ((Math.round((g.yaw * 180) / Math.PI) % 360) + 360) % 360
       const f = g.flight
-      el('altimeter').textContent =
+      altimeterEl.textContent =
         'AGL ' +
         Math.max(0, Math.round(f.agl)) +
         ' m · ALT ' +
@@ -380,18 +473,16 @@ export function interfaceFor(w: World) {
         ' m/s · THR ' +
         Math.round(f.throttle * 100) +
         '%'
-      const warn = el('flightWarn')
-      if (warn.textContent !== f.warning) warn.textContent = f.warning
-      warn.className = f.warning.startsWith('STALL') || f.warning.startsWith('ENGINE') ? 'amber' : ''
-      const ball = el('horizon').firstElementChild as HTMLElement
-      ball.style.transform =
+      if (warnEl.textContent !== f.warning) warnEl.textContent = f.warning
+      warnEl.className = f.warning.startsWith('STALL') || f.warning.startsWith('ENGINE') ? 'amber' : ''
+      horizonBall.style.transform =
         'translateY(' + Math.round(f.pitch * 34) + 'px) rotate(' + f.bank + 'rad)'
-      el('rev').style.setProperty('--load', f.throttle * 100 + '%')
+      revEl.style.setProperty('--load', f.throttle * 100 + '%')
       return
     }
     if (!a.ready || now - stamp < 65) return
     stamp = now
-    el('rev').style.setProperty(
+    revEl.style.setProperty(
       '--load',
       Math.min(100, 6 + g.engine * 22 + (Math.abs(g.speed) * 7) / Math.max(1, g.gear)) + '%',
     )
@@ -428,7 +519,6 @@ export function interfaceFor(w: World) {
     ctx.fillStyle = '#ffcb36'
     ctx.strokeStyle = '#111'
     ctx.lineWidth = 5
-    const marker = new Path2D('M0 -20 L15 14 L0 8 L-15 14 Z')
     ctx.stroke(marker)
     ctx.fill(marker)
     const northX = -Math.sin(g.yaw) * 92,

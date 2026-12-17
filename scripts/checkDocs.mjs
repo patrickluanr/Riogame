@@ -9,7 +9,10 @@
 //      DATA.md/package.json, so prose/commands/API names never false-
 //      positive. Globs, <name>, i_j.bin-style placeholders and generated
 //      dirs (dist, node_modules) are allowlisted.
-//   3. Every src/**/*.ts is named in docs/architecture.md and vice versa.
+//   3. Every src/**/*.ts is named in docs/architecture.md and in the
+//      "## Repo map" section of AGENTS.md specifically (a mention
+//      elsewhere in AGENTS.md does not count), and architecture.md
+//      names no stale modules.
 //   4. npm scripts named in code spans/fences exist in package.json
 //      (built-ins like ci/install/exec pass).
 // Exits 1 with `file:line: message` diagnostics on any failure.
@@ -224,11 +227,31 @@ if (docFiles.includes(archFile)) {
       .filter((p) => p.endsWith('.ts'))
       .sort()
     : [];
+  const agentsText = docFiles.includes('AGENTS.md')
+    ? readFileSync(path.join(root, 'AGENTS.md'), 'utf8')
+    : '';
+  // Only the repo-map section counts: a module mentioned in passing
+  // elsewhere in AGENTS.md (invariants, commands) is not in the map
+  // agents navigate by. Missing section = empty map = every module fails.
+  const repoMapLines = [];
+  let inRepoMap = false;
+  for (const line of agentsText.split(/\r?\n/)) {
+    if (/^## Repo map\b/.test(line)) inRepoMap = true;
+    else if (inRepoMap && /^## /.test(line)) break;
+    else if (inRepoMap) repoMapLines.push(line);
+  }
+  const repoMap = repoMapLines.join('\n');
+  if (agentsText && !repoMap)
+    fail('AGENTS.md', 1, 'AGENTS.md has no "## Repo map" section (module coverage cannot be checked)');
   for (const src of srcFiles) {
     const named = archSpanTexts.has(src)
       || archSpanTexts.has(path.basename(src))
       || new RegExp(`(?<![\\w/.-])${escapeRegExp(src)}(?![\\w.-])`).test(archText);
     if (!named) fail(archFile, 1, `module not documented in architecture.md: ${src}`);
+    // AGENTS.md is what agents read first; its repo map must not drift
+    // behind src/ (flight.ts/audio.ts were missing when this was added).
+    if (agentsText && repoMap && !repoMap.includes(path.basename(src)))
+      fail('AGENTS.md', 1, `module missing from AGENTS.md repo map: ${src}`);
   }
   for (const span of archSpans) {
     const t = span.text.trim().replace(/:\d+(?::\d+)?$/, '');

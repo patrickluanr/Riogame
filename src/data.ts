@@ -10,25 +10,132 @@
 // Every .bin read through read() is a gzip body decompressed in-page: the
 // host must serve it as-is, since a Content-Encoding: gzip header makes
 // the browser decompress first and DecompressionStream then fails.
+// Data files keep stable names across deploys while JS/CSS are hashed, so
+// stamp data/material URLs with a build version: a returning visitor can
+// never mix new code with cached tiles from a previous deploy (the tile
+// layout and clearance.json offsets are coupled). The deploy may set
+// VITE_DATA_VERSION (e.g. to the commit); otherwise a constant is used and
+// bumped manually when the data format changes. Outside a Vite build
+// (Node tests reading public/ from disk) there is no env and no stamp.
+const DATA_VERSION = '1'
 export const asset = (path: string) => {
   const base = import.meta.env?.BASE_URL ?? '/'
   // Idempotent: file() already returns a resolved path and callers pass
   // it back through read()/elevation(), so never prefix twice.
-  return base !== '/' && path.startsWith(base) ? path : base + path.replace(/^\//, '')
+  const resolved =
+    base !== '/' && path.startsWith(base)
+      ? path
+      : base === '/' && path.startsWith('/')
+        ? path
+        : base + path.replace(/^\//, '')
+  const version = import.meta.env ? (import.meta.env.VITE_DATA_VERSION ?? DATA_VERSION) : undefined
+  if (
+    version &&
+    !resolved.includes('?v=') &&
+    /(^|\/)(data|materials)\//.test(resolved)
+  )
+    return resolved + (resolved.includes('?') ? '&v=' : '?v=') + encodeURIComponent(version)
+  return resolved
 }
 export const cellName = (id: number) => (id % 40) + '_' + Math.floor(id / 40)
 export const file = (kind: string, id: number, ext = 'bin') =>
   asset('data/' + kind + '/' + cellName(id) + '.' + ext)
+// One hung connection must not stall streaming forever, but a slow one
+// must not be killed either: headers get 15 s, then the deadline extends
+// to 60 s total for the body (largest tiles are a few MB; on slow mobile
+// that legitimately exceeds 15 s). Transient failures (network error,
+// timeout, 429, 5xx) retry twice with backoff, honouring Retry-After
+// (capped). Other 4xx is permanent (missing tile) and returns immediately
+// so callers degrade instead of hammering the host. Manual
+// AbortController (not AbortSignal.timeout) so the deadline can move
+// once headers arrive; finish() clears the timer after the body is read.
+const HEADER_TIMEOUT_MS = 15000
+const BODY_TIMEOUT_MS = 60000
+const RETRY_AFTER_CAP_MS = 15000
+function retryAfterMs(res: Response): number {
+  const header = res.headers.get('retry-after')
+  if (!header) return 0
+  const seconds = Number(header)
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), RETRY_AFTER_CAP_MS) : 0
+}
+async function fetchRetry(url: string): Promise<{ res: Response; finish: () => void }> {
+  let failure: unknown
+  let wait = 0
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, wait))
+    const controller = new AbortController()
+    const started = Date.now()
+    let timer = setTimeout(() => controller.abort(), HEADER_TIMEOUT_MS) as unknown as {
+      unref?: () => void
+    }
+    timer.unref?.()
+    const finish = () => clearTimeout(timer as unknown as ReturnType<typeof setTimeout>)
+    try {
+      const res = await fetch(url, { signal: controller.signal })
+      if (res.ok || (res.status < 500 && res.status !== 429)) {
+        // Headers are in: extend the same signal's deadline to the body
+        // budget instead of aborting a progressing download at 15 s.
+        finish()
+        timer = setTimeout(
+          () => controller.abort(),
+          Math.max(0, BODY_TIMEOUT_MS - (Date.now() - started)),
+        ) as unknown as { unref?: () => void }
+        timer.unref?.()
+        return { res, finish }
+      }
+      failure = Error('Cannot load ' + url + ' (' + res.status + ')')
+      wait = Math.max(300 * 2 ** attempt, retryAfterMs(res))
+      // Release the connection before backing off; an unread 5xx body
+      // otherwise holds it until GC.
+      await res.body?.cancel().catch(() => {})
+      finish()
+    } catch (error) {
+      failure = error
+      wait = 300 * 2 ** attempt
+      finish()
+    }
+  }
+  throw failure instanceof Error ? failure : Error('Cannot load ' + url)
+}
 export async function fetchJson<T>(path: string): Promise<T> {
-  const res = await fetch(asset(path))
-  if (!res.ok) throw Error('Cannot load ' + asset(path))
-  return res.json() as Promise<T>
+  const { res, finish } = await fetchRetry(asset(path))
+  try {
+    if (!res.ok) throw Error('Cannot load ' + asset(path))
+    return (await res.json()) as T
+  } finally {
+    finish()
+  }
 }
 export async function read(path: string) {
-  const res = await fetch(asset(path))
-  if (!res.ok) throw Error('Cannot load ' + asset(path))
-  const stream = res.body!.pipeThrough(new DecompressionStream('gzip'))
-  return new Response(stream).arrayBuffer()
+  const { res, finish } = await fetchRetry(asset(path))
+  try {
+    if (!res.ok) throw Error('Cannot load ' + asset(path))
+    if (!res.body) throw Error('Cannot load ' + asset(path) + ' (empty body)')
+    const stream = res.body.pipeThrough(new DecompressionStream('gzip'))
+    return await new Response(stream).arrayBuffer()
+  } finally {
+    finish()
+  }
+}
+// Shared singleton-catalogue loader with reset-on-reject AND a negative-
+// cache cooldown: after a failure, callers for the next 10 s get the same
+// rejection with no network traffic (per-frame refresh loops must not
+// turn one 404 into a request storm), then the next caller retries for
+// real. Success is cached for the session.
+export const RETRY_COOLDOWN_MS = 10000
+export function retryable<T>(load: () => Promise<T>, cooldownMs = RETRY_COOLDOWN_MS) {
+  let pending: Promise<T> | undefined
+  let failedAt = 0
+  return (): Promise<T> => {
+    if (pending && (!failedAt || Date.now() - failedAt < cooldownMs)) return pending
+    failedAt = 0
+    pending = load().catch((error) => {
+      failedAt = Date.now()
+      throw error
+    })
+    return pending
+  }
 }
 // Int16 heights are delta-coded along each row; cols is the row length.
 export async function elevation(path: string, cols: number) {
@@ -41,10 +148,9 @@ export async function elevation(path: string, cols: number) {
 // filtered records, including all LODs, collision outlines and facade anchors.
 // Regenerating building tiles without regenerating clearance.json shifts
 // every offset and silently removes the wrong parcels.
-let clearance: Promise<Record<number, number[]>> | undefined
+const clearance = retryable(() => fetchJson<Record<number, number[]>>('data/clearance.json'))
 export async function parcels(id: number) {
-  clearance ??= fetchJson<Record<number, number[]>>('data/clearance.json')
-  const [table, buf] = await Promise.all([clearance, read(file('buildings', id))])
+  const [table, buf] = await Promise.all([clearance(), read(file('buildings', id))])
   const src = new Int16Array(buf),
     excluded = table[id]
   if (!excluded) return src
@@ -57,7 +163,8 @@ export async function parcels(id: number) {
     for (let k = 0; k < src[i]; k++) start += 1 + 2 * src[start]
   }
   src.copyWithin(dst, start)
-  return src.subarray(0, dst + src.length - start)
+  // slice, not subarray: cached tiles must not retain the whole buffer.
+  return src.slice(0, dst + src.length - start)
 }
 
 // One signed word per surveyed roof. A negative profile signals a replacement
@@ -92,7 +199,7 @@ export function applyContext(src: Int16Array, context: Int16Array) {
     }
   }
   if (j !== context.length) throw Error('Extra parcel metadata')
-  return output.subarray(0, dst)
+  return output.slice(0, dst)
 }
 export async function urbanParcels(id: number) {
   const [src, buf] = await Promise.all([parcels(id), read(file('context', id))])

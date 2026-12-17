@@ -38,7 +38,7 @@ import {
   trafficPlate,
 } from './furniture'
 import type { Tree } from './trees'
-import { fetchJson, file, read, urbanParcels } from './data'
+import { fetchJson, file, read, retryable, urbanParcels } from './data'
 import {
   type Strip,
   type Grade,
@@ -58,7 +58,7 @@ export class Streetscape extends StreetMap {
   terrain!: (x: number, z: number) => number
   private tracks = new RightsOfWay()
   private fields = new Bucket<Court>()
-  private spaces?: ReturnType<typeof publicSpaces>
+  private spaces = retryable(() => publicSpaces())
   private free(x: number, z: number, r: number, permit?: Strip, stairs = false) {
     if (this.tracks.covers(x, z, r)) return false
     for (const [u, v, , dx, dz, l, w] of this.steps.near(x, z)) {
@@ -74,8 +74,22 @@ export class Streetscape extends StreetMap {
     }
     return true
   }
-  private async footprints(id: number) {
-    if (this.parcels.has(id)) return this.parcels.get(id)!
+  private parcelsPending = new Map<number, Promise<Footprint[]>>()
+  private footprints(id: number): Promise<Footprint[]> {
+    const hit = this.parcels.get(id)
+    if (hit) {
+      this.parcels.delete(id)
+      this.parcels.set(id, hit)
+      return Promise.resolve(hit)
+    }
+    let pending = this.parcelsPending.get(id)
+    if (!pending) {
+      pending = this.loadFootprints(id).finally(() => this.parcelsPending.delete(id))
+      this.parcelsPending.set(id, pending)
+    }
+    return pending
+  }
+  private async loadFootprints(id: number) {
     const list: Footprint[] = []
     const c = this.cells.get(id)
     if (!c?.canBuild) return list
@@ -116,18 +130,34 @@ export class Streetscape extends StreetMap {
     this.parcels.set(id, list)
     return list
   }
-  private coverIds: Promise<Set<number>> = fetchJson<number[]>('data/trees.json').then((ids) => new Set(ids))
+  private coverIds = retryable(() =>
+    fetchJson<number[]>('data/trees.json').then((ids) => new Set(ids)),
+  )
   private cover = new Map<number, Uint8Array>()
+  private coverPending = new Map<number, Promise<Uint8Array>>()
   private async canopy(x: number, z: number) {
     const points: [number, number, number][] = []
-    const valid = await this.coverIds
+    // retryable: reset-on-reject with negative-cache cooldown.
+    const valid = await this.coverIds()
     for (const cell of this.cells.values()) {
       if (Math.abs(cell.x + 1000 - x) > 1180 || Math.abs(cell.z + 1000 - z) > 1180 || !valid.has(cell.id))
         continue
-      if (this.cover.size > 9) this.cover.delete(this.cover.keys().next().value!)
-      if (!this.cover.has(cell.id))
-        this.cover.set(cell.id, new Uint8Array(await read(file('trees', cell.id))))
-      const pixels = this.cover.get(cell.id)!
+      let pixels = this.cover.get(cell.id)
+      if (pixels) {
+        this.cover.delete(cell.id)
+        this.cover.set(cell.id, pixels)
+      } else {
+        let pending = this.coverPending.get(cell.id)
+        if (!pending) {
+          pending = read(file('trees', cell.id))
+            .then((buf) => new Uint8Array(buf))
+            .finally(() => this.coverPending.delete(cell.id))
+          this.coverPending.set(cell.id, pending)
+        }
+        pixels = await pending
+        if (this.cover.size > 9) this.cover.delete(this.cover.keys().next().value!)
+        this.cover.set(cell.id, pixels)
+      }
       for (
         let j = Math.max(0, Math.floor((z - 175 - cell.z) / 10));
         j < Math.min(200, (z + 175 - cell.z) / 10);
@@ -151,8 +181,8 @@ export class Streetscape extends StreetMap {
   }
   private parcels = new Map<number, Footprint[]>()
 
-  private streetsurvey?: ReturnType<typeof streetsurvey>
-  private shopIndex?: Promise<Bucket<Shop>>
+  private streetsurvey = retryable(() => streetsurvey())
+  private shopIndex = retryable(() => this.loadShops())
   private async loadShops() {
     const grid = new Bucket<Shop>(32)
     const rows: Shop[] = JSON.parse(new TextDecoder().decode(await read('data/lojas.bin')))
@@ -167,9 +197,11 @@ export class Streetscape extends StreetMap {
     const [canopy, buildings, shops, spaces, survey] = await Promise.all([
       this.canopy(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
-      (this.shopIndex ??= this.loadShops()),
-      (this.spaces ??= publicSpaces()),
-      (this.streetsurvey ??= streetsurvey()),
+      // Singleton catalogues: retryable() reset-on-reject with a 10 s
+      // negative-cache cooldown (no session-long disable, no storm).
+      this.shopIndex(),
+      this.spaces(),
+      this.streetsurvey(),
     ])
     return {
       canopy,
@@ -725,7 +757,7 @@ export class Streetscape extends StreetMap {
             this.register(px, pz, 0.17)
           } else streetTree(px, pz, h, 0.84 + 0.36 * Math.abs(Math.sin(i * 17.69)), true)
         })
-        furnish(42, 10, (d, i) => {
+        furnish(42, 10, (d) => {
           const [px, pz] = at(s, d, -2.54)
           if (!this.free(px, pz, 1.32, s)) return
           const h = height(s, px, pz)

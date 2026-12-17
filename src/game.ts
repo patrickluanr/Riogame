@@ -62,6 +62,11 @@ export function game(world: World) {
       }
     },
     async enter(mode: 'walk' | 'drive' | 'flight', latitude?: number, longitude?: number) {
+      if (
+        (latitude !== undefined || longitude !== undefined) &&
+        !(Number.isFinite(latitude) && Number.isFinite(longitude))
+      )
+        throw new RangeError('Coordinates must be finite latitude and longitude')
       if (!world.city.ready) throw new Error('Map is loading')
       const target =
         latitude !== undefined && longitude !== undefined

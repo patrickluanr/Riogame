@@ -1,30 +1,78 @@
 // Synthesized flight audio: engine, prop, wind, stall horn and impacts.
 // Zero assets; the context is created on the first user gesture only.
+
+// Pure parameter mapping, exported so tests can pin the ranges without an
+// AudioContext.
+export const engineRpm = (throttle: number, flying: boolean) =>
+  flying ? 650 + throttle * 2050 : 0
+export const firingFrequency = (rpm: number) => rpm / 30
+export const engineGainFor = (throttle: number, flying: boolean) =>
+  flying ? 0.05 + throttle * 0.16 : 0
+export const engineFilterFor = (throttle: number) => 400 + throttle * 1500
+export const windGainFor = (speed: number, active: boolean, crashed: boolean) =>
+  !active || crashed ? 0 : Math.min(0.22, (speed / 95) ** 2 * 0.22)
+export const windFilterFor = (speed: number) => 400 + speed * 22
+export const hornGainFor = (stall: number, active: boolean, state: string) =>
+  active && state === 'air' ? stall * 0.045 : 0
+
 export class FlightAudio {
   private ctx?: AudioContext
   private master?: GainNode
   private engineGain?: GainNode
   private engineFilter?: BiquadFilterNode
-  private osc: OscillatorNode[] = []
+  private osc: { osc: OscillatorNode; mult: number }[] = []
   private windGain?: GainNode
   private windFilter?: BiquadFilterNode
   private hornGain?: GainNode
   private muted = false
+  private paused = false
+  private noise?: AudioBuffer
   private lastState = ''
   constructor() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-    const unlock = () => this.start()
-    window.addEventListener('pointerdown', unlock)
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyM') {
-        this.muted = !this.muted
-        if (this.master && this.ctx)
-          this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05)
+    const unlock = () => {
+      this.start()
+      if (this.ctx) {
+        window.removeEventListener('pointerdown', unlock)
+        window.removeEventListener('keydown', unlock)
       }
-      unlock()
+    }
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyM' || e.repeat) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.('input, textarea, select, [contenteditable]')) return
+      this.muted = !this.muted
+      if (this.master && this.ctx)
+        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05)
     })
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return
+        if (document.hidden) void this.ctx.suspend()
+        else if (!this.paused) void this.ctx.resume()
+      })
+  }
+  // Silence every continuous source immediately (leaving flight). The next
+  // update() while flying ramps them back up; state-transition bursts are
+  // re-armed so a later crash still sounds.
+  silence() {
+    this.lastState = ''
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.engineGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.windGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.hornGain?.gain.setTargetAtTime(0, t, 0.03)
+  }
+  setPaused(paused: boolean) {
+    this.paused = paused
+    if (!this.ctx) return
+    if (paused) void this.ctx.suspend()
+    else if (typeof document === 'undefined' || !document.hidden) void this.ctx.resume()
   }
   private noiseBuffer(ctx: AudioContext) {
+    if (this.noise) return this.noise
     const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
     const data = buffer.getChannelData(0)
     let seed = 763912
@@ -32,6 +80,7 @@ export class FlightAudio {
       seed = (seed * 48271) % 2147483647
       data[i] = seed / 1073741824 - 1
     }
+    this.noise = buffer
     return buffer
   }
   private start() {
@@ -64,7 +113,7 @@ export class FlightAudio {
     lfo.connect(lfoGain)
     lfoGain.connect(am.gain)
     lfo.start()
-    this.osc.push(lfo)
+    this.osc.push({ osc: lfo, mult: 0 })
     for (const [type, mult, gain] of [
       ['sawtooth', 2, 0.5],
       ['sawtooth', 3, 0.28],
@@ -78,8 +127,7 @@ export class FlightAudio {
       o.connect(g)
       g.connect(am)
       o.start()
-      this.osc.push(o)
-      ;(o as OscillatorNode & { mult?: number }).mult = mult
+      this.osc.push({ osc: o, mult })
     }
     am.connect(this.engineFilter)
     this.engineFilter.connect(this.engineGain)
@@ -129,23 +177,23 @@ export class FlightAudio {
     src.stop(t + dur + 0.05)
   }
   update(throttle: number, speed: number, stall: number, state: string, active: boolean) {
-    if (!this.ctx) return
+    if (!this.ctx || this.paused) return
     const t = this.ctx.currentTime,
       tc = 0.06
     const flying = active && state !== 'crashed' && state !== 'ditched'
-    const rpm = flying ? 650 + throttle * 2050 : 0
-    const fire = rpm / 30
-    for (const o of this.osc) {
-      const mult = (o as OscillatorNode & { mult?: number }).mult
-      if (mult) o.frequency.setTargetAtTime(Math.max(20, fire * mult), t, tc)
-      else o.frequency.setTargetAtTime(Math.max(5, rpm / 30), t, tc)
-    }
-    this.engineGain?.gain.setTargetAtTime(flying ? 0.05 + throttle * 0.16 : 0, t, tc)
-    this.engineFilter?.frequency.setTargetAtTime(400 + throttle * 1500, t, tc)
-    const wind = active ? Math.min(0.22, (speed / 95) ** 2 * 0.22) : 0
-    this.windGain?.gain.setTargetAtTime(state === 'crashed' ? 0 : wind, t, tc)
-    this.windFilter?.frequency.setTargetAtTime(400 + speed * 22, t, tc)
-    this.hornGain?.gain.setTargetAtTime(active && state === 'air' ? stall * 0.045 : 0, t, 0.03)
+    const rpm = engineRpm(throttle, flying)
+    const fire = firingFrequency(rpm)
+    for (const { osc, mult } of this.osc)
+      osc.frequency.setTargetAtTime(
+        mult ? Math.max(20, fire * mult) : Math.max(5, fire),
+        t,
+        tc,
+      )
+    this.engineGain?.gain.setTargetAtTime(engineGainFor(throttle, flying), t, tc)
+    this.engineFilter?.frequency.setTargetAtTime(engineFilterFor(throttle), t, tc)
+    this.windGain?.gain.setTargetAtTime(windGainFor(speed, active, state === 'crashed'), t, tc)
+    this.windFilter?.frequency.setTargetAtTime(windFilterFor(speed), t, tc)
+    this.hornGain?.gain.setTargetAtTime(hornGainFor(stall, active, state), t, 0.03)
     if (state !== this.lastState) {
       if (state === 'crashed') this.burst(0.9, 3800, 110, 0.55)
       else if (state === 'ditched') this.burst(1.2, 1400, 350, 0.3, 'bandpass')

@@ -1,12 +1,14 @@
-import { read } from './data'
+import { read, retryable } from './data'
 import { bound, type Road } from './roads'
 
 type Sample = [number, number, number, number | null]
 export type Deck = [width: number, first: boolean, last: boolean, layer: number, samples: Sample[]]
-let pending: Promise<Record<number, Deck>> | undefined
-export function decks(): Promise<Record<number, Deck>> {
-  return (pending ??= read('data/decks.bin').then((bytes) => JSON.parse(new TextDecoder().decode(bytes))))
-}
+// retryable: reset-on-reject with a 10 s negative-cache cooldown, so a
+// transient failure neither disables deck profiles for the session nor
+// becomes a per-frame request storm.
+export const decks: () => Promise<Record<number, Deck>> = retryable(() =>
+  read('data/decks.bin').then((bytes) => JSON.parse(new TextDecoder().decode(bytes))),
+)
 
 // Profile stations belong to the full way, never to a streaming tile.
 export function profile(road: Road, d: Deck) {

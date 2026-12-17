@@ -26,7 +26,7 @@ Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
 | `npm run build` | `tsc --noEmit` + `vite build` → `dist/` (base `/`) |
 | `npm run build:pages` | Same, with base `/Riogame/` for GitHub Pages |
 | `npm run preview` | Serve `dist/` on `0.0.0.0:3000` |
-| `node --experimental-transform-types tests/controls.js` | Vehicle-control / LOD / storefront simulation (not in `npm test`) |
+| `node --experimental-transform-types tests/controls.js` | Vehicle/flight-control / LOD / storefront simulation (not in `npm test`; run in CI and deploy) |
 | `python tests/game.py` etc. | Playwright browser suites against preview on port 3000; set `CHROME` if Chromium is not `/usr/bin/chromium` |
 
 Browser suites: `tests/game.py`, `tests/mobile_controls.py`, `tests/weather.py`,
@@ -48,7 +48,11 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
   `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
 - Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
-  `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`.
+  `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`,
+  `src/collision.ts` (rotated-box bodies), `src/plates.ts` (sign symbols),
+  `src/roof.ts` (hip-roof decisions).
+- Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
+  `src/audio.ts` (synthesized flight audio, no assets).
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),
   `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
@@ -56,6 +60,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
   buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.
 - Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance filter).
+- Types: `src/delatin.d.ts` (declarations for the untyped delatin package).
 - `scripts/` Python offline data pipeline (+ `.mjs` helpers); `public/data/`,
   `public/materials/` generated assets; `tests/` Node + Playwright suites.
 
@@ -125,6 +130,18 @@ Every module, one line each: docs/architecture.md.
   `Content-Encoding: gzip` (or otherwise transcode) — double-gzip breaks
   decoding. Serve bytes intact.
 - Workers must be served as JavaScript modules (`{type: 'module'}`).
+- Data/material URLs carry a build version stamp (`?v=…`, from
+  `VITE_DATA_VERSION` or the constant in `src/data.ts`): data files keep
+  stable names across deploys while JS/CSS are hashed, and the tile
+  layout and clearance offsets are coupled, so a returning visitor must
+  never mix new code with cached tiles from a previous deploy. The
+  stamp is added by `asset()` — another reason runtime URLs go through
+  it, never hard-coded literals.
+- Production builds register a runtime-caching service worker
+  (`public/sw.js`, registered in `src/main.ts` after load, scope = build
+  base) so revisited tiles load from disk; it must be served from the
+  same base path as the app, and registration failure must never block
+  startup. Policy/kill switch: docs/testing-deployment.md.
 - WebGL 2 + hardware acceleration required; no server-side code, tokens or
   remote tiles at runtime. Checklist: docs/testing-deployment.md.
 

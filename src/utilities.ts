@@ -101,7 +101,7 @@ export function cable(b: Batch, a: XYZ, c: XYZ, sag: number, width: number, n: n
   }
 }
 function hardware(b: Batch, p: Pole, detail: boolean) {
-  const { x, y, z, angle } = p
+  const { x, z, angle } = p
   const seed = Math.abs(Math.round(x * 10) * 13 + Math.round(z * 10) * 7)
   b.bar(point(p, -0.4), point(p, 9.43), 0.138, 0xb6b3a8, 48)
   b.box(...point(p, 9.02), 1.55, 0.105, 0.142, 0x625347, -angle, 5)

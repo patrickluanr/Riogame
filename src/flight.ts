@@ -187,6 +187,9 @@ export class Flight {
   private hold = 0
   private turning = false
   private shake = 0
+  // Live MediaQueryList (matches updates if the OS setting changes).
+  private reducedMotion =
+    typeof matchMedia === 'undefined' ? undefined : matchMedia('(prefers-reduced-motion: reduce)')
   private time = 0
   private camYaw = 0
   private camPos = new T.Vector3()
@@ -232,6 +235,7 @@ export class Flight {
       this.smokeData = Array.from({ length: n }, () => ({ life: 0, vx: 0, vy: 0, vz: 0 }))
     }
     this.model.plane.visible = true
+    if (this.smoke) this.smoke.visible = true
     this.bank = this.climb = this.pitch = this.pitchRate = this.rollRate = this.hold = 0
     this.throttle = 0.32
     this.stall = 0
@@ -252,6 +256,16 @@ export class Flight {
   }
   look() {
     this.hold = 1.45
+  }
+  silenceAudio() {
+    this.audio.silence()
+  }
+  setAudioPaused(paused: boolean) {
+    this.audio.setPaused(paused)
+  }
+  hideSmoke() {
+    if (this.smoke) this.smoke.visible = false
+    for (const d of this.smokeData) d.life = 0
   }
   private surface(g: Ground, x: number, z: number) {
     const terrain = g.p.city.ground(x, z)
@@ -602,7 +616,7 @@ export class Flight {
       camera.position.copy(pos)
       camera.rotation.set(this.pitch - 0.105 - g.pitch, -yaw, -this.bank * 0.65, 'YXZ')
     }
-    if (this.shake > 0.01) {
+    if (this.shake > 0.01 && !this.reducedMotion?.matches) {
       camera.rotateX(this.shake * 0.02 * Math.sin(this.time * 47))
       camera.rotateZ(this.shake * 0.016 * Math.sin(this.time * 39 + 1.7))
     }

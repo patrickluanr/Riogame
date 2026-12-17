@@ -102,7 +102,86 @@ export class World {
   private waterOnly = new T.Scene()
   private invalidShadow = true
   private pending = false
+  private contextLost = false
+  private contextOverlay?: HTMLDivElement
+  // Avenue refresh retry: the draw loop re-asks every frame while close,
+  // but a request dropped because a build is busy (or the cell's data has
+  // not streamed in yet) is lost if frames then stop (pause/hidden tab).
+  // One bounded timer re-asks with the latest target once busy clears /
+  // data arrives; it never loops forever and drops stale targets.
+  private avenueRetryTimer?: ReturnType<typeof setTimeout>
+  private avenueRetryTarget?: { x: number; z: number }
+  private avenueRetryAttempts = 0
+  private scheduleAvenueRetry(x: number, z: number) {
+    this.avenueRetryTarget = { x, z }
+    if (this.avenueRetryTimer) return
+    this.avenueRetryAttempts = 0
+    this.avenueRetryTimer = setTimeout(this.avenueRetryTick, 400)
+  }
+  private avenueRetryTick = () => {
+    this.avenueRetryTimer = undefined
+    const target = this.avenueRetryTarget
+    if (!target) return
+    const ground = this.pilot.ground,
+      avenue = ground.avenue
+    // Drop if the player left the area (teleport/mode change) or the
+    // live tile already covers the target (refresh's own 68 m gate).
+    if (
+      !ground.mode ||
+      Math.hypot(target.x - ground.pos.x, target.z - ground.pos.z) > 700 ||
+      Math.hypot(target.x - avenue.center.x, target.z - avenue.center.y) < 68
+    ) {
+      this.avenueRetryTarget = undefined
+      return
+    }
+    const cell = this.city.cells.get(
+      Math.floor((target.x + 40000) / 2000) + 40 * Math.floor((target.z + 24000) / 2000),
+    )
+    if (avenue.busy || !cell?.data) {
+      if (++this.avenueRetryAttempts >= 25) {
+        this.avenueRetryTarget = undefined
+        return
+      }
+      this.avenueRetryTimer = setTimeout(this.avenueRetryTick, 400)
+      return
+    }
+    this.avenueRetryTarget = undefined
+    void avenue.refresh(target.x, target.z)
+  }
   private readonly resolution: RenderResolution
+  // ?perf instrumentation: subsystem ms accumulated per draw, averaged
+  // into an overlay twice a second. Off by default; when off, mark()
+  // is a single boolean check and no timers run.
+  readonly perfEnabled = new URLSearchParams(location.search).has('perf')
+  perf: Record<string, number> = {}
+  private perfCounts: Record<string, number> = {}
+  private perfOverlay?: HTMLDivElement
+  private perfStamp = 0
+  private mark(name: string, start: number) {
+    if (!this.perfEnabled) return
+    this.perf[name] = (this.perf[name] ?? 0) + (performance.now() - start)
+    this.perfCounts[name] = (this.perfCounts[name] ?? 0) + 1
+  }
+  private showPerf(now: number) {
+    if (!this.perfEnabled || now - this.perfStamp < 500) return
+    this.perfStamp = now
+    if (!this.perfOverlay) {
+      this.perfOverlay = document.createElement('div')
+      this.perfOverlay.style.cssText =
+        'position:fixed;left:8px;bottom:8px;z-index:99;background:#000c;color:#0f0;' +
+        'font:11px monospace;padding:6px 8px;white-space:pre;pointer-events:none'
+      document.body.append(this.perfOverlay)
+    }
+    const lines = Object.keys(this.perf)
+      .sort()
+      .map((k) => `${k} ${(this.perf[k] / Math.max(1, this.perfCounts[k])).toFixed(2)}ms`)
+    const mem = this.renderer.info.memory
+    lines.push(`geometries ${mem.geometries} textures ${mem.textures}`)
+    lines.push(`lastPassDraws ${this.renderer.info.render.calls} tris ${this.renderer.info.render.triangles}`)
+    this.perfOverlay.textContent = lines.join('\n')
+    this.perf = {}
+    this.perfCounts = {}
+  }
   private deviceRatio = 0
   private fullFrame = false
   constructor(el: HTMLCanvasElement) {
@@ -125,7 +204,7 @@ export class World {
     this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     this.uniforms.shadowMapRio.value = this.shadow.depthTexture
     this.uniforms.mirror.value = this.mirror.texture
-    this.uniforms.shore.value = new T.TextureLoader().load(asset('data/shore.png'), () => (this.dirty = true))
+    void this.loadShore()
     const skyMat = new T.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: vertex,
@@ -157,15 +236,128 @@ export class World {
       time = params.get('time')
     if (climate && Object.hasOwn(climates, climate)) this.setWeather(climate as Weather)
     this.setTime(time && Number.isFinite(+time) ? clamp(+time, 5, 20) : this.time)
-    this.resize()
+    this.applyResize()
     window.addEventListener('resize', this.resize)
+    window.visualViewport?.addEventListener('resize', this.resize)
+    // GPU reset / memory-pressure eviction must not leave a silent dead
+    // canvas: preventDefault allows restore, pause the draw loop, show
+    // our own overlay (never #loading, which is removed after the first
+    // frame and whose title card must not be wiped during init), and
+    // force a full redraw (shadow included) on return. Three re-uploads
+    // geometries/textures itself after restore.
+    el.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault()
+      this.contextLost = true
+      if (!this.contextOverlay) {
+        this.contextOverlay = document.createElement('div')
+        this.contextOverlay.textContent = 'Graphics context lost — restoring…'
+        this.contextOverlay.style.cssText =
+          'position:fixed;inset:0;z-index:100;display:grid;place-items:center;' +
+          'background:#0b0e12;color:#e8e4da;font:15px system-ui,sans-serif'
+        document.body.append(this.contextOverlay)
+      }
+      this.contextOverlay.style.display = 'grid'
+      console.warn('WebGL context lost')
+    })
+    el.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false
+      if (this.contextOverlay) this.contextOverlay.style.display = 'none'
+      this.dirty = this.redraw = true
+      this.invalidShadow = true
+      this.pending = true
+      this.lastView.identity()
+      this.applyResize(true)
+      console.warn('WebGL context restored')
+    })
   }
+  // shore.png is single-channel and the ocean shader samples only .r
+  // (shaders.ts), so upload it as RedFormat like the street masks in
+  // city.ts instead of RGBA8: ~51 MB -> ~13 MB VRAM. Rows are written
+  // bottom-first to reproduce TextureLoader's flipY=true sampling with
+  // a DataTexture (flipY=false); the uniform entry itself is mutated,
+  // never replaced, per the shared-uniforms invariant.
+  private async loadShore(attempt = 0) {
+    try {
+      const signal =
+        typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+          ? AbortSignal.timeout(20000)
+          : undefined
+      const res = await fetch(asset('data/shore.png'), { signal })
+      if (!res.ok) throw new Error(`shore.png ${res.status}`)
+      const bitmap = await createImageBitmap(await res.blob())
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(bitmap, 0, 0)
+      bitmap.close()
+      const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      const red = new Uint8Array(canvas.width * canvas.height)
+      for (let y = 0; y < canvas.height; y++) {
+        const src = (canvas.height - 1 - y) * canvas.width
+        for (let x = 0; x < canvas.width; x++) red[y * canvas.width + x] = rgba[(src + x) * 4]
+      }
+      const tex = new T.DataTexture(red, canvas.width, canvas.height, T.RedFormat)
+      tex.magFilter = T.LinearFilter
+      tex.minFilter = T.LinearMipmapLinearFilter
+      tex.generateMipmaps = true
+      tex.needsUpdate = true
+      this.uniforms.shore.value = tex
+      this.dirty = true
+    } catch (err) {
+      console.warn('shore texture failed', err)
+      if (attempt === 0) {
+        // One delayed retry: a transient fetch/decode failure must not
+        // leave the ocean without its shoreline for the whole session.
+        setTimeout(() => void this.loadShore(1), 3000)
+      } else {
+        // Last resort: plain TextureLoader (RGBA, flipY default matches
+        // the shader) — more VRAM, but a shoreline beats none.
+        new T.TextureLoader().load(
+          asset('data/shore.png'),
+          (tex) => {
+            this.uniforms.shore.value = tex
+            this.dirty = true
+          },
+          undefined,
+          (fallbackErr) => console.warn('shore fallback failed', fallbackErr),
+        )
+      }
+    }
+  }
+  private viewWidth = 0
+  private viewHeight = 0
+  private resizeQueued = false
+  // visualViewport fires repeatedly during mobile URL-bar collapse and
+  // pinch-zoom; coalesce to one rAF and skip no-op sizes so the drawing
+  // buffer is not reallocated (and the resolution climb not reset) per
+  // event. applyResize(true) forces, for context restore.
   resize = () => {
-    const w = innerWidth,
-      h = innerHeight
-    this.camera.fov = w / h < 0.86 ? 62 : 49
-    this.camera.aspect = w / h
-    this.camera.updateProjectionMatrix()
+    if (this.resizeQueued) return
+    this.resizeQueued = true
+    requestAnimationFrame(() => {
+      this.resizeQueued = false
+      this.applyResize()
+    })
+  }
+  private applyResize(force = false) {
+    // Canvas CSS size is the truth (100dvh vs innerHeight disagree while
+    // mobile URL bars collapse); fall back to the window before layout.
+    const el = this.renderer.domElement
+    const w = el.clientWidth || innerWidth,
+      h = el.clientHeight || innerHeight
+    if (!w || !h) return
+    if (!force && w === this.viewWidth && h === this.viewHeight && window.devicePixelRatio === this.deviceRatio)
+      return
+    this.viewWidth = w
+    this.viewHeight = h
+    const fov = w / h < 0.86 ? 62 : 49,
+      aspect = w / h
+    if (fov !== this.camera.fov || aspect !== this.camera.aspect) {
+      this.camera.fov = fov
+      this.camera.aspect = aspect
+      this.camera.updateProjectionMatrix()
+    }
     if (this.deviceRatio !== window.devicePixelRatio) {
       this.deviceRatio = window.devicePixelRatio
       this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow)
@@ -173,14 +365,24 @@ export class World {
     this.resolution.reset()
     this.resizeMainBuffer()
     const wetScale = Math.min(1, 640 / Math.max(w, h))
-    this.wetTarget.setSize(Math.round(w * wetScale), Math.round(h * wetScale))
-    this.mirror.setSize(Math.min(900, w), Math.min(650, h))
+    const wetW = Math.round(w * wetScale),
+      wetH = Math.round(h * wetScale)
+    if (this.wetTarget.width !== wetW || this.wetTarget.height !== wetH)
+      this.wetTarget.setSize(wetW, wetH)
+    const mirrorW = Math.min(900, w),
+      mirrorH = Math.min(650, h)
+    if (this.mirror.width !== mirrorW || this.mirror.height !== mirrorH)
+      this.mirror.setSize(mirrorW, mirrorH)
     this.dirty = this.redraw = true
   }
   private resizeMainBuffer() {
     // The canvas CSS and HUD stay at their original size. Three.js updates
     // its viewport as well as the default framebuffer in one operation.
-    this.renderer.setDrawingBufferSize(innerWidth, innerHeight, this.resolution.ratio)
+    this.renderer.setDrawingBufferSize(
+      this.viewWidth || innerWidth,
+      this.viewHeight || innerHeight,
+      this.resolution.ratio,
+    )
     this.uniforms.screenHeight.value = this.renderer.domElement.height
   }
   setWeather(name: Weather) {
@@ -213,8 +415,8 @@ export class World {
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...pitch }, pitch.angle + Math.PI * 0.5)
     else await this.pilot.ground.enter(location.hash === '#walk' ? 'walk' : 'drive')
     this.city.blocks.add(stadium(this.pilot.ground.avenue.material))
-    void details(this.city)
-    void marinas(this.city)
+    this.loadLater('details', () => details(this.city))
+    this.loadLater('marinas', () => marinas(this.city))
     this.pilot.update(0.016, performance.now())
     this.city.refresh(this.camera)
     this.city.stream()
@@ -225,16 +427,29 @@ export class World {
       await this.pilot.ground.avenue.refresh(this.pilot.ground.pos.x, this.pilot.ground.pos.z)
     this.renderer.setAnimationLoop(this.draw)
   }
+  // Fire-and-forget content loads: catch, roll back any scene children
+  // the failed attempt added (so a retry cannot duplicate them), and
+  // retry once after a delay instead of losing the content silently.
+  private loadLater(name: string, load: () => Promise<void>, attempt = 0) {
+    const before = new Set(this.city.root.children)
+    load().catch((err) => {
+      console.warn(name + ' failed', err)
+      for (const child of [...this.city.root.children])
+        if (!before.has(child)) this.city.root.remove(child)
+      if (attempt === 0) setTimeout(() => this.loadLater(name, load, 1), 10000)
+    })
+  }
   private renderShadow() {
-    const { scene, renderer: r, camera: cam, sunCamera: s } = this
+    const { scene, renderer: r, sunCamera: s } = this
     const radius = clamp(this.pilot.view.distance * 1.08, 240, 6600)
     const target = new T.Vector3(this.pilot.view.x, this.pilot.view.y, this.pilot.view.z)
+    const radiusChanged = s.right !== radius
     s.left = s.bottom = -radius
     s.right = s.top = radius
     s.position.copy(target).addScaledVector(this.uniforms.sunDir.value, 8500)
     s.up.set(0, 0, -1)
     s.lookAt(target)
-    s.updateProjectionMatrix()
+    if (radiusChanged) s.updateProjectionMatrix()
     s.updateMatrixWorld()
     // Snap the shadow projection to whole texels so stone and railing shadows
     // do not crawl as the 480 metre window moves down the street.
@@ -400,12 +615,23 @@ export class World {
     }
   }
   private draw = (now: number) => {
+    if (this.contextLost) {
+      this.last = now
+      return
+    }
+    const frameStart = this.perfEnabled ? performance.now() : 0
     const dt = clamp((now - this.last) * 0.001, 0.001, 0.1)
     this.last = now
     this.pilot.update(dt, now)
+    this.mark('pilot', frameStart)
     if (this.pilot.paused && this.frames) {
       this.fullFrame = false
       this.resolution.reset()
+      // Drop partial perf accumulators so the first post-pause average
+      // is not skewed by pilot marks gathered while paused.
+      this.perf = {}
+      this.perfCounts = {}
+      this.perfStamp = now
       return
     }
     for (const tick of this.ticks) {
@@ -413,11 +639,13 @@ export class World {
       this.redraw = true
     }
     const moved = !this.lastView.equals(this.camera.matrixWorld)
+    const cityStart = this.perfEnabled ? performance.now() : 0
     if (moved || this.dirty) {
       this.city.refresh(this.camera)
       this.lastView.copy(this.camera.matrixWorld)
     }
     this.city.stream()
+    this.mark('cityStream', cityStart)
     const pos = this.camera.position
     const ground = this.pilot.ground
     if (this.uniforms.braking.value !== +ground.brake) {
@@ -481,14 +709,20 @@ export class World {
         this.lastTraffic = now
       }
       const c = this.city.cells.get(Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000))
-      if (c?.data) {
-        const lead = ground.flying
-          ? clamp(ground.speed * 4, 0, 320)
-          : ground.driving && ground.avenue.ready
-            ? clamp(ground.speed * 0.94, -9, 39)
-            : 0
-        void ground.avenue.refresh(x + Math.sin(ground.yaw) * lead, z - Math.cos(ground.yaw) * lead)
-      }
+      const lead = ground.flying
+        ? clamp(ground.speed * 4, 0, 320)
+        : ground.driving && ground.avenue.ready
+          ? clamp(ground.speed * 0.94, -9, 39)
+          : 0
+      const tx = x + Math.sin(ground.yaw) * lead,
+        tz = z - Math.cos(ground.yaw) * lead
+      if (c?.data && !ground.avenue.busy) {
+        this.avenueRetryTarget = undefined
+        void ground.avenue.refresh(tx, tz)
+      } else if (Math.hypot(tx - ground.avenue.center.x, tz - ground.avenue.center.y) >= 68)
+        // Dropped (busy build or cell data not streamed yet): arm the
+        // bounded retry so the request survives a pause/hidden tab.
+        this.scheduleAvenueRetry(tx, tz)
     }
     const change = this.dirty || moved || this.city.changed
     if (change) this.pending = true
@@ -553,7 +787,9 @@ export class World {
       this.renderer.setRenderTarget(null)
       if (change || this.redraw) {
         this.uniforms.skySeconds.value = now * 0.001
+        const drawStart = this.perfEnabled ? performance.now() : 0
         this.drawCity()
+        this.mark('drawCity', drawStart)
       } else {
         // Retain the full-resolution color and depth buffer for a stationary camera.
         // Only animated, visible water needs to be shaded between camera movements.
@@ -566,5 +802,7 @@ export class World {
       this.city.changed = false
       this.redraw = this.dirty = false
     }
+    this.mark('frame', frameStart)
+    this.showPerf(now)
   }
 }

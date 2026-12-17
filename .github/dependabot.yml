@@ -1,0 +1,18 @@
+# Weekly grouped updates. CI is heavy (239 MB data corpus), so minor/patch
+# bumps are grouped into one PR per ecosystem instead of one per package.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

@@ -21,7 +21,7 @@ export class RenderResolution {
     const native = Math.min(deviceRatio || 1, 2)
     this.maximum = this.fixed ? Math.min(native, this.fixed) : software ? Math.min(native, 1) : native
     this.minimum = this.fixed || software ? this.maximum : Math.min(1, native)
-    this.ratio = touch && !this.fixed ? Math.min(1.5, this.maximum) : this.maximum
+    this.ratio = touch && !this.fixed ? Math.min(1.25, this.maximum) : this.maximum
     this.reset()
   }
 

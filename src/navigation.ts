@@ -207,6 +207,13 @@ const actions = new Set([
   'KeyR',
   'Escape',
 ])
+const padKeys = [
+  [0, 'Space'],
+  [4, 'KeyQ'],
+  [5, 'KeyE'],
+  [11, 'KeyV'],
+  [10, 'ShiftLeft'],
+] as const
 export class Pilot {
   view = { ...start }
   ground: Ground
@@ -224,8 +231,13 @@ export class Pilot {
     this.ground = new Ground(this, new Avenue(city))
     el.oncontextmenu = (e) => e.preventDefault()
     el.onpointerdown = (e) => {
-      if (this.paused) return
-      el.setPointerCapture(e.pointerId)
+      // Single-owner drag: a second finger must not yank the camera.
+      if (this.paused || this.pointers.size) return
+      try {
+        el.setPointerCapture(e.pointerId)
+      } catch {
+        return
+      }
       this.pointers.set(e.pointerId, new T.Vector2(e.clientX, e.clientY))
     }
     el.onpointermove = (e) => {
@@ -242,10 +254,12 @@ export class Pilot {
         }
     el.onwheel = (e) => {
       if (this.paused) return
+      // Firefox reports lines/pages, Chrome pixels; normalize to pixels.
+      const delta = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? window.innerHeight : 1)
       if (this.ground.flying) {
         const flight = this.ground.flight
-        flight.range = T.MathUtils.clamp(flight.range * Math.exp(e.deltaY * 0.001), 12, 42)
-      } else this.ground.chase = T.MathUtils.clamp(this.ground.chase * Math.exp(e.deltaY * 0.001), 4.6, 12)
+        flight.range = T.MathUtils.clamp(flight.range * Math.exp(delta * 0.001), 12, 42)
+      } else this.ground.chase = T.MathUtils.clamp(this.ground.chase * Math.exp(delta * 0.001), 4.6, 12)
     }
     window.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || !actions.has(e.code)) return
@@ -262,6 +276,9 @@ export class Pilot {
     })
     window.addEventListener('keyup', (e) => this.pressed.delete(e.code))
     window.addEventListener('blur', () => this.cancel())
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.cancel()
+    })
   }
   swap() {
     const g = this.ground
@@ -300,19 +317,20 @@ export class Pilot {
       pad.buttons.forEach((b, i) => {
         if (b.pressed) this.buttons.add(i)
       })
-      const analog = (v: number) => Math.sign(v) * Math.max(0, (Math.abs(v) - 0.13) / 0.87)
-      this.move.x = analog(pad.axes[0])
-      this.move.y = g.flying ? pad.buttons[7].value - pad.buttons[6].value : 0
-      this.move.z = g.driving ? pad.buttons[7].value - pad.buttons[6].value : -analog(pad.axes[1])
-      if (!this.paused && (analog(pad.axes[2]) || analog(pad.axes[3])))
-        g.drag(590 * dt * analog(pad.axes[2]), 480 * dt * analog(pad.axes[3]))
-      for (const [i, code] of [
-        [0, 'Space'],
-        [4, 'KeyQ'],
-        [5, 'KeyE'],
-        [11, 'KeyV'],
-        [10, 'ShiftLeft'],
-      ] as const)
+      const analog = (v: number) =>
+        Number.isFinite(v)
+          ? T.MathUtils.clamp(Math.sign(v) * Math.max(0, (Math.abs(v) - 0.13) / 0.87), -1, 1)
+          : 0
+      const axis = (i: number) => analog(pad.axes[i] ?? 0)
+      const trigger = (i: number) => {
+        const v = pad.buttons[i]?.value ?? 0
+        return Number.isFinite(v) ? T.MathUtils.clamp(v, 0, 1) : 0
+      }
+      this.move.x = axis(0)
+      this.move.y = g.flying ? trigger(7) - trigger(6) : 0
+      this.move.z = g.driving ? trigger(7) - trigger(6) : -axis(1)
+      if (!this.paused && (axis(2) || axis(3))) g.drag(590 * dt * axis(2), 480 * dt * axis(3))
+      for (const [i, code] of padKeys)
         if (down(i)) this.padKeys.add(code)
         else this.padKeys.delete(code)
     } else if (this.buttons.size || this.padActive) {

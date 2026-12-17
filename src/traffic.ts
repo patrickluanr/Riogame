@@ -22,7 +22,10 @@ interface Driver {
   dwell?: number
   passed?: number
 }
-const colors = [0xbdbab6, 0x20354b, 0xfcbd22, 0xd6d9db, 0x631718, 0x233532, 0xf2efe4, 0x2d6e89, 0xb7522e]
+const colors = [0xbdbab6, 0x20354b, 0xfcbd22, 0xd6d9db, 0x631718, 0x233532, 0xf2efe4, 0x2d6e89, 0xb7522e].map(
+  (hex) => new T.Color().setHex(hex, T.LinearSRGBColorSpace),
+)
+type Sample = { s: Strip; x: number; z: number; station: number }
 const near = (a: number, b: number, x: number, z: number, r: number) => (a - x) ** 2 + (b - z) ** 2 < r * r
 const position = new T.Vector3(),
   rotation = new T.Quaternion(),
@@ -142,7 +145,7 @@ export class Traffic {
             this.signals.set(dest, [...(this.signals.get(dest) ?? []), { d: v.d - end, axis: v.axis }])
     }
   }
-  private sample(path: Strip[], station: number, side: number) {
+  private sample(path: Strip[], station: number, side: number, out?: Sample) {
     for (let hops = 0; hops < 6; hops++) {
       const last = path[path.length - 1],
         end = last.offset + last.length
@@ -171,6 +174,13 @@ export class Traffic {
       const s = path[lo]
       if (station < s.offset - 0.0001 || station > s.offset + s.length + 0.0001) return
       const [x, z] = lanePoint(s, station - s.offset, side)
+      if (out) {
+        out.s = s
+        out.x = x
+        out.z = z
+        out.station = station
+        return out
+      }
       return { s, x, z, station }
     }
   }
@@ -178,14 +188,20 @@ export class Traffic {
     return this.avenue.trackHeight?.(pt.s, pt.x, pt.z) ?? this.avenue.locate(pt.x, pt.z, true).ground
   }
   private skip(x: number, z: number, except?: Driver, clearance = 4.98) {
-    const hull = except ? carBody(x, z, except.yaw, except.style) : undefined
-    return this.agents.some(
-      (d) =>
-        d !== except &&
-        (!except || Math.abs(except.y - d.y) < 2.8) &&
-        near(x, z, d.x, d.z, except ? 5.6 : clearance) &&
-        (!hull || overlaps(hull, carBody(d.x, d.z, d.yaw, d.style), 0.35)),
-    )
+    // near() is the squared-distance precheck; build the hull only for a
+    // candidate that passes it.
+    let hull: Body | undefined
+    return this.agents.some((d) => {
+      if (
+        d === except ||
+        (except && Math.abs(except.y - d.y) >= 2.8) ||
+        !near(x, z, d.x, d.z, except ? 5.6 : clearance)
+      )
+        return false
+      if (!except) return true
+      hull ??= carBody(x, z, except.yaw, except.style)
+      return overlaps(hull, carBody(d.x, d.z, d.yaw, d.style), 0.35)
+    })
   }
   blocked(x: number, z: number, margin: number, height?: number, hull?: Body) {
     if (!this.enabled || !this.root.visible) return false
@@ -265,19 +281,30 @@ export class Traffic {
     const player = playerYaw === undefined ? null : carBody(x, z, playerYaw)
     const stopped = parked?.visible ? carBody(parked.position.x, parked.position.z, -parked.rotation.y) : null
     const occupied = (u: number, v: number, driver: Driver, pad: number) => {
+      const nearPlayer = near(u, v, x, z, 5.14 + pad)
+      const nearStopped =
+        !!stopped &&
+        Math.abs(parked!.position.y - driver.y) < 2.8 &&
+        near(u, v, parked!.position.x, parked!.position.z, 5.14 + pad)
+      if (!nearPlayer && !nearStopped) return false
       const hull = carBody(u, v, driver.yaw, driver.style)
       return (
-        ((height === undefined || Math.abs(driver.y - height) < 2.8) &&
+        (nearPlayer &&
+          (height === undefined || Math.abs(driver.y - height) < 2.8) &&
           (player ? overlaps(player, hull, pad) : touches(hull, x, z, 0.41 + pad))) ||
-        (stopped && Math.abs(parked!.position.y - driver.y) < 2.8 && overlaps(stopped, hull, pad))
+        (nearStopped && overlaps(stopped!, hull, pad))
       )
     }
     if (!this.enabled || !this.root.visible) return false
     for (const m of this.meshes) m.count = 0
     let changed = false
+    const probe = {} as Sample,
+      current = {} as Sample,
+      noseSample = {} as Sample,
+      rearSample = {} as Sample
     for (const driver of this.agents) {
-      const next = (ds: number) =>
-        this.sample(this.paths.get(driver.id)!, driver.distance + driver.direction * ds, driver.lane)
+      const next = (ds: number, out: Sample = probe) =>
+        this.sample(this.paths.get(driver.id)!, driver.distance + driver.direction * ds, driver.lane, out)
       const room = 3 + driver.speed * 0.86
       const lead = next(room)
       let stop = !lead
@@ -329,7 +356,7 @@ export class Traffic {
         ? Math.max(0, driver.speed - dt * 8.5)
         : driver.speed + bound(cruise - driver.speed, -4.2 * dt, 2.8 * dt)
       const ds = dt * driver.speed
-      const pt = next(ds)
+      const pt = next(ds, current)
       if (
         ds > 0 &&
         pt &&
@@ -347,8 +374,8 @@ export class Traffic {
         driver.z = pt.z
         driver.s = pt.s
         driver.y = this.height(pt)
-        const nose = next(1.42),
-          rear = next(-1.42)
+        const nose = next(1.42, noseSample),
+          rear = next(-1.42, rearSample)
         driver.yaw =
           nose && rear
             ? Math.atan2(nose.x - rear.x, rear.z - nose.z)
@@ -358,8 +385,8 @@ export class Traffic {
       const i = driver.style % 5,
         m = this.meshes[i],
         idx = m.count++
-      const nose = next(1.45),
-        rear = next(-1.45)
+      const nose = next(1.45, noseSample),
+        rear = next(-1.45, rearSample)
       const grade = nose && rear ? Math.atan2(this.height(nose) - this.height(rear), 2.9) : 0
       rotation.setFromEuler(euler.set(bound(grade, -0.24, 0.24), -driver.yaw, 0, 'YXZ'))
       m.setMatrixAt(
@@ -370,7 +397,7 @@ export class Traffic {
           scale.set(0.94, 1, trafficScale[i]),
         ),
       )
-      m.setColorAt(idx, new T.Color().setHex(colors[driver.style % colors.length], T.LinearSRGBColorSpace))
+      m.setColorAt(idx, colors[driver.style % colors.length])
     }
     for (const m of this.meshes) {
       m.visible = !!m.count

@@ -5,7 +5,7 @@ import { RenderResolution } from '../src/resolution.ts'
 test('Mobile rendering starts below the high-density limit and scales with sustained load', () => {
   const resolution = new RenderResolution()
   resolution.configure(3, true, false)
-  assert.equal(resolution.ratio, 1.5)
+  assert.equal(resolution.ratio, 1.25) // touch starts low, climbs under sustained headroom
   let now = 0
   const frames = (count, ms, continuous = true) => {
     for (let i = 0; i < count; i++) resolution.sample((now += ms), continuous)

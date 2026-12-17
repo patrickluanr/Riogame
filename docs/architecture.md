@@ -35,6 +35,23 @@ Key direction rules:
   mutate-`.value`-only rule.
 - The public API wraps World; nothing internal depends on the API layer.
 
+## Loading, retry and caching
+
+All runtime fetches go through `src/data.ts`: `asset()` resolves paths
+against the build base and stamps data/material URLs with a build
+version (`?v=…`), because data files keep stable names across deploys
+while JS/CSS are hashed and the tile layout is coupled to
+`clearance.json` offsets. Each fetch carries a timeout and transient
+failures (network error, timeout, 5xx) retry twice with backoff; 4xx
+returns immediately so a missing tile degrades instead of hammering the
+host. Cached catalogue promises reset on reject, so one transient
+failure does not disable a subsystem for the session — the next caller
+retries. Production builds also register a runtime-caching service
+worker (`public/sw.js`, from `src/main.ts` after load, scope = build
+base) so revisited tiles load from disk; registration is fire-and-forget
+and never blocks startup. Cache policy and the kill switch live in
+[testing-deployment.md](testing-deployment.md).
+
 ## Module table
 
 Every TypeScript module under `src/`, exactly once.
@@ -50,7 +67,7 @@ Every TypeScript module under `src/`, exactly once.
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
 | `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
-| `data.ts` | Tile path helpers, gzip `read()` via `DecompressionStream`, elevation delta decode, building clearance filtering. |
+| `data.ts` | Tile path helpers (`asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, fetch timeout/retry, elevation delta decode, building clearance filtering. |
 | `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
 | `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
@@ -65,7 +82,7 @@ Every TypeScript module under `src/`, exactly once.
 | `instances.ts` | Per-instance frustum/occlusion culling for instanced trees and parked cars, restored for other passes. |
 | `junctions.ts` | Junction corner fillets, curb offsets and corner construction from road strips. |
 | `lojas.ts` | Shop records: brand colours from names, storefront interior category selection. |
-| `main.ts` | Boot: construct World, expose `window.world`/`window.rio`, attach UI, fade loading card. |
+| `main.ts` | Boot: construct World, expose `window.world`/`window.rio`, attach UI, fade loading card, register the service worker (production only). |
 | `maracana.ts` | Modelled Maracanã stadium geometry and fitted pitch frame constants. |
 | `marina.ts` | Waterfront piers/breakwaters/boats/buoys from `marina.json`. |
 | `mesh.ts` | `Batch` geometry builder (position/tint/uv/fx) and `attach()` for packet draw ranges. |

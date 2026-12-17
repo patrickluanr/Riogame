@@ -1,15 +1,47 @@
 import { curbOffset, type Corner } from './junctions'
-import { isPromenade, bound, closest, chainage, type Segment } from './roads'
+import { isPromenade, bound, closestInto, chainage, type Closest, type Road, type Segment } from './roads'
 
-export const waterfront = (s: Segment) =>
-  /^Avenida (Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa)$/.test(s.road.name)
-export const promenade = (s: Segment) => isPromenade(s.road.name)
+// Name-derived flags are fixed for a road's lifetime (tiles are cached and
+// names never mutate), so resolve the regexes once per Road instead of on
+// every locate()/walkWidth() candidate. WeakMap: evicted tiles collect.
+const waterfrontRoads = new WeakMap<Road, boolean>()
+const promenadeRoads = new WeakMap<Road, boolean>()
+export function waterfront(s: Segment) {
+  let hit = waterfrontRoads.get(s.road)
+  if (hit === undefined)
+    waterfrontRoads.set(
+      s.road,
+      (hit = /^Avenida (Atlântica|Delfim Moreira|Vieira Souto|Lúcio Costa)$/.test(s.road.name)),
+    )
+  return hit
+}
+export function promenade(s: Segment) {
+  let hit = promenadeRoads.get(s.road)
+  if (hit === undefined) promenadeRoads.set(s.road, (hit = isPromenade(s.road.name)))
+  return hit
+}
+// Walk width depends only on the road and the side sign; cache all three
+// signs per strip (strips are rebuilt per neighbourhood, hence WeakMap).
+const walkWidths = new WeakMap<Segment, [negative: number, centre: number, positive: number]>()
 export function walkWidth(s: Segment, side = 0) {
+  const slot = side > 0 ? 2 : side < 0 ? 0 : 1
+  let widths = walkWidths.get(s)
+  if (!widths) walkWidths.set(s, (widths = [NaN, NaN, NaN]))
+  if (!Number.isNaN(widths[slot])) return widths[slot]
   const r = s.road,
     bits = r.walks ?? 0
-  if (r.kind || r.tier < 0 || r.tier === 6 || bits === 4 || (!bits && !r.tier)) return 0
-  if (bits && side && !(bits & (side > 0 ? 1 : 2))) return 0
-  return waterfront(s) ? 2.16 : r.tier === 0 ? 1.27 : bits === 3 && r.tier > 2 ? 2.12 : 1.69
+  return (widths[slot] =
+    r.kind || r.tier < 0 || r.tier === 6 || bits === 4 || (!bits && !r.tier)
+      ? 0
+      : bits && side && !(bits & (side > 0 ? 1 : 2))
+        ? 0
+        : waterfront(s)
+          ? 2.16
+          : r.tier === 0
+            ? 1.27
+            : bits === 3 && r.tier > 2
+              ? 2.12
+              : 1.69)
 }
 export const rise = (s: Segment) => (s.road.tier < 0 ? 0.115 : 0)
 export type Grade = { x: number; z: number; n: number; values: Float32Array }
@@ -93,7 +125,7 @@ export function gradeAt(g: Grade, x: number, z: number) {
     ? h[k] * (1 - u - v) + h[k + 1] * u + h[k + n] * v
     : h[k + n + 1] * (u + v - 1) + h[k + 1] * (1 - v) + h[k + n] * (1 - u)
 }
-export function roadHeight(g: Grade, s: Strip, x: number, z: number, t: number) {
+export function roadHeight(g: Grade, s: Strip, x: number, z: number, _t: number) {
   if (!s.road.kind) return gradeAt(g, x, z) + rise(s)
   const lateral = (z - s.b) * s.dx - (x - s.a) * s.dz
   const station = chainage(s, (x - s.a) * s.dx + (z - s.b) * s.dz, lateral)
@@ -108,10 +140,14 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     name = '',
     nearest: Strip | undefined,
     d = Infinity
+  const p: Closest = { dist: 0, t: 0, x: 0, z: 0, lateral: 0 }
   for (const s of index.near(x, z)) {
     if (car && s.road.tier < 0) continue
-    const p = closest(s, x, z)
+    closestInto(s, x, z, p)
     const off = p.dist - s.road.width / 2
+    // Every remaining score term is >= 0 except the final -1/0.15, so a
+    // candidate already at best + 1 cannot win; skip its height lookup.
+    if (off - 1 >= best) continue
     const h = roadHeight(g, s, x, z, p.t)
     // Keep drivers on their own deck at a grade-separated crossing.
     const penalty = Number.isFinite(reference)
@@ -134,10 +170,11 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     d = p.dist
     nearest = s
     name = s.road.name
-    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && walkWidth(s, p.lateral) > 0
+    const width = walkWidth(s, p.lateral)
+    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && width > 0
     ground =
       h +
-      (!parking && off > 0 && off <= walkWidth(s, p.lateral)
+      (!parking && off > 0 && off <= width
         ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off)
         : 0)
   }

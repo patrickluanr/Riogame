@@ -1,5 +1,6 @@
-export type Shop = [number, number, string, string]
-export function branding([, , name, kind]: Shop): [number, number] {
+// Serialised shop row from lojas.bin: world position, display name, OSM kind.
+export type Shop = [x: number, z: number, name: string, kind: string]
+export function branding([, , name, kind]: Shop): [background: number, foreground: number] {
   const n = name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

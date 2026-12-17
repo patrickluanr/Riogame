@@ -2,7 +2,7 @@
 // workers. Tiles use the same 2 km, 40-column grid as data.ts: zone()
 // maps world x/z (origin offset -40000/-24000) to a tile id. Road.kind
 // is 0 surface, 1 bridge, -1 tunnel; tier < 0 is paths, not carriageways.
-import { fetchJson, file, read } from './data'
+import { fetchJson, file, read, retryable, RETRY_COOLDOWN_MS } from './data'
 export interface Road {
   id: number
   name: string
@@ -17,16 +17,34 @@ export interface Road {
   walks?: number
   noPark?: number
   footway?: boolean
-  controls?: number[][]
-  portals?: [number, number]
+  controls?: [x: number, z: number, kind: number, dir: number][]
+  portals?: [start: number, end: number]
   joinStart?: boolean
   joinEnd?: boolean
   points: number[]
 }
-export type Fixture = [number, number, number]
-type Raw = [number, string, number, number, number, number, number, number[]]
+export type Fixture = [x: number, z: number, kind: number]
+// Serialised route row from a routes tile: one/lane flags are 0/1 numbers,
+// width is the surveyed carriageway width (0 when unsurveyed), points is a
+// flat [x, z, x, z, ...] polyline.
+type Raw = [
+  id: number,
+  name: string,
+  tier: number,
+  lanes: number,
+  one: number,
+  width: number,
+  kind: number,
+  points: number[],
+]
+// Tile grid: 2 km squares, 40 columns, NW world corner at
+// (GRID_WEST, GRID_NORTH). These are grid offsets, not world clamps.
+const GRID_WEST = -40000,
+  GRID_NORTH = -24000,
+  TILE = 2000,
+  COLUMNS = 40
 export const zone = (x: number, z: number) =>
-  Math.floor((x + 40000) / 2000) + 40 * Math.floor((z + 24000) / 2000)
+  Math.floor((x - GRID_WEST) / TILE) + COLUMNS * Math.floor((z - GRID_NORTH) / TILE)
 export const bound = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 // Seeded Park-Miller generator. World content must derive from rng(seed),
 // never Math.random, so rebuilds and workers agree on placement.
@@ -74,7 +92,7 @@ export function soften(v: number[], fixed?: Set<number>) {
   out.push(...v.slice(-2))
   return out
 }
-type IndexedRoad = Road & { bounds: number[] }
+type IndexedRoad = Road & { bounds: [left: number, top: number, right: number, bottom: number] }
 function indexTile(rows: Raw[]) {
   const anchors = new Set<number>(),
     seen = new Set<number>()
@@ -134,13 +152,24 @@ export interface Segment {
   end: number
   phase?: number
 }
-export function closest(s: Segment, x: number, z: number) {
+export type Closest = { dist: number; t: number; x: number; z: number; lateral: number }
+// Scratch-filling variant for per-candidate loops (locate, nearest, site):
+// callers must consume the fields before the next call reuses the object.
+export function closestInto(s: Segment, x: number, z: number, out: Closest) {
   const d = bound((x - s.a) * s.dx + (z - s.b) * s.dz, 0, s.length)
   const ex = x - s.a - s.dx * d,
     ez = z - s.b - s.dz * d
-  return { dist: Math.hypot(ex, ez), t: d / s.length, x: x - ex, z: z - ez, lateral: ez * s.dx - ex * s.dz }
+  out.dist = Math.hypot(ex, ez)
+  out.t = d / s.length
+  out.x = x - ex
+  out.z = z - ez
+  out.lateral = ez * s.dx - ex * s.dz
+  return out
 }
-export const at = (s: Segment, d: number, side: number) =>
+export function closest(s: Segment, x: number, z: number): Closest {
+  return closestInto(s, x, z, { dist: 0, t: 0, x: 0, z: 0, lateral: 0 })
+}
+export const at = (s: Segment, d: number, side: number): readonly [x: number, z: number] =>
   [s.a + s.dx * d - s.dz * side, s.b + s.dz * d + s.dx * side] as const
 // Limit only the short, inside radius. Truncating the outside edges of
 // adjacent short chords independently opens a wedge of missing asphalt.
@@ -237,6 +266,7 @@ export function appendSegments(segments: Segment[], road: Road, x: number, z: nu
     const start = k > 2 ? miter(a - v[k - 4], b - v[k - 3]) : 0
     const end = k < v.length - 2 ? miter(v[k + 2] - v[k], v[k + 3] - v[k + 1]) : 0
     const count = Math.ceil(length / 65)
+    const probe: Closest = { dist: 0, t: 0, x: 0, z: 0, lateral: 0 }
     for (let step = 0; step < count; step++) {
       const t = step / count
       const s = {
@@ -250,58 +280,104 @@ export function appendSegments(segments: Segment[], road: Road, x: number, z: nu
         start: step ? 0 : start,
         end: step === count - 1 ? end : 0,
       }
-      if (closest(s, x, z).dist < radius) segments.push(s)
+      if (closestInto(s, x, z, probe).dist < radius) segments.push(s)
     }
     offset += length
   }
 }
-// Tile promises are cached (FIFO, 24); a failed tile load stays failed
-// for the session rather than retrying on every refresh.
+// Tile promises are cached (LRU, 24) and double as in-flight dedupe.
+// Catalogue promises use data.ts retryable(): reset on reject with a
+// 10 s negative-cache cooldown — one transient failure must neither
+// disable roads for the session nor become a per-frame request storm.
+// A failed tile entry is kept for the same cooldown (callers re-throw
+// the same rejection, no network), then dropped so a later refresh
+// retries it for real.
 export class Roads {
-  private details = read('data/streetscape.bin').then(
-    (buf) =>
-      JSON.parse(new TextDecoder().decode(buf)) as Record<number, [number, number, number, number[][]]>,
+  private details = retryable(() =>
+    read('data/streetscape.bin').then(
+      (buf) =>
+        JSON.parse(new TextDecoder().decode(buf)) as Record<
+          number,
+          [
+            surface: number,
+            walks: number,
+            noPark: number,
+            controls: [x: number, z: number, kind: number, dir: number][],
+          ]
+        >,
+    ),
   )
-  private speed: Promise<Record<number, number>> = read('data/limites.bin').then((buf) =>
-    JSON.parse(new TextDecoder().decode(buf)),
+  private speed = retryable(() =>
+    read('data/limites.bin').then(
+      (buf) => JSON.parse(new TextDecoder().decode(buf)) as Record<number, number>,
+    ),
   )
-  private excluded: Promise<Set<number>> = fetchJson<number[]>('data/overlaps.json').then(
-    (list) => new Set(list),
+  private excluded = retryable(() =>
+    fetchJson<number[]>('data/overlaps.json').then((list) => new Set(list)),
   )
   files = new Map<number, Promise<[IndexedRoad[], Fixture[]]>>()
-  valid: Promise<Set<number>> = fetchJson<number[]>('data/routes.json').then((a) => new Set(a))
+  private failedTiles = new Map<number, number>()
+  private valid = retryable(() => fetchJson<number[]>('data/routes.json').then((a) => new Set(a)))
   async tile(id: number): Promise<[IndexedRoad[], Fixture[]]> {
-    if (!(await this.valid).has(id)) return [[], []]
-    if (!this.files.has(id)) {
-      if (this.files.size > 24) this.files.delete(this.files.keys().next().value!)
-      this.files.set(
-        id,
-        Promise.all([read(file('routes', id)), this.excluded, this.speed, this.details]).then(
-          ([buf, excluded, speed, details]) => {
-            const [rows, items]: [Raw[], Fixture[]] = JSON.parse(new TextDecoder().decode(buf))
-            const ways = indexTile(rows.filter((row) => !excluded.has(row[0])))
-            for (const road of ways) {
-              if (speed[road.id]) road.speedLimit = speed[road.id]
-              const row = details[road.id]
-              if (row) {
-                road.surface = row[0]
-                road.walks = row[1]
-                road.noPark = row[2]
-                if (row[3].length) road.controls = row[3]
-              }
-            }
-            return [ways, items]
-          },
-        ),
-      )
+    if (!(await this.valid()).has(id)) return [[], []]
+    const hit = this.files.get(id)
+    if (hit) {
+      const failedAt = this.failedTiles.get(id)
+      if (!failedAt || Date.now() - failedAt < RETRY_COOLDOWN_MS) {
+        this.files.delete(id)
+        this.files.set(id, hit)
+        return hit
+      }
+      // Cooldown over: drop the negative entry and retry for real.
+      this.files.delete(id)
+      this.failedTiles.delete(id)
     }
-    return this.files.get(id)!
+    if (this.files.size > 24) {
+      const evicted = this.files.keys().next().value!
+      this.files.delete(evicted)
+      this.failedTiles.delete(evicted)
+    }
+    const loading = Promise.all([
+      read(file('routes', id)),
+      this.excluded(),
+      this.speed(),
+      this.details(),
+    ]).then(([buf, excluded, speed, details]) => {
+      const [rows, items]: [Raw[], Fixture[]] = JSON.parse(new TextDecoder().decode(buf))
+      const ways = indexTile(rows.filter((row) => !excluded.has(row[0])))
+      for (const road of ways) {
+        if (speed[road.id]) road.speedLimit = speed[road.id]
+        const row = details[road.id]
+        if (row) {
+          road.surface = row[0]
+          road.walks = row[1]
+          road.noPark = row[2]
+          if (row[3].length) road.controls = row[3]
+        }
+      }
+      return [ways, items] as [IndexedRoad[], Fixture[]]
+    })
+    this.files.set(id, loading)
+    loading.then(
+      () => this.failedTiles.delete(id),
+      () => {
+        // Negative-cache for the cooldown; tile() drops and retries
+        // after it. Identity check: an evicted/replaced entry must not
+        // mark its successor as failed.
+        if (this.files.get(id) === loading) this.failedTiles.set(id, Date.now())
+      },
+    )
+    return loading
   }
   async local(x: number, z: number, radius: number) {
     const requests = []
-    for (let i = Math.floor((x - radius + 40000) / 2000); i <= Math.floor((x + radius + 40000) / 2000); i++)
-      for (let j = Math.floor((z - radius + 24000) / 2000); j <= Math.floor((z + radius + 24000) / 2000); j++)
-        requests.push(this.tile(j * 40 + i))
+    const i0 = Math.floor((x - radius - GRID_WEST) / TILE),
+      i1 = Math.floor((x + radius - GRID_WEST) / TILE),
+      j0 = Math.floor((z - radius - GRID_NORTH) / TILE),
+      j1 = Math.floor((z + radius - GRID_NORTH) / TILE)
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++)
+        requests.push(this.tile(j * COLUMNS + i))
     // The same way can arrive from several tiles; dedupe by road id so
     // its segments (and any traffic on them) are built only once.
     const seen = new Set<number>(),
@@ -325,9 +401,10 @@ export class Roads {
       const { segments } = await this.local(x, z, r)
       let best = Infinity,
         hit
+      const test: Closest = { dist: 0, t: 0, x: 0, z: 0, lateral: 0 }
       for (const s of segments) {
         if (s.road.tier < 1 || s.road.kind < 0) continue
-        const test = closest(s, x, z)
+        closestInto(s, x, z, test)
         const score = test.dist + (6 - s.road.tier) * (r === 360 ? 11 : 3) + (s.road.name ? 0 : 40)
         if (score < best) {
           best = score

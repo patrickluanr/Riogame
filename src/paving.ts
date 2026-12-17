@@ -271,7 +271,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           })
     }
     const zebra = (d: number, center: number) => Math.round(bound(0.5 + (d - center) / 20, 0, 1) * 255)
-    const paint = (x: number, z: number, d: number, center: number) => {
+    const paint = (d: number, center: number) => {
       if (patch.corner) return lane
       let coverage = 1
       for (const other of nearby) {
@@ -317,7 +317,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           y(x, z),
           z,
           material === 10
-            ? paint(x, z, d, center)
+            ? paint(d, center)
             : lines && material === 13
               ? 0xffff00 + zebra(d, center)
               : 0xffffff,

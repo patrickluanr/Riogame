@@ -1,12 +1,12 @@
 import * as T from 'three'
 import type { Avenue } from './avenue'
-import { lanePoint, along, closest, bound, rng } from './roads'
+import { lanePoint, along, closest, closestInto, bound, rng, type Closest } from './roads'
 import { type Strip, walkWidth, waterfront, promenade, roadIndex } from './surface'
 import { atmosphere } from './shaders'
 
 // Original adult silhouettes in meters. Local -Z faces the direction of travel.
 // A ring stores height, half width, half depth and fore/aft offset.
-type Ring = [number, number, number, number?]
+type Ring = [height: number, halfWidth: number, halfDepth: number, foreAft?: number]
 const skin = 0,
   hair = 1,
   shirt = 2,
@@ -470,13 +470,16 @@ const point = new T.Vector3(),
 const up = new T.Vector3(0, 1, 0)
 const near = (x: number, z: number, u: number, v: number, d: number) => (x - u) ** 2 + (z - v) ** 2 < d * d
 
-type Place = { x: number; y: number; z: number; heading: number }
+// seg is the strip the place was resolved on; walkers keep it as a hint so
+// the next site() call need not rescan the whole path (cleared on refresh,
+// when path strip objects are replaced).
+type Place = { x: number; y: number; z: number; heading: number; seg?: Strip }
 type Walker = Place & {
   path: Strip[]
   side: number
   station: number
   style: number
-  palette: number[]
+  palette: [complexion: number, top: number, pants: number, hair: number]
   height: number
   build: number
   heading: number
@@ -487,7 +490,8 @@ type Walker = Place & {
   rest: number
   phase: number
 }
-function pose(phase: number, gain: number, shift: number) {
+type Pose = { hip: number; shin: number; toe: number }
+function pose(phase: number, gain: number, shift: number, out: Pose) {
   const swing = Math.max(0, phase * 2 - 1)
   // During support the foot moves backward exactly as fast as the body
   // advances. The opposite foot swings forward on a smooth cubic return.
@@ -498,14 +502,18 @@ function pose(phase: number, gain: number, shift: number) {
   const pitch = Math.atan2(-z, y)
   const hip = pitch + Math.acos(bound((span * span + 0.397 ** 2 - 0.38 ** 2) / (2 * span * 0.397), -1, 1))
   const shin = pitch - Math.acos(bound((span * span + 0.38 ** 2 - 0.397 ** 2) / (2 * span * 0.38), -1, 1))
-  return { hip, shin, toe: -lift * 2.28 }
+  out.hip = hip
+  out.shin = shin
+  out.toe = -lift * 2.28
+  return out
 }
-function writeColor(mesh: T.InstancedMesh, key: string, index: number, hex: number) {
-  mesh.geometry
-    .getAttribute(key)
-    .setXYZ(index, (hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255)
+function writeColor(attribute: T.InstancedBufferAttribute, index: number, hex: number) {
+  attribute.setXYZ(index, (hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255)
 }
-function stamp(mesh: T.InstancedMesh, w: Walker) {
+const poseA: Pose = { hip: 0, shin: 0, toe: 0 },
+  poseB: Pose = { hip: 0, shin: 0, toe: 0 }
+// attrs follows the `dynamic` order: legs, motion, then the four colours.
+function stamp(mesh: T.InstancedMesh, attrs: T.InstancedBufferAttribute[], w: Walker) {
   const i = mesh.count++
   rot.setFromAxisAngle(up, -w.yaw)
   model.compose(point.set(w.x, w.y + 0.007, w.z), rot, size.set(w.height * w.build, w.height, w.height))
@@ -513,14 +521,14 @@ function stamp(mesh: T.InstancedMesh, w: Walker) {
   const gain = bound(w.velocity / w.speed, 0, 1)
   const cycle = 2 * Math.PI * w.phase
   const shift = -0.022 - gain * (0.018 + 0.027 * Math.cos(2 * cycle))
-  const a = pose(w.phase, gain, shift),
-    b = pose((w.phase + 0.5) % 1, gain, shift)
-  mesh.geometry.getAttribute('legs').setXYZW(i, a.hip, a.shin, b.hip, b.shin)
-  mesh.geometry.getAttribute('motion').setXYZW(i, shift, 0.346 * gain * Math.cos(cycle), a.toe, b.toe)
-  writeColor(mesh, 'complexion', i, w.palette[0])
-  writeColor(mesh, 'topColor', i, w.palette[1])
-  writeColor(mesh, 'pantsColor', i, w.palette[2])
-  writeColor(mesh, 'hairColor', i, w.palette[3])
+  const a = pose(w.phase, gain, shift, poseA),
+    b = pose((w.phase + 0.5) % 1, gain, shift, poseB)
+  attrs[0].setXYZW(i, a.hip, a.shin, b.hip, b.shin)
+  attrs[1].setXYZW(i, shift, 0.346 * gain * Math.cos(cycle), a.toe, b.toe)
+  writeColor(attrs[2], i, w.palette[0])
+  writeColor(attrs[3], i, w.palette[1])
+  writeColor(attrs[4], i, w.palette[2])
+  writeColor(attrs[5], i, w.palette[3])
 }
 const dynamic = ['legs', 'motion', 'complexion', 'topColor', 'pantsColor', 'hairColor']
 
@@ -528,6 +536,7 @@ export class Pedestrians {
   group = new T.Group()
   enabled = true
   private styles: T.InstancedMesh[] = []
+  private styleAttrs: T.InstancedBufferAttribute[][] = []
   private contacts: T.InstancedMesh
   private agents: Walker[] = []
   private last?: Strip[]
@@ -538,13 +547,17 @@ export class Pedestrians {
     const material = new T.ShaderMaterial({ uniforms: avenue.city.shared, vertexShader, fragmentShader })
     for (let k = 0; k < 8; k++) {
       const geometry = silhouette(k % 4, k >= 4)
+      const attrs: T.InstancedBufferAttribute[] = []
       for (const key of dynamic) {
         const n = key === 'legs' || key === 'motion' ? 4 : 3
-        geometry.setAttribute(
-          key,
-          new T.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(T.DynamicDrawUsage),
-        )
+        const attribute = new T.InstancedBufferAttribute(
+          new Float32Array(capacity * n),
+          n,
+        ).setUsage(T.DynamicDrawUsage)
+        geometry.setAttribute(key, attribute)
+        attrs.push(attribute)
       }
+      this.styleAttrs.push(attrs)
       const mesh = new T.InstancedMesh(geometry, material, capacity)
       mesh.count = 0
       mesh.frustumCulled = false
@@ -601,21 +614,32 @@ export class Pedestrians {
 
   // Candidate positions follow the same miter as each pavement strip. Reject
   // crossing roads, bicycle lanes, street fixtures and occupied footprints.
-  private site(path: Strip[], station: number, side: number): Place | undefined {
-    const s = path.find((v) => station >= v.offset && station <= v.offset + v.length)
+  private probe: Closest = { dist: 0, t: 0, x: 0, z: 0, lateral: 0 }
+  private site(path: Strip[], station: number, side: number, hint?: Strip): Place | undefined {
+    // A walker moves centimetres per frame, so its current strip almost
+    // always still contains the station; only rescan the path on a miss.
+    // The hint is validated against the path's road so a stale strip from
+    // before a refresh can never resolve a place.
+    const s =
+      hint &&
+      hint.road.id === path[0]?.road.id &&
+      station > hint.offset &&
+      station <= hint.offset + hint.length
+        ? hint
+        : path.find((v) => station >= v.offset && station <= v.offset + v.length)
     if (!s) return
     const d = station - s.offset
     const [x, z] = lanePoint(s, d, side)
     const a = this.avenue
     if (a.blocked(x, z, 0.415) || a.traffic.blocked(x, z, 0.5)) return
     for (const street of this.index.near(x, z)) {
-      if (closest(street, x, z).dist < street.road.width * 0.5 + 0.41) return
+      if (closestInto(street, x, z, this.probe).dist < street.road.width * 0.5 + 0.41) return
     }
     const surface = a.locate(x, z, false)
     if (surface.nearest?.road.tier && surface.nearest.road.tier > 0 && surface.off < 0.31) return
     if (surface.nearest?.road.id !== s.road.id || surface.ground < 0.25) return
     if (s.road.tier >= 0 && (surface.off < 0.4 || surface.off > walkWidth(s) - 0.2)) return
-    return { x, z, y: surface.ground, heading: along(s) }
+    return { x, z, y: surface.ground, heading: along(s), seg: s }
   }
   private refresh(x: number, z: number) {
     const paths = new Map<number, Strip[]>()
@@ -639,6 +663,7 @@ export class Pedestrians {
       const p = this.site(path, w.station, w.side)
       if (!p) return false
       w.path = path
+      w.seg = p.seg
       w.y = p.y
       return true
     })
@@ -731,7 +756,7 @@ export class Pedestrians {
       } else {
         w.velocity = Math.min(w.speed, w.velocity + dt0 * 3.4)
         const ds = w.velocity * dt0
-        const next = this.site(w.path, w.station + ds * w.sign, w.side)
+        const next = this.site(w.path, w.station + ds * w.sign, w.side, w.seg)
         if (
           !next ||
           Math.abs(next.y - w.y) > 0.21 ||
@@ -751,15 +776,17 @@ export class Pedestrians {
       w.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt0 * 7.7))
       // A fast vehicle can reach a sidewalk faster than an agent can turn.
       if (distance < (car ? 2.92 : 0.87) || distance > 125) continue
-      stamp(this.styles[w.style + (distance < 32 ? 0 : 4)], w)
+      const styleIndex = w.style + (distance < 32 ? 0 : 4)
+      stamp(this.styles[styleIndex], this.styleAttrs[styleIndex], w)
       model.compose(point.set(w.x, w.y + 0.024, w.z), rot, size.set(0.77, 1, 1.03))
       this.contacts.setMatrixAt(this.contacts.count++, model)
     }
-    for (const mesh of this.styles) {
+    for (let k = 0; k < this.styles.length; k++) {
+      const mesh = this.styles[k]
       mesh.visible = mesh.count > 0
       if (mesh.visible) {
         mesh.instanceMatrix.needsUpdate = true
-        for (const key of dynamic) mesh.geometry.getAttribute(key).needsUpdate = true
+        for (const attribute of this.styleAttrs[k]) attribute.needsUpdate = true
       }
     }
     this.contacts.visible = this.contacts.count > 0
