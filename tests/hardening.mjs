@@ -1,1 +1,262 @@
-aW1wb3J0ICcuL2Jvb3RzdHJhcC5tanMnCmltcG9ydCB0ZXN0IGZyb20gJ25vZGU6dGVzdCcKaW1wb3J0IGFzc2VydCBmcm9tICdub2RlOmFzc2VydC9zdHJpY3QnCmltcG9ydCB7IHJlYWRGaWxlU3luYywgcmVhZGRpclN5bmMgfSBmcm9tICdub2RlOmZzJwppbXBvcnQgeyBnemlwU3luYyB9IGZyb20gJ25vZGU6emxpYicKCmNvbnN0IHsgYXNzZXQsIGNlbGxOYW1lLCBmaWxlLCBmZXRjaEpzb24sIHJlYWQgfSA9IGF3YWl0IGltcG9ydCgnLi4vc3JjL2RhdGEudHMnKQpjb25zdCB7IHRvV29ybGQsIHRvR2VvZ3JhcGhpYywgZ2FtZSB9ID0gYXdhaXQgaW1wb3J0KCcuLi9zcmMvZ2FtZS50cycpCmNvbnN0IHsgYm9keSwgY2FyQm9keSwgdG91Y2hlcywgb3ZlcmxhcHMsIGNyb3NzZXMgfSA9IGF3YWl0IGltcG9ydCgnLi4vc3JjL2NvbGxpc2lvbi50cycpCgovLyAtLS0gYXNzZXQoKTogaWRlbXBvdGVuY2UgYW5kIGRhdGEtdmVyc2lvbiBzdGFtcCAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KCnRlc3QoJ2Fzc2V0KCkgaXMgaWRlbXBvdGVudCBhbmQgc3RhbXBzIGRhdGEvbWF0ZXJpYWxzIHdpdGggYSB2ZXJzaW9uJywgKCkgPT4gewogIGZvciAoY29uc3QgcCBvZiBbJ2RhdGEvYnVpbGRpbmdzLzFfMi5iaW4nLCAnbWF0ZXJpYWxzL3NreS5qcGcnLCAnL2RhdGEvcmVnaW9uLmpzb24nXSkgewogICAgYXNzZXJ0LmVxdWFsKGFzc2V0KGFzc2V0KHApKSwgYXNzZXQocCksIGBhc3NldCBub3QgaWRlbXBvdGVudCBmb3IgJHtwfWApCiAgfQogIC8vIEluIE5vZGUgdGhlcmUgaXMgbm8gaW1wb3J0Lm1ldGEuZW52LCBzbyB0aGUgc3RhbXAgbWF5IGJlIGFic2VudCBoZXJlOwogIC8vIHdoZW4gcHJlc2VudCBpdCBtdXN0IGJlIGEgc2luZ2xlID92PSBwYXJhbWV0ZXIsIG5ldmVyIGRvdWJsZWQuCiAgY29uc3Qgc3RhbXBlZCA9IGFzc2V0KCdkYXRhL2J1aWxkaW5ncy8xXzIuYmluJykKICBhc3NlcnQub2soKHN0YW1wZWQubWF0Y2goL1w/dj0vZykgPz8gW10pLmxlbmd0aCA8PSAxLCBzdGFtcGVkKQogIGFzc2VydC5lcXVhbChhc3NldChmaWxlKCdidWlsZGluZ3MnLCA0MSkpLCBmaWxlKCdidWlsZGluZ3MnLCA0MSkpCn0pCgp0ZXN0KCdkYXRhIHZlcnNpb24gc3RhbXAgaXMgd2lyZWQgdGhyb3VnaCB2aXRlIGRlZmluZSBpbnRvIGRhdGEudHMnLCAoKSA9PiB7CiAgY29uc3Qgdml0ZSA9IHJlYWRGaWxlU3luYygndml0ZS5jb25maWcuanMnLCAndXRmOCcpCiAgYXNzZXJ0Lm1hdGNoKHZpdGUsIC9WSVRFX0RBVEFfVkVSU0lPTi8pCiAgY29uc3QgZGF0YSA9IHJlYWRGaWxlU3luYygnc3JjL2RhdGEudHMnLCAndXRmOCcpCiAgYXNzZXJ0Lm1hdGNoKGRhdGEsIC9WSVRFX0RBVEFfVkVSU0lPTi8sICdzcmMvZGF0YS50cyBtdXN0IHJlYWQgdGhlIHZlcnNpb24gZGVmaW5lJykKfSkKCnRlc3QoJ2NlbGxOYW1lL2ZpbGUgdGlsZSBuYW1pbmcnLCAoKSA9PiB7CiAgYXNzZXJ0LmVxdWFsKGNlbGxOYW1lKDApLCAnMF8wJykKICBhc3NlcnQuZXF1YWwoY2VsbE5hbWUoNDEpLCAnMV8xJykKICBhc3NlcnQuZXF1YWwoY2VsbE5hbWUoNDAgKiAyMyArIDM5KSwgJzM5XzIzJykKICBhc3NlcnQub2soZmlsZSgnbGFuZCcsIDQxKS5lbmRzV2l0aCgnZGF0YS9sYW5kLzFfMS5iaW4nKSB8fCBmaWxlKCdsYW5kJywgNDEpLmluY2x1ZGVzKCdkYXRhL2xhbmQvMV8xLmJpbj92PScpKQogIGFzc2VydC5vayhmaWxlKCdjb2xvcicsIDQxLCAnd2VicCcpLmluY2x1ZGVzKCdkYXRhL2NvbG9yLzFfMS53ZWJwJykpCn0pCgovLyAtLS0gZ2FtZS50czogY29vcmRpbmF0ZSByb3VuZC10cmlwIGFuZCBOYU4gZ3VhcmQgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KCnRlc3QoJ2Nvb3JkaW5hdGUgcm91bmQtdHJpcCBsYXQvbG9uIC0+IHdvcmxkIC0+IGxhdC9sb24nLCAoKSA9PiB7CiAgLy8gQ29wYWNhYmFuYSwgQ2VudHJvLCBHYWxlYW8taXNoIHBvaW50cyBpbnNpZGUgdGhlIG1hcCBib3VuZHMuCiAgZm9yIChjb25zdCBbbGF0LCBsb25dIG9mIFsKICAgIFstMjIuOTcxMSwgLTQzLjE4MjJdLAogICAgWy0yMi45MDY4LCAtNDMuMTcyOV0sCiAgICBbLTIyLjgwOTksIC00My4yNTA1XSwKICAgIFstMjMuMCwgLTQzLjRdLAogIF0pIHsKICAgIGNvbnN0IHcgPSB0b1dvcmxkKGxhdCwgbG9uKQogICAgYXNzZXJ0Lm9rKE1hdGguYWJzKHcueCkgPCA0MDAwMCAmJiBNYXRoLmFicyh3LnopIDwgMjQwMDAsIGBvdXRzaWRlIG1hcCAke2xhdH0sJHtsb259YCkKICAgIGNvbnN0IGJhY2sgPSB0b0dlb2dyYXBoaWMody54LCB3LnopCiAgICBhc3NlcnQub2soTWF0aC5hYnMoYmFjay5sYXRpdHVkZSAtIGxhdCkgPCAxZS02LCBgJHtiYWNrLmxhdGl0dWRlfSB2cyAke2xhdH1gKQogICAgYXNzZXJ0Lm9rKE1hdGguYWJzKGJhY2subG9uZ2l0dWRlIC0gbG9uKSA8IDFlLTYsIGAke2JhY2subG9uZ2l0dWRlfSB2cyAke2xvbn1gKQogIH0KfSkKCnRlc3QoJ3Jpby5lbnRlciByZWplY3RzIE5hTi9JbmZpbml0eSBjb29yZGluYXRlcyBpbnN0ZWFkIG9mIHBvaXNvbmluZyBzdGF0ZScsIGFzeW5jICgpID0+IHsKICBsZXQgZW50ZXJlZCA9IGZhbHNlCiAgY29uc3Qgd29ybGQgPSB7CiAgICBzY2VuZToge30sCiAgICBjYW1lcmE6IHt9LAogICAgcmVuZGVyZXI6IHt9LAogICAgY2l0eTogeyByZWFkeTogdHJ1ZSwgZ3JvdW5kOiAoKSA9PiAwLCBjZWxsczogbmV3IE1hcCgpIH0sCiAgICBwaWxvdDogewogICAgICB2aWV3OiB7IHg6IDAsIHk6IDAsIHo6IDAgfSwKICAgICAgZ3JvdW5kOiB7CiAgICAgICAgYXZlbnVlOiB7IHJlYWR5OiBmYWxzZSwgY2VudGVyOiB7IHg6IDAsIHk6IDAgfSB9LAogICAgICAgIHBvczogeyB4OiAwLCB5OiAwLCB6OiAwIH0sCiAgICAgICAgbW9kZTogJ2RyaXZlJywKICAgICAgICB5YXc6IDAsCiAgICAgICAgc3BlZWQ6IDAsCiAgICAgICAgZ2VhcjogMSwKICAgICAgICBmbHlpbmc6IGZhbHNlLAogICAgICAgIGRyaXZpbmc6IHRydWUsCiAgICAgICAgaG9vZDogZmFsc2UsCiAgICAgICAgc3RyZWV0OiAnJywKICAgICAgICBlbnRlcjogYXN5bmMgKCkgPT4gewogICAgICAgICAgZW50ZXJlZCA9IHRydWUKICAgICAgICB9LAogICAgICB9LAogICAgfSwKICB9CiAgY29uc3QgcmlvID0gZ2FtZSh3b3JsZCkKICBhd2FpdCBhc3NlcnQucmVqZWN0cygoKSA9PiByaW8uZW50ZXIoJ2RyaXZlJywgTmFOLCAtNDMuMTgpLCBSYW5nZUVycm9yKQogIGF3YWl0IGFzc2VydC5yZWplY3RzKCgpID0+IHJpby5lbnRlcignZHJpdmUnLCAtMjIuOTcsIEluZmluaXR5KSwgUmFuZ2VFcnJvcikKICBhd2FpdCBhc3NlcnQucmVqZWN0cygoKSA9PiByaW8uZW50ZXIoJ2ZsaWdodCcsIE5hTiwgTmFOKSwgUmFuZ2VFcnJvcikKICBhc3NlcnQuZXF1YWwoZW50ZXJlZCwgZmFsc2UsICdncm91bmQuZW50ZXIgbXVzdCBub3QgcnVuIGZvciBpbnZhbGlkIGNvb3JkaW5hdGVzJykKICBhd2FpdCByaW8uZW50ZXIoJ2RyaXZlJywgLTIyLjk3MTEsIC00My4xODIyKQogIGFzc2VydC5lcXVhbChlbnRlcmVkLCB0cnVlKQp9KQoKLy8gLS0tIGNvbGxpc2lvbi50cyBlZGdlIGNhc2VzIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQoKdGVzdCgnb3ZlcmxhcHM6IHRvdWNoaW5nIGNvdW50cywgc2VwYXJhdGlvbiBhbmQgcGFkIGJlaGF2ZScsICgpID0+IHsKICBjb25zdCBhID0gYm9keSgwLCAwLCAwLCAxLCAyKQogIGFzc2VydC5lcXVhbChvdmVybGFwcyhhLCBib2R5KDAsIDAsIDAsIDEsIDIpKSwgdHJ1ZSwgJ2lkZW50aWNhbCBib2RpZXMgb3ZlcmxhcCcpCiAgYXNzZXJ0LmVxdWFsKG92ZXJsYXBzKGEsIGJvZHkoMiwgMCwgMCwgMSwgMikpLCB0cnVlLCAnZWRnZXMgZXhhY3RseSB0b3VjaGluZyBvdmVybGFwJykKICBhc3NlcnQuZXF1YWwob3ZlcmxhcHMoYSwgYm9keSgyLjAxLCAwLCAwLCAxLCAyKSksIGZhbHNlLCAnanVzdCBzZXBhcmF0ZWQnKQogIGFzc2VydC5lcXVhbChvdmVybGFwcyhhLCBib2R5KDIuMDEsIDAsIDAsIDEsIDIpLCAwLjAyKSwgdHJ1ZSwgJ3BhZCBicmlkZ2VzIHRoZSBnYXAnKQogIGFzc2VydC5lcXVhbChvdmVybGFwcyhhLCBib2R5KDAsIDQuMDEsIDAsIDEsIDIpKSwgZmFsc2UsICdzZXBhcmF0ZWQgYWxvbmcgbGVuZ3RoJykKICAvLyBSb3RhdGVkIDkwIGRlZ3JlZXM6IGhhbGYgZXh0ZW50cyBzd2FwIHJvbGVzLgogIGNvbnN0IHIgPSBib2R5KDAsIDAsIE1hdGguUEkgLyAyLCAxLCAyKQogIGFzc2VydC5lcXVhbChvdmVybGFwcyhhLCBib2R5KDAsIDIuOSwgTWF0aC5QSSAvIDIsIDEsIDIpKSwgdHJ1ZSwgJ3JvdGF0ZWQgd2lkdGggZmFjZXMgeicpCiAgYXNzZXJ0LmVxdWFsKG92ZXJsYXBzKGEsIGJvZHkoMCwgMy4xLCBNYXRoLlBJIC8gMiwgMSwgMikpLCBmYWxzZSkKICBhc3NlcnQuZXF1YWwob3ZlcmxhcHMociwgYm9keSgzLjksIDAsIE1hdGguUEkgLyAyLCAxLCAyKSksIHRydWUsICdyb3RhdGVkIGxlbmd0aHMgZmFjZSB4JykKICBhc3NlcnQuZXF1YWwob3ZlcmxhcHMociwgYm9keSg0LjEsIDAsIE1hdGguUEkgLyAyLCAxLCAyKSksIGZhbHNlKQogIGFzc2VydC5lcXVhbChvdmVybGFwcyhjYXJCb2R5KDAsIDAsIDApLCBjYXJCb2R5KDMwLCAwLCAwKSksIGZhbHNlKQp9KQoKdGVzdCgndG91Y2hlczogY2lyY2xlIHZzIG9yaWVudGVkIGJveCwgY29ybmVyIGRpc3RhbmNlJywgKCkgPT4gewogIGNvbnN0IGEgPSBib2R5KDAsIDAsIDAsIDEsIDIpCiAgYXNzZXJ0LmVxdWFsKHRvdWNoZXMoYSwgMCwgMCwgMCksIHRydWUsICdjZW50cmUgaW5zaWRlJykKICBhc3NlcnQuZXF1YWwodG91Y2hlcyhhLCAxLjUsIDAsIDAuNSksIHRydWUsICdleGFjdGx5IGF0IHJhZGl1cycpCiAgYXNzZXJ0LmVxdWFsKHRvdWNoZXMoYSwgMS41MSwgMCwgMC41KSwgZmFsc2UpCiAgLy8gQ29ybmVyOiBkeCBiZXlvbmQgaGFsZldpZHRoIDAuMywgZHogYmV5b25kIGhhbGZMZW5ndGggMC40IC0+IGRpc3QgMC41LgogIGFzc2VydC5lcXVhbCh0b3VjaGVzKGEsIDEuMywgMi40LCAwLjUpLCB0cnVlKQogIGFzc2VydC5lcXVhbCh0b3VjaGVzKGEsIDEuMywgMi40LCAwLjQ5KSwgZmFsc2UpCn0pCgp0ZXN0KCdjcm9zc2VzOiB3YWxsIHNlZ21lbnQgdGhyb3VnaCwgYmVzaWRlLCBhbmQgY29udGFpbmluZyB0aGUgYm9keScsICgpID0+IHsKICBjb25zdCBhID0gYm9keSgwLCAwLCAwLCAxLCAyKQogIC8vIFNxdWFyZSByaW5nIGFyb3VuZCB0aGUgYm9keTogd2FsbHMgY3Jvc3MgdGhlIGJveC4KICBhc3NlcnQuZXF1YWwoY3Jvc3NlcyhhLCBbLTUsIC01LCA1LCAtNSwgNSwgNSwgLTUsIDVdKSwgZmFsc2UsICdyaW5nIGZhciBhd2F5LCBubyB3YWxsIHRocm91Z2ggYm94JykKICAvLyBXYWxsIHNlZ21lbnQgc3RyYWlnaHQgdGhyb3VnaCB0aGUgbWlkZGxlLgogIGFzc2VydC5lcXVhbChjcm9zc2VzKGEsIFstNSwgMCwgNSwgMCwgNSwgMTAsIC01LCAxMF0pLCB0cnVlKQogIC8vIFdhbGwganVzdCBvdXRzaWRlIHRoZSBoYWxmIHdpZHRoLgogIGFzc2VydC5lcXVhbChjcm9zc2VzKGEsIFsxLjEsIC01LCAxLjEsIDUsIDEwLCA1LCAxMCwgLTVdKSwgZmFsc2UpCiAgLy8gV2FsbCBleGFjdGx5IG9uIHRoZSBlZGdlLgogIGFzc2VydC5lcXVhbChjcm9zc2VzKGEsIFsxLCAtNSwgMSwgNSwgMTAsIDUsIDEwLCAtNV0pLCB0cnVlKQp9KQoKLy8gLS0tIGRhdGEudHMgZmFpbHVyZSBwYXRocyB3aXRoIHN0dWJiZWQgZmV0Y2ggLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQoKZnVuY3Rpb24gc3R1YkZldGNoKGhhbmRsZXIpIHsKICBjb25zdCBvcmlnaW5hbCA9IGdsb2JhbFRoaXMuZmV0Y2gKICBjb25zdCBjYWxscyA9IFtdCiAgZ2xvYmFsVGhpcy5mZXRjaCA9IGFzeW5jICh1cmwsIGluaXQpID0+IHsKICAgIGNhbGxzLnB1c2goeyB1cmw6IFN0cmluZyh1cmwpLCBpbml0IH0pCiAgICByZXR1cm4gaGFuZGxlcihjYWxscy5sZW5ndGgsIHVybCwgaW5pdCkKICB9CiAgcmV0dXJuIHsgY2FsbHMsIHJlc3RvcmU6ICgpID0+IChnbG9iYWxUaGlzLmZldGNoID0gb3JpZ2luYWwpIH0KfQoKdGVzdCgnZmV0Y2hKc29uOiA0MDQgcmVqZWN0cywgdHJhbnNpZW50IDUwMHMgcmV0cnkgdGhlbiBzdWNjZWVkJywgYXN5bmMgKCkgPT4gewogIGxldCBzID0gc3R1YkZldGNoKCgpID0+IG5ldyBSZXNwb25zZSgnbm9wZScsIHsgc3RhdHVzOiA0MDQgfSkpCiAgdHJ5IHsKICAgIGF3YWl0IGFzc2VydC5yZWplY3RzKCgpID0+IGZldGNoSnNvbignZGF0YS9taXNzaW5nLmpzb24nKSkKICB9IGZpbmFsbHkgewogICAgcy5yZXN0b3JlKCkKICB9CiAgcyA9IHN0dWJGZXRjaCgobikgPT4KICAgIG4gPCAzID8gbmV3IFJlc3BvbnNlKCdlcnInLCB7IHN0YXR1czogNTAzIH0pIDogUmVzcG9uc2UuanNvbih7IG9rOiB0cnVlIH0pLAogICkKICB0cnkgewogICAgYXNzZXJ0LmRlZXBFcXVhbChhd2FpdCBmZXRjaEpzb24oJ2RhdGEvZmxha3kuanNvbicpLCB7IG9rOiB0cnVlIH0pCiAgICBhc3NlcnQuZXF1YWwocy5jYWxscy5sZW5ndGgsIDMsICd0d28gZmFpbHVyZXMgdGhlbiBzdWNjZXNzJykKICB9IGZpbmFsbHkgewogICAgcy5yZXN0b3JlKCkKICB9Cn0pCgp0ZXN0KCdmZXRjaEpzb24vcmVhZCBwYXNzIGFuIGFib3J0IHNpZ25hbCAodGltZW91dCB3aXJpbmcpJywgYXN5bmMgKCkgPT4gewogIGNvbnN0IHMgPSBzdHViRmV0Y2goKCkgPT4gUmVzcG9uc2UuanNvbih7fSkpCiAgdHJ5IHsKICAgIGF3YWl0IGZldGNoSnNvbignZGF0YS94Lmpzb24nKQogICAgYXNzZXJ0Lm9rKHMuY2FsbHNbMF0uaW5pdD8uc2lnbmFsIGluc3RhbmNlb2YgQWJvcnRTaWduYWwsICdmZXRjaCBtdXN0IGNhcnJ5IGEgdGltZW91dCBzaWduYWwnKQogIH0gZmluYWxseSB7CiAgICBzLnJlc3RvcmUoKQogIH0KfSkKCnRlc3QoCiAgJ2ZldGNoSnNvbjogYSBodW5nIGNvbm5lY3Rpb24gaXMgYWJvcnRlZCBieSB0aGUgdGltZW91dCBhbmQgcmV0cmllZCwgdGhlbiByZWplY3RzJywKICB7IHRpbWVvdXQ6IDEwMDAwIH0sCiAgYXN5bmMgKCkgPT4gewogICAgLy8gZGF0YS50cyBhcm1zIGEgMTUgcyBkZWFkbGluZSBwZXIgYXR0ZW1wdCAoQWJvcnRTaWduYWwudGltZW91dCwgb3IgYW4KICAgIC8vIEFib3J0Q29udHJvbGxlciArIHNldFRpbWVvdXQgZmFsbGJhY2spIGFuZCByZXRyaWVzIHR3aWNlLiBXYWl0aW5nCiAgICAvLyB0aGF0IG91dCB3b3VsZCBhZGQgfjQ2IHMgdG8gdGhlIHN1aXRlLCBzbyBjb21wcmVzcyBvbmx5IHRoZSBjbG9jazoKICAgIC8vIHJlY29yZCB0aGUgZGVhZGxpbmUgZGF0YS50cyByZXF1ZXN0cywgdGhlbiBoYW5kIGJhY2sgYSBzaWduYWwgdGhhdAogICAgLy8gYWJvcnRzIGluIDUwIG1zOyBsaWtld2lzZSBzaHJpbmsgYW55ID49NSBzIHNldFRpbWVvdXQgKHRoZSBmYWxsYmFjawogICAgLy8gcGF0aCdzIGFib3J0IHRpbWVyKSB0byA1MCBtcy4gQmFja29mZiB0aW1lcnMgKDMwMC82MDAgbXMpIHJ1biBmb3IKICAgIC8vIHJlYWwuIFRoZSBmZXRjaCBzdHViIGl0c2VsZiBuZXZlciByZXNvbHZlcyDigJQgb25seSB0aGUgYWJvcnQgZW5kcyBpdCwKICAgIC8vIGV4YWN0bHkgbGlrZSBhIGh1bmcgY29ubmVjdGlvbiBpbiB0aGUgYnJvd3Nlci4KICAgIGNvbnN0IHJlYWxUaW1lb3V0U2lnbmFsID0gQWJvcnRTaWduYWwudGltZW91dAogICAgY29uc3QgcmVhbFNldFRpbWVvdXQgPSBnbG9iYWxUaGlzLnNldFRpbWVvdXQKICAgIGNvbnN0IGRlYWRsaW5lcyA9IFtdCiAgICBBYm9ydFNpZ25hbC50aW1lb3V0ID0gKG1zKSA9PiB7CiAgICAgIGRlYWRsaW5lcy5wdXNoKG1zKQogICAgICByZXR1cm4gcmVhbFRpbWVvdXRTaWduYWwuY2FsbChBYm9ydFNpZ25hbCwgNTApCiAgICB9CiAgICBnbG9iYWxUaGlzLnNldFRpbWVvdXQgPSAoZm4sIG1zLCAuLi5hcmdzKSA9PgogICAgICByZWFsU2V0VGltZW91dChmbiwgbXMgPj0gNTAwMCA/IDUwIDogbXMsIC4uLmFyZ3MpCiAgICBjb25zdCBzID0gc3R1YkZldGNoKAogICAgICAoX24sIF91cmwsIGluaXQpID0+CiAgICAgICAgbmV3IFByb21pc2UoKF9yZXNvbHZlLCByZWplY3QpID0+IHsKICAgICAgICAgIGNvbnN0IHNpZ25hbCA9IGluaXQ/LnNpZ25hbAogICAgICAgICAgYXNzZXJ0Lm9rKHNpZ25hbCBpbnN0YW5jZW9mIEFib3J0U2lnbmFsLCAnaHVuZyBmZXRjaCBtdXN0IGNhcnJ5IGEgdGltZW91dCBzaWduYWwnKQogICAgICAgICAgc2lnbmFsLmFkZEV2ZW50TGlzdGVuZXIoJ2Fib3J0JywgKCkgPT4gcmVqZWN0KHNpZ25hbC5yZWFzb24pLCB7IG9uY2U6IHRydWUgfSkKICAgICAgICB9KSwKICAgICkKICAgIGNvbnN0IHN0YXJ0ZWQgPSBEYXRlLm5vdygpCiAgICB0cnkgewogICAgICBhd2FpdCBhc3NlcnQucmVqZWN0cygoKSA9PiBmZXRjaEpzb24oJ2RhdGEvaHVuZy5qc29uJykpCiAgICB9IGZpbmFsbHkgewogICAgICBzLnJlc3RvcmUoKQogICAgICBBYm9ydFNpZ25hbC50aW1lb3V0ID0gcmVhbFRpbWVvdXRTaWduYWwKICAgICAgZ2xvYmFsVGhpcy5zZXRUaW1lb3V0ID0gcmVhbFNldFRpbWVvdXQKICAgIH0KICAgIGFzc2VydC5lcXVhbChzLmNhbGxzLmxlbmd0aCwgMywgJ2luaXRpYWwgYXR0ZW1wdCBwbHVzIHR3byByZXRyaWVzLCBlYWNoIGFib3J0ZWQnKQogICAgYXNzZXJ0Lm9rKAogICAgICBkZWFkbGluZXMuZXZlcnkoKG1zKSA9PiBtcyA+PSAxMDAwKSwKICAgICAgYGRlYWRsaW5lIG11c3QgYmUgYSByZWFsIGhhbmcgYm91bmQsIGdvdCAke2RlYWRsaW5lc31gLAogICAgKQogICAgYXNzZXJ0Lm9rKERhdGUubm93KCkgLSBzdGFydGVkIDwgNTAwMCwgJ2NvbXByZXNzZWQgY2xvY2sga2VlcHMgdGhlIHN1aXRlIGZhc3QnKQogIH0sCikKCnRlc3QoJ3JlYWQ6IGNvcnJ1cHQgZ3ppcCByZWplY3RzOyB2YWxpZCBnemlwIHJvdW5kLXRyaXBzOyBmYWlsLXRoZW4tc3VjY2VlZCByZXRyaWVzJywgYXN5bmMgKCkgPT4gewogIGxldCBzID0gc3R1YkZldGNoKCgpID0+IG5ldyBSZXNwb25zZShuZXcgVWludDhBcnJheShbMSwgMiwgMywgNF0pKSkKICB0cnkgewogICAgYXdhaXQgYXNzZXJ0LnJlamVjdHMoKCkgPT4gcmVhZCgnZGF0YS9jb3JydXB0LmJpbicpKQogIH0gZmluYWxseSB7CiAgICBzLnJlc3RvcmUoKQogIH0KICBjb25zdCBwYXlsb2FkID0gbmV3IEludDE2QXJyYXkoWzEwLCAtMjAsIDMwLCA0MDAwXSkKICBjb25zdCBneiA9IGd6aXBTeW5jKEJ1ZmZlci5mcm9tKHBheWxvYWQuYnVmZmVyKSkKICBzID0gc3R1YkZldGNoKChuKSA9PgogICAgbiA9PT0gMSA/IG5ldyBSZXNwb25zZSgnZXJyJywgeyBzdGF0dXM6IDUwMCB9KSA6IG5ldyBSZXNwb25zZShneiksCiAgKQogIHRyeSB7CiAgICBjb25zdCBidWYgPSBhd2FpdCByZWFkKCdkYXRhL2ZsYWt5LmJpbicpCiAgICBhc3NlcnQuZGVlcEVxdWFsKFsuLi5uZXcgSW50MTZBcnJheShidWYpXSwgWy4uLnBheWxvYWRdKQogICAgYXNzZXJ0Lm9rKHMuY2FsbHMubGVuZ3RoID49IDIsICd0cmFuc2llbnQgZmFpbHVyZSByZXRyaWVkJykKICB9IGZpbmFsbHkgewogICAgcy5yZXN0b3JlKCkKICB9Cn0pCgovLyAtLS0gZ3JlcCBpbnZhcmlhbnRzIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQoKdGVzdCgnaW52YXJpYW50czogbm8gTWF0aC5yYW5kb20sIG5vIGFueSwgbm8gdHMtaWdub3JlIGluIHNyYycsICgpID0+IHsKICBjb25zdCBvZmZlbmRlcnMgPSBbXQogIGZvciAoY29uc3QgbmFtZSBvZiByZWFkZGlyU3luYygnc3JjJykpIHsKICAgIGlmICghbmFtZS5lbmRzV2l0aCgnLnRzJykpIGNvbnRpbnVlCiAgICBjb25zdCB0ZXh0ID0gcmVhZEZpbGVTeW5jKCdzcmMvJyArIG5hbWUsICd1dGY4JykKICAgIGZvciAoY29uc3QgW2ksIGxpbmVdIG9mIHRleHQuc3BsaXQoJ1xuJykuZW50cmllcygpKSB7CiAgICAgIGNvbnN0IGNvZGUgPSBsaW5lLnJlcGxhY2UoL1wvXC8uKiQvLCAnJykKICAgICAgaWYgKC9NYXRoXC5yYW5kb20vLnRlc3QoY29kZSkpIG9mZmVuZGVycy5wdXNoKGAke25hbWV9OiR7aSArIDF9IE1hdGgucmFuZG9tYCkKICAgICAgaWYgKC86XHMqYW55XGJ8YXMgYW55XGJ8PGFueT4vLnRlc3QoY29kZSkpIG9mZmVuZGVycy5wdXNoKGAke25hbWV9OiR7aSArIDF9IGFueWApCiAgICAgIGlmICgvQHRzLShpZ25vcmV8ZXhwZWN0LWVycm9yfG5vY2hlY2spLy50ZXN0KGxpbmUpKSBvZmZlbmRlcnMucHVzaChgJHtuYW1lfToke2kgKyAxfSB0cyBzdXBwcmVzc2lvbmApCiAgICAgIC8vIFNoYXJlZCB1bmlmb3JtczogV29ybGQudW5pZm9ybXMgaXMgc3ByZWFkIGludG8gZXZlcnkgbWF0ZXJpYWwgYW5kCiAgICAgIC8vIGVudHJpZXMgYXJlIHNoYXJlZCB7dmFsdWV9IG9iamVjdHMg4oCUIHJlcGxhY2luZyBhbiBlbnRyeQogICAgICAvLyAodW5pZm9ybXMueCA9IOKApiwgc2hhcmVkWyd4J10gPSDigKYpIGFmdGVyIG1hdGVyaWFscyBleGlzdCBzaWxlbnRseQogICAgICAvLyBkZXN5bmNzIHRoZW07IG11dGF0ZSAudmFsdWUgaW5zdGVhZC4gQ3JlYXRpbmcgdGhlIG9iamVjdAogICAgICAvLyAodW5pZm9ybXM6IHvigKZ9LCB0aGlzLnVuaWZvcm1zID0ge+KApn0pIGFuZCBwZXItbWF0ZXJpYWwgZXh0cmFzIGFkZGVkCiAgICAgIC8vIG9uIHRvcCBvZiBhIHNwcmVhZCBhcmUgbm90IGVudHJ5IHJlcGxhY2VtZW50IGFuZCBzdGF5IGxlZ2FsLgogICAgICBpZiAoL1xiKD86dW5pZm9ybXN8c2hhcmVkKVxzKig/OlwuXHMqXHcrfFxbW15cXV0rXF0pXHMqPSg/IT0pLy50ZXN0KGNvZGUpKQogICAgICAgIG9mZmVuZGVycy5wdXNoKGAke25hbWV9OiR7aSArIDF9IHNoYXJlZC11bmlmb3JtIGVudHJ5IHJlcGxhY2VtZW50YCkKICAgIH0KICB9CiAgYXNzZXJ0LmRlZXBFcXVhbChvZmZlbmRlcnMsIFtdKQp9KQo=
+import './bootstrap.mjs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
+
+const { asset, cellName, file, fetchJson, read } = await import('../src/data.ts')
+const { toWorld, toGeographic, game } = await import('../src/game.ts')
+const { body, carBody, touches, overlaps, crosses } = await import('../src/collision.ts')
+
+// --- asset(): idempotence and data-version stamp ---------------------------
+
+test('asset() is idempotent and stamps data/materials with a version', () => {
+  for (const p of ['data/buildings/1_2.bin', 'materials/sky.jpg', '/data/region.json']) {
+    assert.equal(asset(asset(p)), asset(p), `asset not idempotent for ${p}`)
+  }
+  // In Node there is no import.meta.env, so the stamp may be absent here;
+  // when present it must be a single ?v= parameter, never doubled.
+  const stamped = asset('data/buildings/1_2.bin')
+  assert.ok((stamped.match(/\?v=/g) ?? []).length <= 1, stamped)
+  assert.equal(asset(file('buildings', 41)), file('buildings', 41))
+})
+
+test('data version stamp is wired through vite define into data.ts', () => {
+  const vite = readFileSync('vite.config.js', 'utf8')
+  assert.match(vite, /VITE_DATA_VERSION/)
+  const data = readFileSync('src/data.ts', 'utf8')
+  assert.match(data, /VITE_DATA_VERSION/, 'src/data.ts must read the version define')
+})
+
+test('cellName/file tile naming', () => {
+  assert.equal(cellName(0), '0_0')
+  assert.equal(cellName(41), '1_1')
+  assert.equal(cellName(40 * 23 + 39), '39_23')
+  assert.ok(file('land', 41).endsWith('data/land/1_1.bin') || file('land', 41).includes('data/land/1_1.bin?v='))
+  assert.ok(file('color', 41, 'webp').includes('data/color/1_1.webp'))
+})
+
+// --- game.ts: coordinate round-trip and NaN guard --------------------------
+
+test('coordinate round-trip lat/lon -> world -> lat/lon', () => {
+  // Copacabana, Centro, Galeao-ish points inside the map bounds.
+  for (const [lat, lon] of [
+    [-22.9711, -43.1822],
+    [-22.9068, -43.1729],
+    [-22.8099, -43.2505],
+    [-23.0, -43.4],
+  ]) {
+    const w = toWorld(lat, lon)
+    assert.ok(Math.abs(w.x) < 40000 && Math.abs(w.z) < 24000, `outside map ${lat},${lon}`)
+    const back = toGeographic(w.x, w.z)
+    assert.ok(Math.abs(back.latitude - lat) < 1e-6, `${back.latitude} vs ${lat}`)
+    assert.ok(Math.abs(back.longitude - lon) < 1e-6, `${back.longitude} vs ${lon}`)
+  }
+})
+
+test('rio.enter rejects NaN/Infinity coordinates instead of poisoning state', async () => {
+  let entered = false
+  const world = {
+    scene: {},
+    camera: {},
+    renderer: {},
+    city: { ready: true, ground: () => 0, cells: new Map() },
+    pilot: {
+      view: { x: 0, y: 0, z: 0 },
+      ground: {
+        avenue: { ready: false, center: { x: 0, y: 0 } },
+        pos: { x: 0, y: 0, z: 0 },
+        mode: 'drive',
+        yaw: 0,
+        speed: 0,
+        gear: 1,
+        flying: false,
+        driving: true,
+        hood: false,
+        street: '',
+        enter: async () => {
+          entered = true
+        },
+      },
+    },
+  }
+  const rio = game(world)
+  await assert.rejects(() => rio.enter('drive', NaN, -43.18), RangeError)
+  await assert.rejects(() => rio.enter('drive', -22.97, Infinity), RangeError)
+  await assert.rejects(() => rio.enter('flight', NaN, NaN), RangeError)
+  assert.equal(entered, false, 'ground.enter must not run for invalid coordinates')
+  await rio.enter('drive', -22.9711, -43.1822)
+  assert.equal(entered, true)
+})
+
+// --- collision.ts edge cases ------------------------------------------------
+
+test('overlaps: touching counts, separation and pad behave', () => {
+  const a = body(0, 0, 0, 1, 2)
+  assert.equal(overlaps(a, body(0, 0, 0, 1, 2)), true, 'identical bodies overlap')
+  assert.equal(overlaps(a, body(2, 0, 0, 1, 2)), true, 'edges exactly touching overlap')
+  assert.equal(overlaps(a, body(2.01, 0, 0, 1, 2)), false, 'just separated')
+  assert.equal(overlaps(a, body(2.01, 0, 0, 1, 2), 0.02), true, 'pad bridges the gap')
+  assert.equal(overlaps(a, body(0, 4.01, 0, 1, 2)), false, 'separated along length')
+  // Rotated 90 degrees: half extents swap roles.
+  const r = body(0, 0, Math.PI / 2, 1, 2)
+  assert.equal(overlaps(a, body(0, 2.9, Math.PI / 2, 1, 2)), true, 'rotated width faces z')
+  assert.equal(overlaps(a, body(0, 3.1, Math.PI / 2, 1, 2)), false)
+  assert.equal(overlaps(r, body(3.9, 0, Math.PI / 2, 1, 2)), true, 'rotated lengths face x')
+  assert.equal(overlaps(r, body(4.1, 0, Math.PI / 2, 1, 2)), false)
+  assert.equal(overlaps(carBody(0, 0, 0), carBody(30, 0, 0)), false)
+})
+
+test('touches: circle vs oriented box, corner distance', () => {
+  const a = body(0, 0, 0, 1, 2)
+  assert.equal(touches(a, 0, 0, 0), true, 'centre inside')
+  assert.equal(touches(a, 1.5, 0, 0.5), true, 'exactly at radius')
+  assert.equal(touches(a, 1.51, 0, 0.5), false)
+  // Corner: dx beyond halfWidth 0.3, dz beyond halfLength 0.4 -> dist 0.5.
+  assert.equal(touches(a, 1.3, 2.4, 0.5), true)
+  assert.equal(touches(a, 1.3, 2.4, 0.49), false)
+})
+
+test('crosses: wall segment through, beside, and containing the body', () => {
+  const a = body(0, 0, 0, 1, 2)
+  // Square ring around the body: walls cross the box.
+  assert.equal(crosses(a, [-5, -5, 5, -5, 5, 5, -5, 5]), false, 'ring far away, no wall through box')
+  // Wall segment straight through the middle.
+  assert.equal(crosses(a, [-5, 0, 5, 0, 5, 10, -5, 10]), true)
+  // Wall just outside the half width.
+  assert.equal(crosses(a, [1.1, -5, 1.1, 5, 10, 5, 10, -5]), false)
+  // Wall exactly on the edge.
+  assert.equal(crosses(a, [1, -5, 1, 5, 10, 5, 10, -5]), true)
+})
+
+// --- data.ts failure paths with stubbed fetch -------------------------------
+
+function stubFetch(handler) {
+  const original = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init })
+    return handler(calls.length, url, init)
+  }
+  return { calls, restore: () => (globalThis.fetch = original) }
+}
+
+test('fetchJson: 404 rejects, transient 500s retry then succeed', async () => {
+  let s = stubFetch(() => new Response('nope', { status: 404 }))
+  try {
+    await assert.rejects(() => fetchJson('data/missing.json'))
+  } finally {
+    s.restore()
+  }
+  s = stubFetch((n) =>
+    n < 3 ? new Response('err', { status: 503 }) : Response.json({ ok: true }),
+  )
+  try {
+    assert.deepEqual(await fetchJson('data/flaky.json'), { ok: true })
+    assert.equal(s.calls.length, 3, 'two failures then success')
+  } finally {
+    s.restore()
+  }
+})
+
+test('fetchJson/read pass an abort signal (timeout wiring)', async () => {
+  const s = stubFetch(() => Response.json({}))
+  try {
+    await fetchJson('data/x.json')
+    assert.ok(s.calls[0].init?.signal instanceof AbortSignal, 'fetch must carry a timeout signal')
+  } finally {
+    s.restore()
+  }
+})
+
+test(
+  'fetchJson: a hung connection is aborted by the timeout and retried, then rejects',
+  { timeout: 10000 },
+  async () => {
+    // data.ts arms a 15 s deadline per attempt (AbortSignal.timeout, or an
+    // AbortController + setTimeout fallback) and retries twice. Waiting
+    // that out would add ~46 s to the suite, so compress only the clock:
+    // record the deadline data.ts requests, then hand back a signal that
+    // aborts in 50 ms; likewise shrink any >=5 s setTimeout (the fallback
+    // path's abort timer) to 50 ms. Backoff timers (300/600 ms) run for
+    // real. The fetch stub itself never resolves — only the abort ends it,
+    // exactly like a hung connection in the browser.
+    const realTimeoutSignal = AbortSignal.timeout
+    const realSetTimeout = globalThis.setTimeout
+    const deadlines = []
+    AbortSignal.timeout = (ms) => {
+      deadlines.push(ms)
+      return realTimeoutSignal.call(AbortSignal, 50)
+    }
+    globalThis.setTimeout = (fn, ms, ...args) =>
+      realSetTimeout(fn, ms >= 5000 ? 50 : ms, ...args)
+    const s = stubFetch(
+      (_n, _url, init) =>
+        new Promise((_resolve, reject) => {
+          const signal = init?.signal
+          assert.ok(signal instanceof AbortSignal, 'hung fetch must carry a timeout signal')
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        }),
+    )
+    const started = Date.now()
+    try {
+      await assert.rejects(() => fetchJson('data/hung.json'))
+    } finally {
+      s.restore()
+      AbortSignal.timeout = realTimeoutSignal
+      globalThis.setTimeout = realSetTimeout
+    }
+    assert.equal(s.calls.length, 3, 'initial attempt plus two retries, each aborted')
+    assert.ok(
+      deadlines.every((ms) => ms >= 1000),
+      `deadline must be a real hang bound, got ${deadlines}`,
+    )
+    assert.ok(Date.now() - started < 5000, 'compressed clock keeps the suite fast')
+  },
+)
+
+test('read: corrupt gzip rejects; valid gzip round-trips; fail-then-succeed retries', async () => {
+  let s = stubFetch(() => new Response(new Uint8Array([1, 2, 3, 4])))
+  try {
+    await assert.rejects(() => read('data/corrupt.bin'))
+  } finally {
+    s.restore()
+  }
+  const payload = new Int16Array([10, -20, 30, 4000])
+  const gz = gzipSync(Buffer.from(payload.buffer))
+  s = stubFetch((n) =>
+    n === 1 ? new Response('err', { status: 500 }) : new Response(gz),
+  )
+  try {
+    const buf = await read('data/flaky.bin')
+    assert.deepEqual([...new Int16Array(buf)], [...payload])
+    assert.ok(s.calls.length >= 2, 'transient failure retried')
+  } finally {
+    s.restore()
+  }
+})
+
+// --- grep invariants ---------------------------------------------------------
+
+test('invariants: no Math.random, no any, no ts-ignore in src', () => {
+  const offenders = []
+  for (const name of readdirSync('src')) {
+    if (!name.endsWith('.ts')) continue
+    const text = readFileSync('src/' + name, 'utf8')
+    for (const [i, line] of text.split('\n').entries()) {
+      const code = line.replace(/\/\/.*$/, '')
+      if (/Math\.random/.test(code)) offenders.push(`${name}:${i + 1} Math.random`)
+      if (/:\s*any\b|as any\b|<any>/.test(code)) offenders.push(`${name}:${i + 1} any`)
+      if (/@ts-(ignore|expect-error|nocheck)/.test(line)) offenders.push(`${name}:${i + 1} ts suppression`)
+      // Shared uniforms: World.uniforms is spread into every material and
+      // entries are shared {value} objects — replacing an entry
+      // (uniforms.x = …, shared['x'] = …) after materials exist silently
+      // desyncs them; mutate .value instead. Creating the object
+      // (uniforms: {…}, this.uniforms = {…}) and per-material extras added
+      // on top of a spread are not entry replacement and stay legal.
+      if (/\b(?:uniforms|shared)\s*(?:\.\s*\w+|\[[^\]]+\])\s*=(?!=)/.test(code))
+        offenders.push(`${name}:${i + 1} shared-uniform entry replacement`)
+    }
+  }
+  assert.deepEqual(offenders, [])
+})
