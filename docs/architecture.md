@@ -76,6 +76,7 @@ Every TypeScript module under `src/`, exactly once.
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `audio.ts` | Synthesized flight audio: engine, prop, wind, stall horn and impact sounds; no audio assets. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
+| `fsr.ts` | FSR 1 spatial upscale pipeline: retained MSAA scene target, EASU upscale + RCAS sharpen present passes (`?fsr=0` disables). |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
 | `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. |
 | `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement. |
@@ -91,7 +92,8 @@ Every TypeScript module under `src/`, exactly once.
 | `paving.ts` | Pavement builder: carriageway/sidewalk/curb/crossing geometry and terrain cut polygons. |
 | `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
 | `pedestrians.ts` | Animated instanced pedestrians with skinned-part shader and sidewalk routing. |
-| `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry, sign/shop atlases. |
+| `perf.ts` | `?perf` instrumentation (lazy chunk): frame percentiles/hitches, long tasks, session log export, GPU timer queries, pass-disable flags. |
+| `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry (KTX2/Basis variants with original-image fallback), sign/shop atlases. |
 | `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
 | `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
 | `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
@@ -127,8 +129,13 @@ World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
 - A full scene render happens only when the camera moved, streamed content
   changed (`city.changed`), state is dirty, or an animated system requests
   redraw (signals, traffic, sky clock, rain…). Otherwise, at most ~30 Hz
-  (400 ms when slow), only the water-only scene is redrawn over the preserved
-  colour/depth buffer — hence `preserveDrawingBuffer: true` + MSAA.
+  (400 ms when slow), only the water-only scene is redrawn into the retained
+  scene target (`src/fsr.ts`, colour + depth kept between frames), which is
+  then re-presented. The default framebuffer therefore needs neither MSAA
+  nor `preserveDrawingBuffer` (both `false` in `src/world.ts`); MSAA lives
+  on the retained target, and presentation is FSR 1 EASU+RCAS upscale from
+  the dynamic render resolution (`?fsr=0` = bilinear blit, canvas tracks
+  the render ratio directly).
 - Paused with at least one frame drawn: the loop returns early.
 - Adaptive resolution samples sustained cadence and resizes the drawing
   buffer (CSS/HUD size unchanged); a resize forces a full redraw.
@@ -140,7 +147,8 @@ Auxiliary passes, each with its own camera/target and update policy:
 | Sun shadow | Depth texture 1536²/2048² | Scene changed, view shifted/resized, throttled | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
 | Water reflection | 768×448 (scaled) | ~650 ms coastal / 5.5 s inland, or on demand | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
 | Wet-road reflection | ≤640 px wide | Rain/clearing (`weather.y > 0.4`), ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
-| Main | Canvas | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
+| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
+| Present | Canvas | Every presented frame | FSR 1 EASU upscale + RCAS sharpen from render to presentation resolution (`?fsr=0`: bilinear blit). HUD is DOM, always native resolution. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. Sky time updates at 8 Hz (slower when slow) to drift clouds.
