@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
 import type { Ground } from './ground'
-import { FlightAudio } from './audio'
+import { sharedAudio } from './audio'
+import { reducedMotionActive, type ReducedMotion } from './settings'
 
 const { clamp } = T.MathUtils
 // Local nose -Z. Fuselage loft, fixed tricycle gear and braced high wing.
@@ -188,13 +189,28 @@ export class Flight {
   private turning = false
   private shake = 0
   // Live MediaQueryList (matches updates if the OS setting changes).
-  private reducedMotion =
+  private systemReducedMotion =
     typeof matchMedia === 'undefined' ? undefined : matchMedia('(prefers-reduced-motion: reduce)')
+  // Settings consumers, wired by ui.ts from the SettingsStore (initial +
+  // subscribe): reducedMotion system/on/off overrides the OS preference,
+  // cameraShake scales shake amplitude (0 disables it).
+  reducedMotionSetting: ReducedMotion = 'system'
+  cameraShakeScale = 1
+  setMotionPreferences(reducedMotion: ReducedMotion, cameraShake: number) {
+    this.reducedMotionSetting = reducedMotion
+    this.cameraShakeScale = Math.max(0, Math.min(1, Number.isFinite(cameraShake) ? cameraShake : 1))
+  }
+  private get shakeSuppressed() {
+    return reducedMotionActive(
+      { reducedMotion: this.reducedMotionSetting },
+      !!this.systemReducedMotion?.matches,
+    )
+  }
   private time = 0
   private camYaw = 0
   private camPos = new T.Vector3()
   private fov = 62
-  private audio = new FlightAudio()
+  private audio = sharedAudio
   private smoke?: T.Points
   private smokeData: { life: number; vx: number; vy: number; vz: number }[] = []
   private smokeCursor = 0
@@ -616,9 +632,10 @@ export class Flight {
       camera.position.copy(pos)
       camera.rotation.set(this.pitch - 0.105 - g.pitch, -yaw, -this.bank * 0.65, 'YXZ')
     }
-    if (this.shake > 0.01 && !this.reducedMotion?.matches) {
-      camera.rotateX(this.shake * 0.02 * Math.sin(this.time * 47))
-      camera.rotateZ(this.shake * 0.016 * Math.sin(this.time * 39 + 1.7))
+    if (this.shake > 0.01 && !this.shakeSuppressed && this.cameraShakeScale > 0) {
+      const amp = this.shake * this.cameraShakeScale
+      camera.rotateX(amp * 0.02 * Math.sin(this.time * 47))
+      camera.rotateZ(amp * 0.016 * Math.sin(this.time * 39 + 1.7))
     }
     const fovTarget =
       this.state === 'crashed'

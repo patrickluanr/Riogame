@@ -130,6 +130,10 @@ export function game(world: World) {
       }
       return streets.blocked(x, z, radius) || streets.traffic.blocked(x, z, radius, reference)
     },
+    get pedestrians() {
+      return { ...world.pedestrians.telemetry, reputation: world.reputation }
+    },
+    get settings() { return world.settings.settings },
     tick(fn: (dt: number) => void) {
       world.ticks.add(fn)
       return () => world.ticks.delete(fn)
