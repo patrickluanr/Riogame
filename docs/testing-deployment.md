@@ -28,6 +28,10 @@ no network.
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
 | `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
+| `tests/attractors.mjs` | Attractor registry, activity curves, density field. |
+| `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions. |
+| `tests/settings.mjs` | Settings/save parse, merge, migration, storage failure. |
+| `tests/walkGraph.mjs` | Sidewalk graph build, routing, crossing signal/gap logic. |
 | `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling. |
 | `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (22 forms), storefront materials. |
 
