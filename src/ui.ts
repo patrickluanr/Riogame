@@ -27,6 +27,7 @@ import type { World } from './world'
 import { climates, type Weather } from './environment'
 import { sharedAudio } from './audio'
 import { BARK_COOLDOWN_MS } from './barks'
+import { clearSave, savePersistenceBlocked } from './settings'
 
 const el = (id: string) => document.getElementById(id)!
 const icon = (node: IconNode) => createElement(node, { 'aria-hidden': 'true' }).outerHTML
@@ -84,18 +85,20 @@ export function interfaceFor(w: World) {
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
- </div> <div class="conditions"><h2>Settings</h2>
+ </div> <div class="conditions settings"><h2>Settings</h2><div class="settings-grid">
  <label>Pedestrians <input id="setDensity" type="range" min="0" max="2" step="0.1" aria-label="Pedestrian density"></label>
+ <label>Traffic <input id="setTraffic" type="range" min="0" max="2" step="0.1" aria-label="Traffic density"></label>
  <label>Master volume <input id="setMaster" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
  <label>Ambience <input id="setAmbience" type="range" min="0" max="1" step="0.05" aria-label="Ambience volume"></label>
  <label>Effects <input id="setSfx" type="range" min="0" max="1" step="0.05" aria-label="Effects volume"></label>
- <label><input id="setMute" type="checkbox"> Mute</label>
- <label><input id="setSubtitles" type="checkbox"> Subtitles (pedestrian barks)</label>
- <label>Bark language <select id="setLanguage" aria-label="Bark language"><option value="pt">Português</option><option value="en">English</option></select></label>
  <label>Camera shake <input id="setShake" type="range" min="0" max="1" step="0.1" aria-label="Camera shake"></label>
+ <label class="check"><input id="setMute" type="checkbox"> Mute</label>
+ <label class="check"><input id="setSubtitles" type="checkbox"> Subtitles (barks)</label>
+ <label>Bark language <select id="setLanguage" aria-label="Bark language"><option value="pt">Português</option><option value="en">English</option></select></label>
  <label>Reduced motion <select id="setMotion" aria-label="Reduced motion"><option value="system">System</option><option value="on">On</option><option value="off">Off</option></select></label>
- <div class="row"><button id="saveGame">Save</button><button id="continueGame">Continue</button></div>
- </div><details><summary>Controls</summary>
+ <div class="row settings-actions"><button id="saveGame">Save</button><button id="continueGame">Continue</button></div>
+ <div class="row settings-actions"><button id="clearSave">Clear save</button><button id="resetSettings">Reset settings</button></div>
+ </div></div><details><summary>Controls</summary>
  <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
@@ -246,6 +249,8 @@ export function interfaceFor(w: World) {
     }
     // Manual save only: opening pause must never overwrite the save slot.
     el('saveGame').textContent = 'Save'
+    el('clearSave').textContent = 'Clear save'
+    el('resetSettings').textContent = 'Reset settings'
     const cont = el('continueGame') as HTMLButtonElement
     cont.textContent = 'Continue'
     cont.disabled = !w.hasSave
@@ -322,6 +327,7 @@ export function interfaceFor(w: World) {
   const store = w.settings
   const ranges = {
     setDensity: 'pedestrianDensity',
+    setTraffic: 'trafficDensity',
     setMaster: 'masterVolume',
     setAmbience: 'ambienceVolume',
     setSfx: 'sfxVolume',
@@ -365,7 +371,7 @@ export function interfaceFor(w: World) {
   let saveLabelTimer: ReturnType<typeof setTimeout> | undefined
   saveBtn.onclick = () => {
     const ok = w.saveGame()
-    saveBtn.textContent = ok ? 'Saved' : 'Save failed'
+    saveBtn.textContent = ok ? 'Saved' : savePersistenceBlocked() ? 'Newer save kept' : 'Save failed'
     if (ok) (el('continueGame') as HTMLButtonElement).disabled = false
     clearTimeout(saveLabelTimer)
     saveLabelTimer = setTimeout(() => (saveBtn.textContent = 'Save'), 2500)
@@ -390,6 +396,29 @@ export function interfaceFor(w: World) {
       setTimeout(() => (continueBtn.textContent = 'Continue'), 2500)
     }
   }
+  const clearBtn = el('clearSave') as HTMLButtonElement
+  let clearLabelTimer: ReturnType<typeof setTimeout> | undefined
+  clearBtn.onclick = () => {
+    // A newer-version save is preserved, never deleted by this build.
+    clearBtn.textContent = savePersistenceBlocked()
+      ? 'Newer save kept'
+      : !w.hasSave
+        ? 'No save'
+        : clearSave()
+          ? 'Save cleared'
+          : 'Clear failed'
+    continueBtn.disabled = !w.hasSave
+    clearTimeout(clearLabelTimer)
+    clearLabelTimer = setTimeout(() => (clearBtn.textContent = 'Clear save'), 2500)
+  }
+  const resetBtn = el('resetSettings') as HTMLButtonElement
+  let resetLabelTimer: ReturnType<typeof setTimeout> | undefined
+  resetBtn.onclick = () => {
+    store.reset()
+    resetBtn.textContent = store.persistenceBlocked ? 'Reset (not saved)' : 'Settings reset'
+    clearTimeout(resetLabelTimer)
+    resetLabelTimer = setTimeout(() => (resetBtn.textContent = 'Reset settings'), 2500)
+  }
   const barkEl = el('bark')
   barkEl.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:60;background:#000c;color:#fff;padding:8px 14px;border-radius:16px;font:15px system-ui,sans-serif;pointer-events:none;max-width:80vw;text-align:center'
   let barkTimer: ReturnType<typeof setTimeout> | undefined
@@ -397,14 +426,16 @@ export function interfaceFor(w: World) {
     barkEl.textContent = text; barkEl.hidden = false
     clearTimeout(barkTimer); barkTimer = setTimeout(() => (barkEl.hidden = true), 2600)
   }
-  const social = el('social')
-  social.style.cssText = 'position:fixed;right:12px;bottom:110px;z-index:60;display:flex;gap:8px'
   // Cooldown gate: greet/insult cannot be spammed to farm reputation or
   // stack mumbles (world-side clamp helper: clampReputation in barks.ts).
   let lastBarkAt = -Infinity
   const tryBark = (kind: 'greet' | 'insult') => {
     const now = performance.now()
     if (now - lastBarkAt < BARK_COOLDOWN_MS) return
+    // Cooldown only on success: world.bark() is void, so pre-check the
+    // exact conditions it uses (on foot + a pedestrian within 4 m).
+    // A press with nobody in range must not lock out the next real one.
+    if (g.mode !== 'walk' || !w.pedestrians.nearest(g.pos.x, g.pos.z, 4)) return
     lastBarkAt = now
     w.bark(kind)
   }
