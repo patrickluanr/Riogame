@@ -39,6 +39,12 @@ export function pedestrianYieldCap(
   car: { x: number; z: number; y?: number; yaw: number; speed: number; halfWidth?: number; halfLength?: number },
   ped: PedestrianObstacle,
 ) {
+  if (
+    ![car.x, car.z, car.yaw, car.speed, ped.x, ped.z].every(Number.isFinite) ||
+    (ped.vx !== undefined && !Number.isFinite(ped.vx)) ||
+    (ped.vz !== undefined && !Number.isFinite(ped.vz))
+  )
+    return Infinity
   if (car.y !== undefined && ped.y !== undefined && Math.abs(car.y - ped.y) >= 2.8) return Infinity
   const s = Math.sin(car.yaw),
     c = Math.cos(car.yaw),
@@ -52,12 +58,17 @@ export function pedestrianYieldCap(
     // NOT yielded to merely for being nearby — that made cars crawl
     // behind kerbside walkers and stop for people on the pavement.
     core = (car.halfWidth ?? 0.92) + radius,
-    corridor = core + (ped.crossing ? 0.85 : 0),
-    nose = car.halfLength ?? 2.27
-  // Behind the car's centre the pedestrian is being left behind (traffic
-  // never reverses); yielding here deadlocked cars beside a standing
-  // pedestrian. The move guard still protects the front half.
-  if (ahead < -radius) return Infinity
+    nose = car.halfLength ?? 2.27,
+    // Courtesy margin only ahead of the nose: a crossing pedestrian
+    // beside the car, outside the physical hull corridor, must not
+    // phantom-stop it via the widened corridor (room <= 0 beside the
+    // flank). Beside/behind, only the physical corridor counts.
+    corridor = core + (ped.crossing && ahead > nose ? 0.85 : 0)
+  // Fully behind the rear bumper the pedestrian is being left behind
+  // (traffic never reverses). Beside the rear half inside the physical
+  // corridor is NOT blind any more: the old ahead < -radius cutoff let
+  // cars accelerate into someone crossing beside the rear doors.
+  if (ahead < -(nose + radius)) return Infinity
   // Predict where the pedestrian will be laterally when the nose arrives.
   const closing = Math.max(0.1, car.speed - ((ped.vx ?? 0) * s - (ped.vz ?? 0) * c))
   const ttc = Math.max(0, (ahead - nose - radius) / closing)
@@ -386,6 +397,8 @@ export class Traffic {
     }
   }
   update(dt: number, x: number, z: number, height?: number, playerYaw?: number) {
+    if (!Number.isFinite(dt) || !Number.isFinite(x) || !Number.isFinite(z)) return false
+    dt = Math.min(Math.max(dt, 0), 0.25)
     const parked = this.parked
     const player = playerYaw === undefined ? null : carBody(x, z, playerYaw)
     const stopped = parked?.visible ? carBody(parked.position.x, parked.position.z, -parked.rotation.y) : null
@@ -522,18 +535,20 @@ export class Traffic {
         !this.pedestrians.some((ped) => {
           if (ped.y !== undefined && Math.abs(ped.y - driver.y) >= 2.8) return false
           if (!near(pt.x, pt.z, ped.x, ped.z, 3.4)) return false
-          // A pedestrian behind the car's centre is being left behind;
-          // blocking on them deadlocked the car beside a standing
-          // pedestrian it could simply drive away from.
+          // Rear-half blind spot removed, without reintroducing the
+          // beside-the-flank deadlock: block only inside the physical
+          // corridor (centre within hull half-width + body radius) and
+          // not fully behind the rear bumper. A pedestrian beside the
+          // flank outside that corridor — including in the crossing
+          // courtesy margin — never blocks the step.
           const ahead =
             (ped.x - pt.x) * Math.sin(driver.yaw) - (ped.z - pt.z) * Math.cos(driver.yaw)
-          if (ahead < -(ped.radius ?? 0.32)) return false
-          return touches(
-            carBody(pt.x, pt.z, driver.yaw, driver.style),
-            ped.x,
-            ped.z,
-            (ped.radius ?? 0.32) + 0.12,
-          )
+          const lateral =
+            (ped.x - pt.x) * Math.cos(driver.yaw) + (ped.z - pt.z) * Math.sin(driver.yaw)
+          const radius = ped.radius ?? 0.32
+          if (ahead < -(2.27 + radius)) return false
+          if (Math.abs(lateral) > 0.92 + radius) return false
+          return touches(carBody(pt.x, pt.z, driver.yaw, driver.style), ped.x, ped.z, radius + 0.12)
         }) &&
         !this.skip(pt.x, pt.z, driver) &&
         (pt.s.road.kind ||
