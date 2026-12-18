@@ -49,7 +49,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   sfxVolume: 1,
   muted: false,
   subtitles: true,
-  language: 'en',
+  language: 'pt',
   reducedMotion: 'system',
   cameraShake: 1,
 })
@@ -135,11 +135,22 @@ function unwrap(
   supported: number,
 ): Record<string, unknown> | undefined {
   const inner = record[innerKey]
-  if (!isRecord(inner)) return record
   const version = record.version
-  if (version === undefined) return inner
-  if (typeof version !== 'number' || !Number.isFinite(version)) return undefined
-  return version <= supported ? inner : undefined
+  // A version field gates the WHOLE record, envelope or flat: a newer
+  // build's flat fields ({version: 99, pedestrianDensity: 0}) or a
+  // malformed inner value must not bypass the gate and get parsed (and
+  // later overwritten) by this build.
+  if (version !== undefined) {
+    if (
+      typeof version !== 'number' ||
+      !Number.isFinite(version) ||
+      version < 0 ||
+      version > supported
+    )
+      return undefined
+    return isRecord(inner) ? inner : record
+  }
+  return isRecord(inner) ? inner : record
 }
 
 // --------------------------------------------------------------- settings
@@ -299,7 +310,7 @@ export function parseSave(raw: unknown): SaveGame | undefined {
 export function serializeSave(save: Readonly<SaveGame>): string {
   // Sanitize on the way out too: never persist a shape parseSave rejects.
   const clean = parseSave(save)
-  return JSON.stringify({ version: SAVE_VERSION, save: clean ?? save })
+  return JSON.stringify({ version: SAVE_VERSION, save: clean ?? null })
 }
 
 // ---------------------------------------------------------------- storage
@@ -368,6 +379,30 @@ function remove(storage: StorageLike | undefined, key: string): boolean {
   }
 }
 
+/** True when the stored value is a newer/malformed-version envelope this
+ *  build must preserve untouched (see unwrap). */
+function persistenceBlocked(
+  storage: StorageLike | undefined,
+  key: string,
+  innerKey: string,
+  supported: number,
+): boolean {
+  const raw = coerce(read(storage, key))
+  return !!raw && unwrap(raw, innerKey, supported) === undefined
+}
+
+/** Settings counterpart of SettingsStore.persistenceBlocked, for direct
+ *  saveSettings/clearSettings callers. */
+export function settingsPersistenceBlocked(storage: StorageArg = null): boolean {
+  return persistenceBlocked(resolveStorage(storage), SETTINGS_KEY, 'settings', SETTINGS_VERSION)
+}
+
+/** True when storage holds a newer-version save: writeSave/clearSave
+ *  refuse to overwrite or delete it, and loadSave returns undefined. */
+export function savePersistenceBlocked(storage: StorageArg = null): boolean {
+  return persistenceBlocked(resolveStorage(storage), SAVE_KEY, 'save', SAVE_VERSION)
+}
+
 export function loadSettings(storage: StorageArg = null): Settings {
   return parseSettings(read(resolveStorage(storage), SETTINGS_KEY))
 }
@@ -378,11 +413,15 @@ export function saveSettings(
   settings: Readonly<Settings>,
   storage: StorageArg = null,
 ): boolean {
-  return write(resolveStorage(storage), SETTINGS_KEY, serializeSettings(settings))
+  const resolved = resolveStorage(storage)
+  if (persistenceBlocked(resolved, SETTINGS_KEY, 'settings', SETTINGS_VERSION)) return false
+  return write(resolved, SETTINGS_KEY, serializeSettings(settings))
 }
 
 export function clearSettings(storage: StorageArg = null): boolean {
-  return remove(resolveStorage(storage), SETTINGS_KEY)
+  const resolved = resolveStorage(storage)
+  if (persistenceBlocked(resolved, SETTINGS_KEY, 'settings', SETTINGS_VERSION)) return false
+  return remove(resolved, SETTINGS_KEY)
 }
 
 export function loadSave(storage: StorageArg = null): SaveGame | undefined {
@@ -395,11 +434,15 @@ export function writeSave(
 ): boolean {
   const clean = parseSave(save)
   if (!clean) return false
-  return write(resolveStorage(storage), SAVE_KEY, serializeSave(clean))
+  const resolved = resolveStorage(storage)
+  if (persistenceBlocked(resolved, SAVE_KEY, 'save', SAVE_VERSION)) return false
+  return write(resolved, SAVE_KEY, serializeSave(clean))
 }
 
 export function clearSave(storage: StorageArg = null): boolean {
-  return remove(resolveStorage(storage), SAVE_KEY)
+  const resolved = resolveStorage(storage)
+  if (persistenceBlocked(resolved, SAVE_KEY, 'save', SAVE_VERSION)) return false
+  return remove(resolved, SAVE_KEY)
 }
 
 // ------------------------------------------------------------------ store
@@ -421,8 +464,12 @@ export class SettingsStore {
 
   constructor(storage: StorageArg = null) {
     this.storage = resolveStorage(storage)
-    const raw = coerce(read(this.storage, SETTINGS_KEY))
-    this.persistenceBlocked = !!raw && unwrap(raw, 'settings', SETTINGS_VERSION) === undefined
+    this.persistenceBlocked = persistenceBlocked(
+      this.storage,
+      SETTINGS_KEY,
+      'settings',
+      SETTINGS_VERSION,
+    )
     this.current = loadSettings(this.storage)
   }
 

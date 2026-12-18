@@ -21,7 +21,8 @@
   display: none !important;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
   border: none;
@@ -397,6 +398,80 @@ h2 {
   text-transform: capitalize;
   height: 33px;
 }
+/* Greet/insult: real 52px touch targets (were ~17px emoji glyphs). */
+#social {
+  position: fixed;
+  right: max(12px, var(--r));
+  bottom: calc(var(--y) + 88px);
+  z-index: 60;
+  display: flex;
+  gap: 8px;
+}
+#social button {
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 50%;
+  background: #0d0d0ebf;
+  border: 1px solid #ffffff68;
+  font-size: 24px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+/* Settings: two-column grid so sliders/selects stop cramping/overlapping
+   at pause-panel widths; actions span the full row. */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.settings-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.settings-grid label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.settings-grid input[type='range'] {
+  width: 100%;
+  min-height: 28px;
+  accent-color: white;
+  cursor: pointer;
+}
+.settings-grid input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: white;
+  cursor: pointer;
+}
+.settings-grid select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid #fff2;
+  border-radius: 0;
+  background: #1a1a1b;
+  color: inherit;
+  cursor: pointer;
+}
+.settings-grid .settings-actions {
+  grid-column: 1 / -1;
+}
+.settings-grid .settings-actions button {
+  min-height: 40px;
+}
 details {
   margin: 18px 0;
   color: #eee;
@@ -739,15 +814,18 @@ details[open] summary {
   .conditions {
     grid-area: 4/1;
   }
-  details {
+  .conditions.settings {
     grid-area: 5/1;
+  }
+  details {
+    grid-area: 6/1;
     margin: 12px 0;
   }
   footer {
-    grid-area: 6/1;
+    grid-area: 7/1;
   }
   .travel {
-    grid-area: 1/2/7/3;
+    grid-area: 1/2/8/3;
   }
   .travel h2 {
     margin: 10px 0;
