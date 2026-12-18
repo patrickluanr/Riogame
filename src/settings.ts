@@ -1,0 +1,480 @@
+// Settings + save persistence spine. Pure parse/merge/serialize functions
+// with an injectable storage backend, so Node tests pin the behaviour
+// without a browser and private-mode/quota failures degrade to in-memory
+// defaults instead of throwing. No UI wiring lives here: ui.ts/world.ts
+// construct a SettingsStore, subscribe, and apply values live.
+//
+// Stored shapes are versioned envelopes ({ version, settings } /
+// { version, save }) under rio.settings.v1 / rio.save.v1. Parsers also
+// accept the pre-versioning flat shapes (v0 field names) so a future
+// migration is a parse change, not a data loss. Envelopes from a NEWER
+// version than this build understands are refused (defaults / no save),
+// never parsed-and-downgraded; SettingsStore also stops persisting over
+// a newer stored envelope so the newer build's data survives.
+
+export const SETTINGS_KEY = 'rio.settings.v1'
+export const SAVE_KEY = 'rio.save.v1'
+export const SETTINGS_VERSION = 1
+export const SAVE_VERSION = 1
+
+export type Language = 'pt' | 'en'
+/** 'system' follows prefers-reduced-motion; on/off override it. */
+export type ReducedMotion = 'system' | 'on' | 'off'
+
+export interface Settings {
+  /** Pedestrian density multiplier, 0 (none) to 2. Default 1 = current. */
+  pedestrianDensity: number
+  /** Traffic density multiplier, 0 (none) to 2. Default 1 = current. */
+  trafficDensity: number
+  /** Master volume 0..1, applied over the bus volumes below. */
+  masterVolume: number
+  /** Ambience bus volume 0..1 (city bed, waves, rain). */
+  ambienceVolume: number
+  /** Effects bus volume 0..1 (footsteps, horns, barks, flight). */
+  sfxVolume: number
+  muted: boolean
+  /** Text barks / subtitle labels above pedestrians. */
+  subtitles: boolean
+  language: Language
+  reducedMotion: ReducedMotion
+  /** Camera shake strength 0..1; 0 disables shake entirely. */
+  cameraShake: number
+}
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  pedestrianDensity: 1,
+  trafficDensity: 1,
+  masterVolume: 1,
+  ambienceVolume: 0.8,
+  sfxVolume: 1,
+  muted: false,
+  subtitles: true,
+  language: 'en',
+  reducedMotion: 'system',
+  cameraShake: 1,
+})
+
+export type SaveMode = 'walk' | 'drive' | 'flight'
+/** Mirrors the Weather union in environment.ts (kept local: no imports). */
+export type SaveWeather = 'clear' | 'mist' | 'rain' | 'clearing'
+
+export interface SaveGame {
+  version: typeof SAVE_VERSION
+  /** Epoch milliseconds when the save was written; 0 if unknown. */
+  savedAt: number
+  position: { x: number; y: number; z: number }
+  /** Heading, radians clockwise from north, normalized to [-PI, PI). */
+  yaw: number
+  mode: SaveMode
+  /** Solar time in hours, clamped to the game's 5..20 range. */
+  timeHours: number
+  weather: SaveWeather
+}
+
+/** Minimal storage contract; window.localStorage satisfies it. */
+export interface StorageLike {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+// ---------------------------------------------------------------- helpers
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Accept a stored JSON string, an already-parsed value, or junk. */
+function coerce(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === 'string') {
+    if (!value.trim()) return undefined
+    try {
+      const parsed: unknown = JSON.parse(value)
+      return isRecord(parsed) ? parsed : undefined
+    } catch {
+      return undefined
+    }
+  }
+  return isRecord(value) ? value : undefined
+}
+
+function clamped(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : undefined
+}
+
+function bool(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined
+}
+
+/** First defined value among alias keys (current name first, then v0). */
+function pick(record: Record<string, unknown>, ...keys: string[]): unknown {
+  for (const key of keys) if (record[key] !== undefined) return record[key]
+  return undefined
+}
+
+/** First finite-number alias: a wrong-typed current name must not shadow
+ *  a valid v0 alias. */
+function pickNumber(record: Record<string, unknown>, ...keys: string[]): unknown {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return undefined
+}
+
+/**
+ * Envelope version gate. Returns the inner record for a flat/v0 shape or
+ * a supported envelope, undefined for a newer-version envelope (refuse,
+ * do not downgrade) or a malformed version field on an envelope.
+ */
+function unwrap(
+  record: Record<string, unknown>,
+  innerKey: string,
+  supported: number,
+): Record<string, unknown> | undefined {
+  const inner = record[innerKey]
+  if (!isRecord(inner)) return record
+  const version = record.version
+  if (version === undefined) return inner
+  if (typeof version !== 'number' || !Number.isFinite(version)) return undefined
+  return version <= supported ? inner : undefined
+}
+
+// --------------------------------------------------------------- settings
+
+/**
+ * Sanitize an arbitrary patch over a base: known fields only, numbers
+ * clamped to their ranges, wrong-typed values ignored (base survives).
+ * Pure; always returns a fresh object.
+ */
+export function mergeSettings(
+  base: Readonly<Settings>,
+  patch: unknown,
+): Settings {
+  const next: Settings = { ...base }
+  const record = coerce(patch)
+  if (!record) return next
+  // Unwrap a versioned envelope; a newer-version envelope is refused
+  // wholesale (base survives) instead of being parsed and downgraded.
+  const fields = unwrap(record, 'settings', SETTINGS_VERSION)
+  if (!fields) return next
+
+  const density = clamped(pickNumber(fields, 'pedestrianDensity', 'pedDensity'), 0, 2)
+  if (density !== undefined) next.pedestrianDensity = density
+  const traffic = clamped(pickNumber(fields, 'trafficDensity', 'traffic'), 0, 2)
+  if (traffic !== undefined) next.trafficDensity = traffic
+  const master = clamped(pickNumber(fields, 'masterVolume', 'volume'), 0, 1)
+  if (master !== undefined) next.masterVolume = master
+  const ambience = clamped(fields.ambienceVolume, 0, 1)
+  if (ambience !== undefined) next.ambienceVolume = ambience
+  const sfx = clamped(fields.sfxVolume, 0, 1)
+  if (sfx !== undefined) next.sfxVolume = sfx
+  const muted = bool(fields.muted)
+  if (muted !== undefined) next.muted = muted
+  const subtitles = bool(pick(fields, 'subtitles', 'subs'))
+  if (subtitles !== undefined) next.subtitles = subtitles
+  const language = pick(fields, 'language', 'lang')
+  if (language === 'pt' || language === 'en') next.language = language
+  const motion = fields.reducedMotion
+  if (motion === 'system' || motion === 'on' || motion === 'off')
+    next.reducedMotion = motion
+  else if (typeof motion === 'boolean')
+    next.reducedMotion = motion ? 'on' : 'off'
+  const shake = clamped(fields.cameraShake, 0, 1)
+  if (shake !== undefined) next.cameraShake = shake
+  return next
+}
+
+/**
+ * Parse stored settings (JSON string, envelope, flat v0 object, or junk)
+ * into a complete, valid Settings. Never throws; junk yields defaults.
+ */
+export function parseSettings(raw: unknown): Settings {
+  return mergeSettings(DEFAULT_SETTINGS, raw)
+}
+
+export function serializeSettings(settings: Readonly<Settings>): string {
+  return JSON.stringify({
+    version: SETTINGS_VERSION,
+    settings: mergeSettings(DEFAULT_SETTINGS, settings),
+  })
+}
+
+// ------------------------------------------------------------------- save
+
+function normalizeYaw(yaw: number): number {
+  const turn = Math.PI * 2
+  return ((((yaw + Math.PI) % turn) + turn) % turn) - Math.PI
+}
+
+export interface SaveInput {
+  position: { x: number; y?: number; z: number }
+  yaw?: number
+  mode?: SaveMode
+  timeHours?: number
+  weather?: SaveWeather
+}
+
+/** Build a valid save from live state; throws only on a non-finite or
+ *  out-of-map position, which is a caller bug, not user data. */
+export function createSave(input: SaveInput, now: number = Date.now()): SaveGame {
+  const { x, z } = input.position
+  const y = input.position.y ?? 0
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+    throw new RangeError('Save position must be finite')
+  if (Math.abs(x) >= 40000 || Math.abs(z) >= 24000)
+    throw new RangeError('Save position is outside the map')
+  const save = parseSave({
+    version: SAVE_VERSION,
+    savedAt: now,
+    position: { x, y, z },
+    yaw: input.yaw ?? 0,
+    mode: input.mode ?? 'walk',
+    timeHours: input.timeHours ?? 12,
+    weather: input.weather ?? 'clear',
+  })
+  // parseSave only rejects the position problems checked above.
+  if (!save) throw new RangeError('Save position is outside the map')
+  return save
+}
+
+/**
+ * Parse a stored save (envelope, flat object, v0 shape, or junk).
+ * Returns undefined when there is no usable save — notably a missing,
+ * non-finite, or out-of-map position — so callers fall back to spawn.
+ * Every other field is clamped/defaulted rather than rejecting the save.
+ */
+export function parseSave(raw: unknown): SaveGame | undefined {
+  const record = coerce(raw)
+  if (!record) return undefined
+  const fields = unwrap(record, 'save', SAVE_VERSION)
+  if (!fields) return undefined
+
+  // Position: current {x,y,z} object, or v0 [x, y, z] / [x, z] array.
+  let x: unknown, y: unknown, z: unknown
+  const position = fields.position ?? fields.pos
+  if (isRecord(position)) ({ x, y, z } = position)
+  else if (Array.isArray(position))
+    [x, y, z] = position.length >= 3 ? position : [position[0], 0, position[1]]
+  if (
+    typeof x !== 'number' ||
+    typeof z !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    Math.abs(x) >= 40000 ||
+    Math.abs(z) >= 24000
+  )
+    return undefined
+
+  const mode = fields.mode
+  const weather = fields.weather
+  const yaw = pickNumber(fields, 'yaw', 'heading')
+  const savedAt = pickNumber(fields, 'savedAt', 'at')
+  return {
+    version: SAVE_VERSION,
+    savedAt:
+      typeof savedAt === 'number' && savedAt > 0 && savedAt < 4102444800000
+        ? savedAt
+        : 0,
+    position: {
+      x,
+      // Altitude clamp: sea level to above the flight ceiling, so a
+      // hand-edited y=1e9 cannot respawn the player in orbit.
+      y: clamped(y, -5, 3000) ?? 0,
+      z,
+    },
+    yaw:
+      typeof yaw === 'number' && Number.isFinite(yaw) ? normalizeYaw(yaw) : 0,
+    mode: mode === 'drive' || mode === 'flight' ? mode : 'walk',
+    timeHours: clamped(pickNumber(fields, 'timeHours', 'hour', 'time'), 5, 20) ?? 12,
+    weather:
+      weather === 'mist' || weather === 'rain' || weather === 'clearing'
+        ? weather
+        : 'clear',
+  }
+}
+
+export function serializeSave(save: Readonly<SaveGame>): string {
+  // Sanitize on the way out too: never persist a shape parseSave rejects.
+  const clean = parseSave(save)
+  return JSON.stringify({ version: SAVE_VERSION, save: clean ?? save })
+}
+
+// ---------------------------------------------------------------- storage
+
+let probedStorage: StorageLike | undefined
+let storageProbed = false
+
+/** localStorage if reachable; merely touching it can throw (privacy
+ *  settings, sandboxed frames), hence the probe. Probed once per session:
+ *  hasSave()/saveGame() must not write+remove on every call. */
+export function defaultStorage(): StorageLike | undefined {
+  if (storageProbed) return probedStorage
+  storageProbed = true
+  try {
+    const storage = globalThis.localStorage
+    if (!storage) return undefined
+    const probe = 'rio.storage.probe'
+    storage.setItem(probe, '1')
+    storage.removeItem(probe)
+    probedStorage = storage
+    return storage
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Storage argument convention for every function below: omit (or pass
+ * null) for the probed localStorage default; pass undefined explicitly
+ * for in-memory/no storage. (A plain `= defaultStorage()` default cannot
+ * distinguish explicit undefined from omitted.)
+ */
+export type StorageArg = StorageLike | undefined | null
+const resolveStorage = (storage: StorageArg): StorageLike | undefined =>
+  storage === null ? defaultStorage() : storage
+
+function read(storage: StorageLike | undefined, key: string): string | null {
+  try {
+    return storage?.getItem(key) ?? null
+  } catch {
+    return null
+  }
+}
+
+function write(
+  storage: StorageLike | undefined,
+  key: string,
+  value: string,
+): boolean {
+  try {
+    if (!storage) return false
+    storage.setItem(key, value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function remove(storage: StorageLike | undefined, key: string): boolean {
+  try {
+    if (!storage) return false
+    storage.removeItem(key)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadSettings(storage: StorageArg = null): Settings {
+  return parseSettings(read(resolveStorage(storage), SETTINGS_KEY))
+}
+
+/** Persist settings; false when storage is unavailable or full. The
+ *  in-memory values remain valid either way. */
+export function saveSettings(
+  settings: Readonly<Settings>,
+  storage: StorageArg = null,
+): boolean {
+  return write(resolveStorage(storage), SETTINGS_KEY, serializeSettings(settings))
+}
+
+export function clearSettings(storage: StorageArg = null): boolean {
+  return remove(resolveStorage(storage), SETTINGS_KEY)
+}
+
+export function loadSave(storage: StorageArg = null): SaveGame | undefined {
+  return parseSave(read(resolveStorage(storage), SAVE_KEY))
+}
+
+export function writeSave(
+  save: Readonly<SaveGame>,
+  storage: StorageArg = null,
+): boolean {
+  const clean = parseSave(save)
+  if (!clean) return false
+  return write(resolveStorage(storage), SAVE_KEY, serializeSave(clean))
+}
+
+export function clearSave(storage: StorageArg = null): boolean {
+  return remove(resolveStorage(storage), SAVE_KEY)
+}
+
+// ------------------------------------------------------------------ store
+
+type Listener = (settings: Settings) => void
+
+/**
+ * Live settings holder for UI wiring: loads once, applies sanitized
+ * patches, persists best-effort, and notifies subscribers only when a
+ * value actually changed. Works fully in-memory when storage is absent.
+ */
+export class SettingsStore {
+  private listeners = new Set<Listener>()
+  private current: Settings
+  private storage: StorageLike | undefined
+  /** True when storage holds a newer-version envelope: this build runs
+   *  on defaults in memory and must not overwrite the newer data. */
+  readonly persistenceBlocked: boolean
+
+  constructor(storage: StorageArg = null) {
+    this.storage = resolveStorage(storage)
+    const raw = coerce(read(this.storage, SETTINGS_KEY))
+    this.persistenceBlocked = !!raw && unwrap(raw, 'settings', SETTINGS_VERSION) === undefined
+    this.current = loadSettings(this.storage)
+  }
+
+  get settings(): Readonly<Settings> {
+    return this.current
+  }
+
+  /** Apply a patch (partial Settings or arbitrary junk); returns the
+   *  resulting settings. Persists and notifies on real change only. */
+  update(patch: unknown): Readonly<Settings> {
+    const next = mergeSettings(this.current, patch)
+    if (JSON.stringify(next) === JSON.stringify(this.current))
+      return this.current
+    this.current = next
+    if (!this.persistenceBlocked) saveSettings(next, this.storage)
+    for (const listener of this.listeners) {
+      try {
+        listener(next)
+      } catch {
+        // A broken subscriber must not break settings for the rest.
+      }
+    }
+    return this.current
+  }
+
+  reset(): Readonly<Settings> {
+    if (!this.persistenceBlocked) clearSettings(this.storage)
+    if (JSON.stringify(this.current) !== JSON.stringify(DEFAULT_SETTINGS)) {
+      this.current = { ...DEFAULT_SETTINGS }
+      for (const listener of this.listeners) {
+        try {
+          listener(this.current)
+        } catch {
+          // Same subscriber isolation as update().
+        }
+      }
+    }
+    return this.current
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+}
+
+/** Resolve the reduced-motion setting against the OS preference. */
+export function reducedMotionActive(
+  settings: Pick<Readonly<Settings>, 'reducedMotion'>,
+  systemPrefersReduced: boolean,
+): boolean {
+  return settings.reducedMotion === 'system'
+    ? systemPrefersReduced
+    : settings.reducedMotion === 'on'
+}
