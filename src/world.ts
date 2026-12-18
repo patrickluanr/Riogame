@@ -12,7 +12,12 @@ import { marinas } from './marina'
 import { Visibility } from './visibility'
 import { Forest } from './trees'
 import { surfaces } from './physical'
-import { asset } from './data'
+import { asset, read } from './data'
+import { sharedAudio, stepInterval, type FootSurface } from './audio'
+import { SettingsStore, createSave, loadSave, writeSave, type Settings } from './settings'
+import { AttractorRegistry, buildAttractors, type ShopRow, type FacilityRow, type CourtRow } from './attractors'
+import { reactToPlayer, clampReputation, type BarkArchetype } from './barks'
+import type { StimulusEvent } from './ground'
 import { details } from './details'
 import * as T from 'three'
 import { City } from './city'
@@ -67,6 +72,42 @@ export class World {
   lighting = new StreetLight(this.uniforms)
   drops = rain(this.uniforms)
   pedestrians: Pedestrians
+  readonly settings = new SettingsStore()
+  onBark: (text: string) => void = () => {}
+  reputation = 0
+  private attractors = new AttractorRegistry()
+  private localAttractors = new AttractorRegistry()
+  private mergedAttractors = new AttractorRegistry()
+  private localProfiles: unknown
+  private crowdDensity = 0
+  // Timestamped, capped stimulus queue: events older than 1.5 s at
+  // drain time (pause, streaming stall) are dropped, never replayed
+  // at a stale position.
+  private stimuli: { event: StimulusEvent; at: number }[] = []
+  private pushStimulus(event: StimulusEvent) {
+    this.stimuli.push({ event, at: performance.now() })
+    if (this.stimuli.length > 8) this.stimuli.splice(0, this.stimuli.length - 8)
+  }
+  // Touch/UI horn hook (driving only, enforced in Ground): a touch
+  // button calls setHorn(true/false) on press/release.
+  setHorn(down: boolean) {
+    this.pilot.ground.setHorn(down)
+  }
+  pressHorn() {
+    this.pilot.ground.pressHorn()
+  }
+  get hornHeld() {
+    return this.pilot.ground.hornHeld
+  }
+  private barkCounts = new Map<number, number>()
+  private stepAcc = 0
+  private stepSeed = 0
+  private ambientAt = 0
+  // Pass-by whoosh throttle: one global minimum gap plus a per-driver
+  // cooldown (keyed by traffic serial) so a stream of cars on an avenue
+  // does not stack whooshes into noise.
+  private passByAt = 0
+  private passBySerials = new Map<number, number>()
   weather: Weather = 'clear'
   wetTarget = new T.WebGLRenderTarget(480, 308)
   private lastWet = 0
@@ -326,6 +367,16 @@ export class World {
     this.pilot = new Pilot(this.camera, this.city, el)
     this.pedestrians = new Pedestrians(this.pilot.ground.avenue)
     this.scene.add(this.lighting.lamps, this.drops, this.pedestrians.group)
+    this.applySettings(this.settings.settings)
+    this.settings.subscribe((next) => this.applySettings(next))
+    const ground0 = this.pilot.ground
+    // Near misses arrive through Ground's own traffic chain into this
+    // same bus; do not overwrite avenue.traffic.onNearMiss here.
+    ground0.onStimulus = (event) => {
+      this.pushStimulus(event)
+      if (event.kind === 'horn') sharedAudio.honk('car', 2, 0, 0.35)
+    }
+    void this.loadAttractors()
     const params = new URLSearchParams(location.search)
     // ?ratio= is the perf A/B spelling of ?resolution= (same fixed
     // render-ratio override); ?resolution= wins if both are present.
@@ -509,6 +560,67 @@ export class World {
     )
     // Rain point size is computed in scene-target pixels.
     this.uniforms.screenHeight.value = renderHeight
+  }
+
+  private applySettings(settings: Readonly<Settings>) {
+    sharedAudio.setVolumes({ master: settings.masterVolume, ambience: settings.ambienceVolume, sfx: settings.sfxVolume, voice: settings.sfxVolume, flight: settings.sfxVolume })
+    sharedAudio.setMuted(settings.muted)
+    const ground = this.pilot?.ground
+    if (ground) ground.avenue.traffic.setDensity(settings.trafficDensity, ground.pos.x, ground.pos.z)
+  }
+  private async loadAttractors() {
+    try {
+      const [shops, spaces] = await Promise.all([read('data/lojas.bin'), read('data/espacos.bin')])
+      const shopRows = JSON.parse(new TextDecoder().decode(shops)) as ShopRow[]
+      const [facilities, courts] = JSON.parse(new TextDecoder().decode(spaces)) as [FacilityRow[], CourtRow[]]
+      this.attractors = AttractorRegistry.build({ shops: shopRows, facilities, courts })
+      this.mergedAttractors = this.attractors.merge(this.localAttractors)
+    } catch { /* density falls back to settings alone */ }
+  }
+  private refreshLocalAttractors() {
+    const avenue = this.pilot.ground.avenue
+    if (this.localProfiles === avenue.profiles) return
+    this.localProfiles = avenue.profiles
+    const controls = avenue.profiles.flatMap((strip) => strip.road.controls ?? [])
+    this.localAttractors = new AttractorRegistry(buildAttractors({ controls, facilities: avenue.amenities, courts: avenue.courts }))
+    this.mergedAttractors = this.attractors.merge(this.localAttractors)
+  }
+  get weekend() { const d = new Date(this.surveyDate + 'T12:00:00').getDay(); return d === 0 || d === 6 }
+  get rainAmount() { return this.weather === 'rain' ? 1 : this.weather === 'clearing' ? 0.3 : this.weather === 'mist' ? 0.1 : 0 }
+  bark(kind: 'greet' | 'insult') {
+    const g = this.pilot.ground
+    if (g.mode !== 'walk') return
+    const target = this.pedestrians.nearest(g.pos.x, g.pos.z, 4)
+    if (!target) return
+    const archetype: BarkArchetype =
+      target.archetype === 'generic' && g.avenue.coastal ? 'promenade' : target.archetype
+    const count = this.barkCounts.get(target.id) ?? 0
+    this.barkCounts.set(target.id, count + 1)
+    const reaction = reactToPlayer(
+      archetype, kind, target.temperament, target.seed, count, this.settings.settings.language,
+    )
+    this.reputation = clampReputation(this.reputation + reaction.reputationDelta)
+    sharedAudio.mumble(
+      target.seed + count,
+      reaction.mood === 'pleased' ? 'pleased' : reaction.mood,
+      2,
+    )
+    if (this.settings.settings.subtitles) this.onBark(reaction.bark)
+  }
+  saveGame() {
+    const g = this.pilot.ground
+    if (!g.mode) return false
+    try {
+      return writeSave(createSave({ position: { x: g.pos.x, y: g.pos.y, z: g.pos.z }, yaw: g.yaw, mode: g.mode, timeHours: this.time, weather: this.weather }))
+    } catch { return false }
+  }
+  get hasSave() { return !!loadSave() }
+  async continueGame() {
+    const save = loadSave()
+    if (!save) return false
+    this.setWeather(save.weather); this.setTime(save.timeHours)
+    await this.pilot.ground.enter(save.mode, { ...this.pilot.view, x: save.position.x, z: save.position.z }, save.yaw)
+    return true
   }
   setWeather(name: Weather) {
     if (!Object.hasOwn(climates, name)) throw new Error('Unknown weather preset')
@@ -771,6 +883,8 @@ export class World {
     this.pilot.update(dt, now)
     this.mark('pilot', frameStart)
     if (this.pilot.paused && this.frames) {
+      this.pilot.ground.setHorn(false)
+      this.stimuli.length = 0
       this.fullFrame = false
       this.resolution.reset()
       // Drop partial perf accumulators so the first post-pause average
@@ -821,12 +935,96 @@ export class World {
     this.drops.visible = this.weather === 'rain' && relative < 1450
     if (!(ground.mode && ground.avenue.ready)) this.pedestrians.group.visible = false
     if (moved || this.city.changed || this.dirty || now - this.lastDynamic > (this.slow ? 380 : 32)) {
-      if (
-        ground.mode &&
-        ground.avenue.ready &&
-        this.pedestrians.update(Math.min(0.12, (now - this.lastDynamic) * 0.001), x, z)
-      )
-        this.redraw = true
+      const dtDyn = Math.min(0.12, (now - this.lastDynamic) * 0.001)
+      if (ground.mode && ground.avenue.ready) {
+        this.refreshLocalAttractors()
+        const ctx = { hour: this.time, weather: this.weather, weekend: this.weekend }
+        const sample = this.mergedAttractors.densityAt(x, z, ctx)
+        this.crowdDensity = sample.density
+        const state = ground.playerState
+        const fresh = this.stimuli.filter((e) => now - e.at < 1500).map((e) => e.event)
+        this.stimuli = []
+        const horn = fresh.findLast((e) => e.kind === 'horn')
+        const crash = fresh.findLast((e) => e.kind === 'impact')
+        const nearMiss = fresh.findLast((e) => e.kind === 'near-miss')
+        const pedContext = {
+          hour: this.time, rain: this.rainAmount, weekend: this.weekend,
+          density: clamp(this.settings.settings.pedestrianDensity * (0.5 + sample.density), 0, 2),
+          playerSpeed: state.speed, playerYaw: state.yaw, driving: state.driving,
+          horn: horn ? { x: horn.x, z: horn.z } : undefined,
+          // Energy capped again here: flee radius = 10 + 2*energy in
+          // pedestrians, so 7 keeps reactions within ~24 m.
+          crash: crash ? { x: crash.x, z: crash.z, energy: Math.min(crash.energy, 7) } : undefined,
+          // Near miss = small-radius startle, NOT the crash/flee channel:
+          // routine traffic brushing past must not scatter the crowd.
+          startle: nearMiss ? { x: nearMiss.x, z: nearMiss.z, radius: 6 } : undefined,
+        }
+        if (this.pedestrians.update(dtDyn, x, z, pedContext)) this.redraw = true
+        // Publish post-tick positions (reused array/entries) so traffic
+        // yields to crossing pedestrians in this same frame.
+        ground.avenue.traffic.setPedestrians(this.pedestrians.obstacles())
+        if (now - this.ambientAt > 250) {
+          this.ambientAt = now
+          sharedAudio.updateAmbient({
+            active: !!ground.mode && !ground.flying, hour: this.time, rain: this.rainAmount,
+            traffic: clamp(ground.avenue.traffic.agents.length / 16, 0, 1),
+            waterfront: ground.avenue.coastal ? 0.8 : 0.1, crowd: this.crowdDensity,
+          })
+        }
+        // Traffic pass-by whoosh: nearest fast agent closing on the
+        // player, throttled globally and per driver. Relative speed
+        // drives pitch/gain; pan sweeps from the side it approaches on.
+        if (!ground.flying && now - this.passByAt > 1100) {
+          let best: { serial: number; dist: number; rel: number; lateral: number; oncoming: boolean } | undefined
+          for (const a of ground.avenue.traffic.agents) {
+            if (now - (this.passBySerials.get(a.serial) ?? -Infinity) < 6000) continue
+            const dx = a.x - x, dz = a.z - z
+            const dist = Math.hypot(dx, dz)
+            if (dist < 3 || dist > 16) continue
+            const avx = Math.sin(a.yaw) * a.speed, avz = -Math.cos(a.yaw) * a.speed
+            const rvx = avx - state.vx, rvz = avz - state.vz
+            const rel = Math.hypot(rvx, rvz)
+            const closing = -(dx * rvx + dz * rvz) / dist
+            if (rel < 6 || closing < 3) continue
+            if (!best || dist < best.dist)
+              best = {
+                serial: a.serial, dist, rel,
+                lateral: dx * Math.cos(state.yaw) + dz * Math.sin(state.yaw),
+                oncoming: avx * Math.sin(state.yaw) - avz * Math.cos(state.yaw) < 0,
+              }
+          }
+          if (best) {
+            this.passByAt = now
+            this.passBySerials.set(best.serial, now)
+            if (this.passBySerials.size > 64)
+              for (const [serial, at] of this.passBySerials)
+                if (now - at > 6000) this.passBySerials.delete(serial)
+            const side = clamp(best.lateral / 10, -1, 1)
+            sharedAudio.passBy(
+              best.rel,
+              Math.max(2.5, Math.min(best.dist, Math.abs(best.lateral) + 2)),
+              side * 0.7,
+              best.oncoming ? -side * 0.5 : side * 0.7,
+            )
+          }
+        }
+        if (ground.mode === 'walk' && state.speed > 0.3) {
+          this.stepAcc += dtDyn
+          const interval = stepInterval(state.speed)
+          if (this.stepAcc >= interval) {
+            this.stepAcc = 0
+            const code = ground.avenue.locate(x, z, false).nearest?.road.surface ?? 0
+            const surface: FootSurface = (['unspecified','concrete','paving_stones','sett','unpaved'] as const)[code] ?? 'unspecified'
+            sharedAudio.footstep(surface, state.speed, this.stepSeed++ % 2 ? 0.25 : -0.25, 1, this.stepSeed)
+          }
+        } else this.stepAcc = 0
+      } else {
+        ground.avenue.traffic.setPedestrians([])
+        if (now - this.ambientAt > 250) {
+          this.ambientAt = now
+          sharedAudio.updateAmbient({ active: false, hour: this.time, rain: this.rainAmount, traffic: 0, waterfront: 0, crowd: 0 })
+        }
+      }
       if (this.drops.visible) this.redraw = true
       this.lastDynamic = now
     }
