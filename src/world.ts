@@ -8,6 +8,7 @@ import { maxCourts } from './espacos'
 import { InstanceVisibility } from './instances'
 import { StreetLight, rain, climates, type Weather } from './environment'
 import { Pedestrians } from './pedestrians'
+import { Breakables } from './breakables'
 import { marinas } from './marina'
 import { Visibility } from './visibility'
 import { Forest } from './trees'
@@ -72,14 +73,23 @@ export class World {
   lighting = new StreetLight(this.uniforms)
   drops = rain(this.uniforms)
   pedestrians: Pedestrians
+  breakables: Breakables
   readonly settings = new SettingsStore()
   onBark: (text: string) => void = () => {}
   reputation = 0
   private attractors = new AttractorRegistry()
   private localAttractors = new AttractorRegistry()
-  private mergedAttractors = new AttractorRegistry()
   private localProfiles: unknown
   private crowdDensity = 0
+  // Density is sampled from the global and local registries separately
+  // and cached: merging rebuilt a citywide registry (7k+ shops) on every
+  // street-profile swap, a visible hitch while driving. The cache is
+  // keyed by position bucket + activity context + registry version.
+  private attractorVersion = 0
+  private globalAttractorsLoaded = false
+  private densityCache:
+    | { x: number; z: number; hour: number; weather: Weather; weekend: boolean; version: number; density: number }
+    | undefined
   // Timestamped, capped stimulus queue: events older than 1.5 s at
   // drain time (pause, streaming stall) are dropped, never replayed
   // at a stale position.
@@ -366,7 +376,35 @@ export class World {
     this.scene.add(this.city.root, this.sky, this.sea)
     this.pilot = new Pilot(this.camera, this.city, el)
     this.pedestrians = new Pedestrians(this.pilot.ground.avenue)
-    this.scene.add(this.lighting.lamps, this.drops, this.pedestrians.group)
+    this.breakables = new Breakables(this.pilot.ground.avenue)
+    this.scene.add(this.lighting.lamps, this.drops, this.pedestrians.group, this.breakables.group)
+    // Breakable props: Ground asks before its collision stop; a break
+    // startles pedestrians (impact stimulus at the prop), plays the
+    // crash/spark audio, and a downed electrical pole keeps arcing.
+    this.pilot.ground.onPropImpact = (x, z, yaw, speed, plane, altitude) =>
+      this.breakables.impact(x, z, yaw, speed, plane, altitude)
+    this.breakables.onBreak = (event) => {
+      const g = this.pilot.ground
+      const pan = clamp(
+        ((event.x - g.pos.x) * Math.cos(g.yaw) + (event.z - g.pos.z) * Math.sin(g.yaw)) / 14,
+        -1,
+        1,
+      )
+      sharedAudio.propCrash(event.speed, event.electrified && event.broke, pan, Math.round(event.x + event.z))
+      if (event.broke && event.kind === 'electricPole')
+        sharedAudio.arcBuzz(pan, Math.round(event.x * 3 + event.z))
+      this.pushStimulus({
+        kind: 'impact',
+        x: event.x,
+        y: event.y,
+        z: event.z,
+        yaw: g.yaw,
+        speed: event.speed,
+        energy: Math.min(event.speed, event.broke ? 7 : 3),
+        mode: g.mode,
+      })
+      this.redraw = true
+    }
     this.applySettings(this.settings.settings)
     this.settings.subscribe((next) => this.applySettings(next))
     const ground0 = this.pilot.ground
@@ -574,7 +612,8 @@ export class World {
       const shopRows = JSON.parse(new TextDecoder().decode(shops)) as ShopRow[]
       const [facilities, courts] = JSON.parse(new TextDecoder().decode(spaces)) as [FacilityRow[], CourtRow[]]
       this.attractors = AttractorRegistry.build({ shops: shopRows, facilities, courts })
-      this.mergedAttractors = this.attractors.merge(this.localAttractors)
+      this.globalAttractorsLoaded = true
+      this.attractorVersion++
     } catch { /* density falls back to settings alone */ }
   }
   private refreshLocalAttractors() {
@@ -583,10 +622,41 @@ export class World {
     this.localProfiles = avenue.profiles
     const controls = avenue.profiles.flatMap((strip) => strip.road.controls ?? [])
     this.localAttractors = new AttractorRegistry(buildAttractors({ controls, facilities: avenue.amenities, courts: avenue.courts }))
-    this.mergedAttractors = this.attractors.merge(this.localAttractors)
+    this.attractorVersion++
+  }
+  private sampleCrowdDensity(x: number, z: number): number {
+    const c = this.densityCache
+    if (
+      c && c.version === this.attractorVersion && c.weather === this.weather &&
+      c.weekend === this.weekend && Math.abs(c.hour - this.time) < 0.25 &&
+      Math.hypot(c.x - x, c.z - z) < 10
+    ) return c.density
+    const ctx = { hour: this.time, weather: this.weather, weekend: this.weekend }
+    // Local facilities/courts duplicate the global espacos rows, so once
+    // the global registry is in, only local bus stops (controls, not in
+    // the global build) add anything; before that, sample local whole.
+    const raw =
+      this.attractors.densityAt(x, z, ctx).raw +
+      this.localAttractors.densityAt(x, z, ctx, this.globalAttractorsLoaded ? ['busStop'] : undefined).raw
+    const density = raw / (raw + 2.5)
+    this.densityCache = { x, z, hour: this.time, weather: this.weather, weekend: this.weekend, version: this.attractorVersion, density }
+    return density
   }
   get weekend() { const d = new Date(this.surveyDate + 'T12:00:00').getDay(); return d === 0 || d === 6 }
   get rainAmount() { return this.weather === 'rain' ? 1 : this.weather === 'clearing' ? 0.3 : this.weather === 'mist' ? 0.1 : 0 }
+  /** Fresh installs bark in PT-BR (Rio) until a language is stored;
+   *  settings.ts default is coordinated separately. */
+  private barkLanguage(): 'pt' | 'en' {
+    try {
+      const raw = localStorage.getItem('rio.settings.v1')
+      if (!raw) return 'pt'
+      const parsed = JSON.parse(raw) as { settings?: { language?: unknown }; language?: unknown }
+      const lang = parsed.settings?.language ?? parsed.language
+      return lang === 'en' || lang === 'pt' ? lang : 'pt'
+    } catch {
+      return this.settings.settings.language
+    }
+  }
   bark(kind: 'greet' | 'insult') {
     const g = this.pilot.ground
     if (g.mode !== 'walk') return
@@ -595,15 +665,31 @@ export class World {
     const archetype: BarkArchetype =
       target.archetype === 'generic' && g.avenue.coastal ? 'promenade' : target.archetype
     const count = this.barkCounts.get(target.id) ?? 0
-    this.barkCounts.set(target.id, count + 1)
+    // Bounded: ids churn as agents respawn, so evict oldest past 128 and
+    // wrap the per-ped count instead of growing either without limit.
+    this.barkCounts.delete(target.id)
+    this.barkCounts.set(target.id, (count + 1) % 4096)
+    while (this.barkCounts.size > 128) {
+      const oldest = this.barkCounts.keys().next().value
+      if (oldest === undefined) break
+      this.barkCounts.delete(oldest)
+    }
     const reaction = reactToPlayer(
-      archetype, kind, target.temperament, target.seed, count, this.settings.settings.language,
+      archetype, kind, target.temperament, target.seed, count, this.barkLanguage(),
     )
     this.reputation = clampReputation(this.reputation + reaction.reputationDelta)
+    // NOTE: reaction.state ('greet'|'annoyed'|'ignore') is not consumed —
+    // Pedestrians exposes no turn/stop/react API yet (nearest/obstacles/
+    // update stimuli only). Wire it here when that API lands.
+    const dx = target.x - g.pos.x, dz = target.z - g.pos.z
+    const dist = Math.max(0.5, target.distance)
+    // Right vector for yaw clockwise from north is (cos, sin) in x/z.
+    const pan = clamp((dx * Math.cos(g.yaw) + dz * Math.sin(g.yaw)) / dist, -1, 1)
     sharedAudio.mumble(
       target.seed + count,
       reaction.mood === 'pleased' ? 'pleased' : reaction.mood,
-      2,
+      dist,
+      pan,
     )
     if (this.settings.settings.subtitles) this.onBark(reaction.bark)
   }
@@ -938,9 +1024,8 @@ export class World {
       const dtDyn = Math.min(0.12, (now - this.lastDynamic) * 0.001)
       if (ground.mode && ground.avenue.ready) {
         this.refreshLocalAttractors()
-        const ctx = { hour: this.time, weather: this.weather, weekend: this.weekend }
-        const sample = this.mergedAttractors.densityAt(x, z, ctx)
-        this.crowdDensity = sample.density
+        this.crowdDensity = this.sampleCrowdDensity(x, z)
+        const sample = { density: this.crowdDensity }
         const state = ground.playerState
         const fresh = this.stimuli.filter((e) => now - e.at < 1500).map((e) => e.event)
         this.stimuli = []
@@ -960,6 +1045,7 @@ export class World {
           startle: nearMiss ? { x: nearMiss.x, z: nearMiss.z, radius: 6 } : undefined,
         }
         if (this.pedestrians.update(dtDyn, x, z, pedContext)) this.redraw = true
+        if (this.breakables.update(dtDyn, x, z)) this.redraw = true
         // Publish post-tick positions (reused array/entries) so traffic
         // yields to crossing pedestrians in this same frame.
         ground.avenue.traffic.setPedestrians(this.pedestrians.obstacles())
