@@ -786,9 +786,13 @@ export function pedSignal(
   axis: number,
   crossingSeconds: number,
 ): { state: PedSignalState; secondsLeft: number } {
-  const safeClock = finiteOr(clock, 0)
-  const safeAxis = finiteOr(axis, 0) ? 1 : 0
-  const safeCrossing = nonNegative(crossingSeconds, 0)
+  // Fail closed: a NaN clock/axis/crossing time must read as "wait",
+  // never as a walk window (the old defaults turned NaN into phase 17+).
+  if (!Number.isFinite(clock) || !Number.isFinite(axis) || !Number.isFinite(crossingSeconds) || crossingSeconds < 0)
+    return { state: 'wait', secondsLeft: SIGNAL_CYCLE }
+  const safeClock = clock
+  const safeAxis = axis ? 1 : 0
+  const safeCrossing = crossingSeconds
   const phase = (((safeClock + 18 * safeAxis) % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE
   // Vehicle green [0, 14.5), amber [14.5, 17), red [17, 36).
   if (phase < 17) return { state: 'wait', secondsLeft: 17 - phase }
@@ -815,15 +819,23 @@ export function gapAcceptable(input: {
   boldness?: number
   vehicles: readonly ApproachingVehicle[]
 }): { accept: boolean; requiredGap: number; soonestArrival: number } {
-  const boldness = bound(finiteOr(input.boldness ?? 0.5, 0.5), 0, 1)
-  const crossingLength = nonNegative(input.crossingLength, Infinity)
-  const walkSpeed = Math.max(0.3, finiteOr(input.walkSpeed, 0.3))
+  // Fail closed on any non-finite input: unknown gap = do not cross.
+  const invalid =
+    !Number.isFinite(input.crossingLength) || input.crossingLength < 0 ||
+    !Number.isFinite(input.walkSpeed) || input.walkSpeed <= 0 ||
+    (input.boldness !== undefined && !Number.isFinite(input.boldness)) ||
+    !Array.isArray(input.vehicles) ||
+    input.vehicles.some((v) => !v || !Number.isFinite(v.distance) || !Number.isFinite(v.speed) || v.speed < 0)
+  if (invalid) return { accept: false, requiredGap: Infinity, soonestArrival: 0 }
+  const boldness = bound(input.boldness ?? 0.5, 0, 1)
+  const crossingLength = input.crossingLength
+  const walkSpeed = Math.max(0.3, input.walkSpeed)
   const crossingTime = crossingLength / walkSpeed
   const requiredGap = crossingTime + 1.2 - boldness * 0.7
   let soonest = Infinity
   for (const v of input.vehicles) {
-    if (!Number.isFinite(v.distance) || v.distance <= 0) continue
-    const speed = finiteOr(v.speed, 0)
+    if (v.distance <= 0) continue
+    const speed = v.speed
     if (speed < 0.5) {
       if (v.distance < 4) soonest = Math.min(soonest, 0)
       continue

@@ -528,9 +528,11 @@ export function crossingStation(local: number, offset: number, length: number): 
  * so density > 1 mainly offsets rain/night reductions. */
 export function pedestrianCap(density: number, rain: number, hour: number): number {
   if (!Number.isFinite(density) || density <= 0.01) return 0
+  const safeRain = Number.isFinite(rain) ? bound(rain, 0, 1) : 0
+  const safeHour = Number.isFinite(hour) ? bound(hour, 0, 24) : 12
   let cap = capacity * bound(density, 0, 2)
-  cap *= 1 - bound(rain, 0, 1) * 0.45
-  if (hour < 5.5 || hour > 20) cap *= 0.55
+  cap *= 1 - safeRain * 0.45
+  if (safeHour < 5.5 || safeHour > 20) cap *= 0.55
   return bound(Math.round(cap), 0, capacity)
 }
 const shirts = [
@@ -577,6 +579,8 @@ export type PedContext = {
   /** Player velocity m/s and yaw; enables TTC dodge/flee. */
   playerSpeed?: number
   playerYaw?: number
+  /** Player height; gates crossing gap checks on bridges/decks. */
+  playerY?: number
   /** True when player is in a car (default: autoBody uniform). */
   driving?: boolean
   /** Density multiplier 0..2 (settings slider). Default 1. */
@@ -735,11 +739,16 @@ export class Pedestrians {
   private accumulator = 0
   private tickCount = 0
   private refreshQueue: (() => void)[] = []
+  private lastCap = -1
+  private capRefreshCooldown = 0
+  private playerX = 0
+  private playerZ = 0
   private ctx: Required<Omit<PedContext, 'horn' | 'crash' | 'startle'>> = {
     hour: 12,
     rain: 0,
     playerSpeed: 0,
     playerYaw: 0,
+    playerY: NaN,
     driving: false,
     density: 1,
     weekend: false,
@@ -752,10 +761,13 @@ export class Pedestrians {
     ticks: 0,
   }
   private archetype(w: Walker): BarkArchetype {
+    const s = w.seg ?? w.path[0]
+    // Children are never vendors/joggers/commuters for bark purposes.
+    if (w.age < -0.5)
+      return s && (promenade(s) || waterfront(s)) ? (w.context === 1 ? 'beach' : 'promenade') : 'generic'
     if (w.state === 'vendor') return 'vendor'
     if (w.age > 0.5) return 'elderly'
     if (w.speed > 2) return 'jogger'
-    const s = w.seg ?? w.path[0]
     if (s && (promenade(s) || waterfront(s))) return w.context === 1 ? 'beach' : 'promenade'
     if (w.poseMode === 2) return 'shopper'
     if (s && s.road.tier >= 3 && w.hurry > 0.55) return 'commuter'
@@ -995,6 +1007,7 @@ export class Pedestrians {
       if (!paths.has(s.road.id)) paths.set(s.road.id, [])
       paths.get(s.road.id)!.push(s)
     }
+    for (const path of paths.values()) path.sort((a, b) => a.offset - b.offset)
     this.paths = paths
     // Keep existing agents (identity, phase, state) across tile refresh.
     this.agents = this.agents.filter((w) => {
@@ -1112,8 +1125,20 @@ export class Pedestrians {
         // into a vendor, a sitter and a walker at spawn. Stationary groups
         // chat or idle together; vendor/sit are solo scenarios.
         const scenarioRoll = random()
-        const groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean } = {
+        // Age class is a group property: a child never leads a group and
+        // members share the leader's class (or are a child with an adult),
+        // so groups cannot be a vendor child + elderly jogger + commuter.
+        const ageRoll = random()
+        const ageBase = ageRoll < 0.06 ? -0.85 : ageRoll < 0.18 ? 0.75 : 0.1
+        const groupPlan: {
+          state: PedState
+          poseMode: number
+          speed: number
+          solo: boolean
+          ageBase: number
+        } = {
           solo: groupSize === 1,
+          ageBase,
           state:
             groupSize > 1
               ? scenarioRoll < 0.14
@@ -1121,7 +1146,7 @@ export class Pedestrians {
                 : scenarioRoll < 0.2
                   ? 'idle'
                   : 'walk'
-              : scenarioRoll < 0.07
+              : scenarioRoll < 0.07 && ageBase > -0.5
                 ? 'vendor'
                 : scenarioRoll < 0.13
                   ? 'sit'
@@ -1131,7 +1156,10 @@ export class Pedestrians {
                       ? 'idle'
                       : 'walk',
           poseMode: 0,
-          speed: wide && random() < 0.16 ? 2.2 + random() : 0.94 + 0.57 * random(),
+          speed:
+            wide && ageBase > -0.5 && ageBase < 0.5 && random() < 0.16
+              ? 2.2 + random()
+              : 0.94 + 0.57 * random(),
         }
         groupPlan.poseMode =
           groupPlan.state === 'vendor' || groupPlan.state === 'chat'
@@ -1170,26 +1198,41 @@ export class Pedestrians {
     group: number,
     member: number,
     s: Strip,
-    groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean },
+    groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean; ageBase: number },
   ): Walker {
     const pick = (arr: number[]) => arr[Math.floor(random() * arr.length)]
-    const ageRoll = random()
-    const age = ageRoll < 0.06 ? -0.85 : ageRoll < 0.18 ? 0.55 + random() * 0.45 : random() * 0.5 - 0.15
+    // Coherent group ages: leader takes the group class (a child class
+    // only ever spawns solo); later members match it, except an adult-led
+    // group may include a child. Elderly groups stay elderly.
+    let age: number
+    if (groupPlan.solo)
+      age =
+        groupPlan.ageBase < -0.5
+          ? -0.85
+          : groupPlan.ageBase > 0.5
+            ? 0.55 + random() * 0.45
+            : random() * 0.5 - 0.15
+    else if (member === 0)
+      age = groupPlan.ageBase > 0.5 ? 0.55 + random() * 0.45 : random() * 0.5 - 0.15
+    else if (groupPlan.ageBase > 0.5) age = 0.55 + random() * 0.45
+    else age = random() < 0.25 ? -0.85 : random() * 0.5 - 0.15
     const wide = promenade(s) || waterfront(s)
     const jogger = groupPlan.speed > 2 && age > -0.5 && age < 0.4
     // Shared group pace with small per-member jitter; age classes scale it
     // only for solo walkers so groups stay together.
     let speed = groupPlan.speed * (0.97 + random() * 0.06)
-    if (groupPlan.solo && age < -0.5) speed *= 0.78
-    if (groupPlan.solo && age > 0.5) speed *= 0.68
-    const state = groupPlan.state
+    if (age < -0.5) speed = Math.min(speed * 0.82, 1.45)
+    if (age > 0.5) speed = Math.min(speed * 0.72, 1.15)
+    // Children never vend; an adult scenario rolled for the group does
+    // not transfer to a child member.
+    const state = age < -0.5 && groupPlan.state === 'vendor' ? 'idle' : groupPlan.state
     const poseMode = jogger ? 0 : groupPlan.poseMode
     const context =
       this.ctx.rain > 0.35 && random() < 0.5
         ? 3
         : wide && random() < 0.55
           ? 1
-          : s.road.tier >= 3 && random() < 0.07
+          : s.road.tier >= 3 && age > -0.5 && age < 0.5 && random() < 0.07
             ? 2
             : random() < 0.05
               ? 4
@@ -1246,63 +1289,121 @@ export class Pedestrians {
   // endpoint node instead of reversing. The walker traverses to the new
   // sidewalk through wait/cross (gap-checked), never teleports: only a
   // sub-metre join is adopted directly. Returns false at a true dead end.
+  // Triggering this was the bug: site() rejects points inside a crossing
+  // road's corridor, so a walker is blocked metres before the path end and
+  // the old atEnd test (0.6 m) never fired; and the target site 1.2 m into
+  // the connecting road is likewise inside the old road's corridor, so
+  // site() rejected every candidate. Hence: move() calls this when blocked
+  // within 14 m of the end, candidates are tried at several insets, and a
+  // geometric traverse target is the fallback when site() refuses them all
+  // (the traverse itself is gap-checked in wait/cross).
   private continueCorner(w: Walker): boolean {
     const endStrip = w.sign > 0 ? w.path[w.path.length - 1] : w.path[0]
     if (!endStrip) return false
     const ex = w.sign > 0 ? endStrip.a + endStrip.dx * endStrip.length : endStrip.a
     const ez = w.sign > 0 ? endStrip.b + endStrip.dz * endStrip.length : endStrip.b
-    if (Math.hypot(ex - w.x, ez - w.z) > 20) return false
+    if (Math.hypot(ex - w.x, ez - w.z) > 24) return false
     const key = nodeKey(ex, ez)
     const dirX = Math.sin(w.yaw),
       dirZ = -Math.cos(w.yaw)
-    let best:
-      | { path: Strip[]; station: number; sign: number; side: number; x: number; z: number; score: number }
-      | undefined
+    type Candidate = {
+      path: Strip[]
+      strip: Strip
+      atStart: boolean
+      sign: number
+      side: number
+      score: number
+    }
+    const candidates: Candidate[] = []
     for (const path of this.paths.values()) {
       if (path === w.path || path[0].road.id === w.path[0].road.id) continue
       for (const atStart of [true, false]) {
         const strip = atStart ? path[0] : path[path.length - 1]
         const nx = atStart ? strip.a : strip.a + strip.dx * strip.length
         const nz = atStart ? strip.b : strip.b + strip.dz * strip.length
-        if (nodeKey(nx, nz) !== key) continue
+        // Shared OSM node is the join; a near-miss endpoint (softened
+        // geometry, decimetre rounding) within 1.5 m at the same height
+        // also joins — height keeps bridges/tunnels grade-separated.
+        if (nodeKey(nx, nz) !== key) {
+          if (Math.hypot(nx - ex, nz - ez) > 1.5) continue
+          const gy = this.avenue.locate(nx, nz, false).ground
+          if (!Number.isFinite(gy) || Math.abs(gy - w.y) > 1.5) continue
+        }
         const sign = atStart ? 1 : -1
-        const station = atStart ? strip.offset + 1.2 : strip.offset + strip.length - 1.2
         const lanes = promenade(strip)
           ? [0]
           : strip.road.tier === -2
             ? [0.21]
             : [-strip.road.width / 2 - 1.16, strip.road.width / 2 + 1.16]
         for (const side of lanes) {
+          const station = atStart ? strip.offset + 2.5 : strip.offset + strip.length - 2.5
           const [lx, lz] = lanePoint(strip, station - strip.offset, side)
           const dist = Math.hypot(lx - w.x, lz - w.z)
-          if (dist > 16) continue
+          if (dist > 26) continue
           // Heading continuity: prefer arms that continue the walk, not a
-          // U-turn back along the junction.
+          // U-turn back along the junction; prefer the side the walker is
+          // already on (no needless carriageway traverse).
           const cont = (strip.dx * sign * dirX + strip.dz * sign * dirZ) * 3
-          const score = dist - cont
-          if (!best || score < best.score)
-            best = { path, station, sign, side, x: lx, z: lz, score }
+          const sameSide = Math.sign(side) === Math.sign(w.side) ? 1.5 : 0
+          candidates.push({ path, strip, atStart, sign, side, score: dist - cont - sameSide })
         }
       }
     }
+    candidates.sort((a, b) => a.score - b.score)
+    for (const c of candidates.slice(0, 4)) {
+      // Several insets: the first metres of the connecting sidewalk sit
+      // inside the old road's corridor and site() rejects them.
+      for (const inset of [1.2, 2.5, 4, 6, 8]) {
+        const station = c.atStart
+          ? c.strip.offset + inset
+          : c.strip.offset + c.strip.length - inset
+        if (station < c.path[0].offset || station > c.path[c.path.length - 1].offset + c.path[c.path.length - 1].length)
+          continue
+        const place = this.site(c.path, station, c.side)
+        if (place) return this.adoptCorner(w, c.path, station, c.sign, c.side, place)
+      }
+    }
+    // Fallback traverse: no site() approved any candidate (junction
+    // geometry), so traverse geometrically to the best candidate's
+    // sidewalk point and adopt it on arrival (see cross state).
+    const best = candidates[0]
     if (!best) return false
-    const p = this.site(best.path, best.station, best.side)
-    if (!p) return false
-    const dist = Math.hypot(p.x - w.x, p.z - w.z)
+    const station = best.atStart
+      ? best.strip.offset + 3
+      : best.strip.offset + best.strip.length - 3
+    const [lx, lz] = lanePoint(best.strip, station - best.strip.offset, best.side)
+    const ground = this.avenue.locate(lx, lz, false).ground
+    if (!Number.isFinite(ground) || ground < 0.2) return false
+    return this.adoptCorner(w, best.path, station, best.sign, best.side, {
+      x: lx,
+      y: ground,
+      z: lz,
+      heading: along(best.strip),
+      seg: best.strip,
+    })
+  }
+  private adoptCorner(
+    w: Walker,
+    path: Strip[],
+    station: number,
+    sign: number,
+    side: number,
+    place: Place,
+  ): boolean {
     w.decided = -1
-    if (dist <= 1) {
-      w.path = best.path
-      w.station = best.station
-      w.sign = best.sign
-      w.side = best.side
-      w.sideTarget = best.side
-      Object.assign(w, p)
+    if (Math.hypot(place.x - w.x, place.z - w.z) <= 1) {
+      w.path = path
+      w.station = station
+      w.sign = sign
+      w.side = side
+      w.sideTarget = side
+      Object.assign(w, place)
       return true
     }
     // Traverse: wait for a safe gap, then cross to the target sidewalk.
-    w.corner = { path: best.path, station: best.station, sign: best.sign, side: best.side, x: p.x, z: p.z }
+    w.corner = { path, station, sign, side, x: place.x, z: place.z }
     w.crossFrom = w.side
-    w.crossTo = best.side
+    w.crossTo = side
     w.crossStation = w.station
     w.state = 'wait'
     w.timer = 0
@@ -1312,22 +1413,35 @@ export class Pedestrians {
   // distance along each driver's travel to the point, filtered to drivers
   // whose corridor actually passes it. A stopped vehicle on the point is
   // reported close so gapAcceptable blocks; passed vehicles are ignored.
-  private approaching(cx: number, cz: number, halfWidth: number) {
+  private approaching(w: Walker, cx: number, cz: number, halfWidth: number) {
     const vehicles: { distance: number; speed: number }[] = []
-    for (const d of this.avenue.traffic.agents) {
-      const fx = Math.sin(d.yaw),
-        fz = -Math.cos(d.yaw)
-      const dx = cx - d.x,
-        dz = cz - d.z
+    const consider = (vx: number, vz: number, vy: number, yaw: number, speed: number) => {
+      if (![vx, vz, yaw, speed].every(Number.isFinite)) return
+      // Height gate: a car on a bridge/deck above (or tunnel below) the
+      // crossing is not a gap constraint. Unknown player height (NaN)
+      // is treated as same level, the conservative choice.
+      if (Number.isFinite(vy) && Math.abs(vy - w.y) >= 2.8) return
+      const fx = Math.sin(yaw),
+        fz = -Math.cos(yaw)
+      const dx = cx - vx,
+        dz = cz - vz
       const ahead = dx * fx + dz * fz
       const lateral = dx * fz - dz * fx
-      if (Math.abs(lateral) > halfWidth + 1.6) continue
-      if (ahead < -2.5) continue
-      vehicles.push({
-        distance: ahead <= 0 ? 0.5 : ahead,
-        speed: Math.abs(d.speed),
-      })
+      if (Math.abs(lateral) > halfWidth + 1.6) return
+      if (ahead < -2.5) return
+      vehicles.push({ distance: ahead <= 0 ? 0.5 : ahead, speed: Math.abs(speed) })
     }
+    for (const d of this.avenue.traffic.agents) consider(d.x, d.z, d.y, d.yaw, d.speed)
+    // The player's car counts in the gap too: pedestrians used to step
+    // out in front of it because only traffic agents were considered.
+    if (this.ctx.driving)
+      consider(
+        this.playerX,
+        this.playerZ,
+        this.ctx.playerY,
+        this.ctx.playerYaw + (this.ctx.playerSpeed < 0 ? Math.PI : 0),
+        this.ctx.playerSpeed,
+      )
     return vehicles
   }
   // May the walker start crossing now? Signalised: pedSignal walk phase
@@ -1356,7 +1470,7 @@ export class Pedestrians {
       crossingLength: length,
       walkSpeed,
       boldness,
-      vehicles: this.approaching(cx, cz, halfWidth),
+      vehicles: this.approaching(w, cx, cz, halfWidth),
     })
     if (!gap.accept) return false
     if (!s?.signals?.length) return true
@@ -1380,36 +1494,77 @@ export class Pedestrians {
   update(dt: number, x: number, z: number, context?: PedContext) {
     this.group.visible = this.enabled && this.avenue.ready && this.avenue.city.roads
     if (!this.group.visible) return false
+    // NaN guards: one bad frame (dt/hour/rain/player) must not poison the
+    // accumulator, cap or agent state for the rest of the session.
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false
+    const safeDt = Number.isFinite(dt) ? bound(dt, 0, 0.25) : 0
+    this.playerX = x
+    this.playerZ = z
     if (context) {
       const c = this.ctx
-      if (context.hour !== undefined) c.hour = context.hour
-      if (context.rain !== undefined) c.rain = bound(context.rain, 0, 1)
-      if (context.playerSpeed !== undefined) c.playerSpeed = context.playerSpeed
-      if (context.playerYaw !== undefined) c.playerYaw = context.playerYaw
+      if (context.hour !== undefined && Number.isFinite(context.hour))
+        c.hour = bound(context.hour, 0, 24)
+      if (context.rain !== undefined && Number.isFinite(context.rain))
+        c.rain = bound(context.rain, 0, 1)
+      if (context.playerSpeed !== undefined)
+        c.playerSpeed = Number.isFinite(context.playerSpeed) ? bound(context.playerSpeed, -60, 60) : 0
+      if (context.playerYaw !== undefined && Number.isFinite(context.playerYaw))
+        c.playerYaw = context.playerYaw
+      if (context.playerY !== undefined)
+        c.playerY = Number.isFinite(context.playerY) ? context.playerY : NaN
       if (context.driving !== undefined) c.driving = context.driving
-      if (context.density !== undefined && Number.isFinite(context.density)) c.density = context.density
+      if (context.density !== undefined && Number.isFinite(context.density))
+        c.density = bound(context.density, 0, 2)
       if (context.weekend !== undefined) c.weekend = context.weekend
-      if (context.horn) this.stimulus(context.horn.x, context.horn.z, 14, 'startle')
-      if (context.crash)
-        this.stimulus(context.crash.x, context.crash.z, 10 + context.crash.energy * 2, 'flee')
-      if (context.startle)
+      const finitePoint = (v?: { x: number; z: number }) =>
+        !!v && Number.isFinite(v.x) && Number.isFinite(v.z)
+      if (finitePoint(context.horn)) this.stimulus(context.horn!.x, context.horn!.z, 14, 'startle')
+      if (finitePoint(context.crash))
         this.stimulus(
-          context.startle.x,
-          context.startle.z,
-          bound(Number.isFinite(context.startle.radius) ? context.startle.radius : 6, 0, 20),
+          context.crash!.x,
+          context.crash!.z,
+          10 + bound(Number.isFinite(context.crash!.energy) ? context.crash!.energy : 0, 0, 10) * 2,
+          'flee',
+        )
+      if (finitePoint(context.startle))
+        this.stimulus(
+          context.startle!.x,
+          context.startle!.z,
+          bound(Number.isFinite(context.startle!.radius) ? context.startle!.radius : 6, 0, 20),
           'startle',
         )
     } else {
       const shared = this.avenue.city.shared
-      this.ctx.rain = bound(shared.weather?.value?.x ?? 0, 0, 1)
+      const weather = shared.weather?.value?.x
+      this.ctx.rain = Number.isFinite(weather) ? bound(weather, 0, 1) : 0
       this.ctx.driving = (shared.autoBody?.value?.w ?? 0) > 0
     }
-    if (this.effectiveCap() === 0 && this.agents.length) this.agents = []
-    if (this.last !== this.avenue.profiles || !near(x, z, this.lastX, this.lastZ, 36))
+    const cap = this.effectiveCap()
+    if (cap === 0 && this.agents.length) this.agents = []
+    // Density restore while stationary: refresh used to trigger only on
+    // profile change or moving 36 m, so raising the slider (or rain
+    // clearing) never respawned anyone until the player moved. A cap
+    // increase beyond hysteresis refreshes now; a decrease trims the
+    // farthest agents immediately instead of waiting for a refresh.
+    this.capRefreshCooldown = Math.max(0, this.capRefreshCooldown - safeDt)
+    const capRose =
+      this.lastCap >= 0 && cap > this.lastCap + 2 && this.agents.length < cap &&
+      this.capRefreshCooldown <= 0
+    if (this.lastCap >= 0 && cap < this.lastCap - 2 && this.agents.length > cap)
+      this.agents = this.agents
+        .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+        .slice(0, cap)
+    if (capRose) {
+      this.capRefreshCooldown = 4
+      this.lastCap = cap
+    }
+    else if (!(this.lastCap >= 0 && cap > this.lastCap + 2 && this.agents.length < cap))
+      this.lastCap = cap
+    if (capRose || this.last !== this.avenue.profiles || !near(x, z, this.lastX, this.lastZ, 36))
       this.refresh(x, z)
     else if (this.refreshQueue.length) this.drainRefresh(4)
     // Fixed 30 Hz behaviour tick; render stamping every call.
-    this.accumulator = Math.min(this.accumulator + bound(dt, 0, 0.25), 0.1)
+    this.accumulator = Math.min(this.accumulator + safeDt, 0.1)
     while (this.accumulator >= 1 / 30) {
       this.accumulator -= 1 / 30
       this.tick(1 / 30, x, z)
@@ -1417,6 +1572,7 @@ export class Pedestrians {
     return this.stampAll(x, z)
   }
   private stimulus(sx: number, sz: number, radius: number, kind: 'startle' | 'flee') {
+    if (!Number.isFinite(sx) || !Number.isFinite(sz) || !Number.isFinite(radius)) return
     for (const w of this.agents) {
       if (!near(w.x, w.z, sx, sz, radius)) continue
       // Crossing/waiting agents finish their traverse; fleeing mid-road
@@ -1453,6 +1609,47 @@ export class Pedestrians {
           if (cell) for (const v of cell) if (v !== w) out.push(v)
         }
       return out
+    }
+    // Group cohesion: members follow the leader's ambient state and pace
+    // instead of rerolling independently and dissolving within a minute.
+    const groups = new Map<number, Walker[]>()
+    for (const w of this.agents) {
+      const mates = groups.get(w.group)
+      if (mates) mates.push(w)
+      else groups.set(w.group, [w])
+    }
+    const leaderOf = (w: Walker) => {
+      const mates = groups.get(w.group)
+      if (!mates || mates.length < 2) return undefined
+      return mates.reduce((a, b) => (b.groupOff < a.groupOff ? b : a))
+    }
+    for (const w of this.agents) {
+      const leader = leaderOf(w)
+      if (!leader || leader === w) continue
+      if (Math.hypot(leader.x - w.x, leader.z - w.z) > 30) continue
+      const ambient: PedState[] = ['idle', 'chat', 'sit', 'vendor', 'watch', 'startle']
+      if (ambient.includes(leader.state) && w.state === 'walk') {
+        // Vendor/sit are solo scenarios; companions chat/idle alongside.
+        w.state =
+          leader.state === 'vendor' || leader.state === 'sit'
+            ? 'chat'
+            : leader.state === 'startle'
+              ? 'startle'
+              : leader.state
+        w.timer = Math.max(w.timer, leader.timer)
+        w.poseMode = w.state === 'chat' ? 3 : w.poseMode
+      } else if (leader.state === 'walk' && (w.state === 'idle' || w.state === 'chat')) {
+        w.state = 'walk'
+        w.timer = Math.max(w.timer, 10)
+      } else if (
+        (leader.state === 'flee' || leader.state === 'dodge') &&
+        (w.state === 'walk' || w.state === 'idle' || w.state === 'chat')
+      ) {
+        w.state = leader.state
+        w.timer = Math.max(w.timer, leader.timer)
+        w.threatX = leader.threatX
+        w.threatZ = leader.threatZ
+      }
     }
     const car = this.ctx.driving
     const pSpeed = Math.abs(this.ctx.playerSpeed)
@@ -1507,11 +1704,18 @@ export class Pedestrians {
             w.yaw += Math.atan2(Math.sin(toThreat - w.yaw), Math.cos(toThreat - w.yaw)) * dt * 4
           }
           if (w.timer <= 0) {
+            const leader = leaderOf(w)
+            if (leader && leader !== w && Math.hypot(leader.x - w.x, leader.z - w.z) <= 30) {
+              // Followers wait for the leader's reroll (state sync above).
+              w.timer = 0.5
+              break
+            }
             // Re-roll ambient life sometimes instead of draining to 100%
             // walkers within half a minute of spawn.
             const roll = rng(w.id ^ Math.imul(++w.rerolls, 2654435761))()
             if (roll < 0.35 && w.state !== 'watch') {
-              const states: PedState[] = ['idle', 'chat', 'sit', 'vendor']
+              const states: PedState[] =
+                w.age < -0.5 ? ['idle', 'chat', 'sit', 'chat'] : ['idle', 'chat', 'sit', 'vendor']
               w.state = states[Math.floor(roll * 11.4) % 4]
               w.poseMode = w.state === 'vendor' || w.state === 'chat' ? 3 : roll < 0.18 ? 1 : 0
               w.timer = 6 + roll * 60
@@ -1565,13 +1769,24 @@ export class Pedestrians {
               const c = w.corner
               w.corner = undefined
               const p = this.site(c.path, c.station, c.side)
-              if (p) {
-                w.path = c.path
-                w.station = c.station
-                w.sign = c.sign
-                w.side = c.side
-                w.sideTarget = c.side
-                Object.assign(w, p)
+              // Adopt even when site() still refuses the junction point:
+              // the walker is physically there, and staying on the old
+              // path would loop it back into the same blocked corner.
+              w.path = c.path
+              w.station = c.station
+              w.sign = c.sign
+              w.side = c.side
+              w.sideTarget = c.side
+              if (p) Object.assign(w, p)
+              else {
+                w.x = c.x
+                w.z = c.z
+                w.seg = c.path.find(
+                  (v) => c.station >= v.offset && c.station <= v.offset + v.length,
+                )
+                const ground = this.avenue.locate(w.x, w.z, false).ground
+                if (Number.isFinite(ground) && ground >= 0.2) w.y = ground
+                if (w.seg) w.heading = along(w.seg)
               }
               w.state = 'walk'
               w.timer = 15 + w.social * 30
@@ -1652,7 +1867,7 @@ export class Pedestrians {
             axisZ = seg ? seg.dx : 0
           const threatLat = w.side + (w.threatX - w.x) * axisX + (w.threatZ - w.z) * axisZ
           w.sideTarget = threatLat > (lo + hi) / 2 ? lo : hi
-          this.move(w, dt, neighbours(w), x, z, true)
+          this.move(w, dt, neighbours(w), x, z, true, groups.get(w.group))
           if (w.timer <= 0) {
             w.state = 'walk'
             w.lean = w.speed > 2 ? 0.14 : 0
@@ -1662,7 +1877,8 @@ export class Pedestrians {
         default: {
           // walk; occasionally stop for ambient life, then re-roll above.
           w.timer -= dt
-          if (w.timer <= 0 && w.speed <= 2) {
+          const walkLeader = leaderOf(w)
+          if (w.timer <= 0 && w.speed <= 2 && (!walkLeader || walkLeader === w)) {
             const roll = rng(w.id ^ Math.imul(++w.rerolls, 2246822519))()
             if (roll < 0.22) {
               w.state = roll < 0.1 ? 'chat' : 'idle'
@@ -1673,11 +1889,85 @@ export class Pedestrians {
             w.timer = 15 + roll * 45
           }
           this.walkDecision(w)
-          if (w.state === 'walk') this.move(w, dt, neighbours(w), x, z, false)
+          if (w.state === 'walk') this.move(w, dt, neighbours(w), x, z, false, groups.get(w.group))
         }
       }
       // Actual velocity from displacement (crossing/lateral motion
       // included), for TTC and traffic yield prediction.
+      w.vx = (w.x - w.prevX) / dt
+      w.vz = (w.z - w.prevZ) / dt
+    }
+    this.separate(dt, x, z)
+  }
+  // Hard separation: soft steering alone lets bodies overlap on narrow
+  // pavements. Push overlapping pairs (and the player) apart to a minimum
+  // centre distance, resolving through station/side so the next site()
+  // does not snap the walker back into the overlap.
+  private separate(dt: number, x: number, z: number) {
+    const radius = (w: Walker) =>
+      0.32 * bound(w.build, 0.85, 1.15) * bound(w.height / 0.95, 0.7, 1.05)
+    const shove = (w: Walker, pushX: number, pushZ: number) => {
+      const seg = w.seg ?? w.path[0]
+      if (!seg) return
+      const alongPush = pushX * seg.dx + pushZ * seg.dz
+      const sidePush = pushX * -seg.dz + pushZ * seg.dx
+      const station = w.station + alongPush
+      let side = w.side + sidePush
+      if (w.state !== 'cross') {
+        const [lo, hi] = this.bounds(w)
+        side = bound(side, lo, hi)
+      }
+      const place =
+        w.state === 'cross'
+          ? this.crossSite(w, station, side)
+          : this.site(w.path, station, side, w.seg)
+      if (!place) return
+      w.station = station
+      if (w.state === 'cross' && !w.corner) w.crossStation = station
+      w.side = side
+      w.sideTarget = side
+      Object.assign(w, place)
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < this.agents.length; i++) {
+        const a = this.agents[i]
+        for (let j = i + 1; j < this.agents.length; j++) {
+          const b = this.agents[j]
+          if (Math.abs(a.y - b.y) > 1.2) continue
+          const minDist = (radius(a) + radius(b)) * (a.group === b.group ? 0.82 : 1)
+          let dx = b.x - a.x,
+            dz = b.z - a.z
+          let dist = Math.hypot(dx, dz)
+          if (dist >= minDist) continue
+          if (dist < 0.001) {
+            // Coincident spawns: separate along a's heading deterministically.
+            dx = Math.sin(a.yaw)
+            dz = -Math.cos(a.yaw)
+            dist = 1
+          }
+          const overlap = (minDist - Math.min(dist, minDist)) / 2
+          const ux = dx / dist,
+            uz = dz / dist
+          const weight = (w: Walker) =>
+            w.state === 'walk' || w.state === 'dodge' || w.state === 'flee' || w.state === 'cross'
+              ? 1
+              : 0.3
+          const total = weight(a) + weight(b)
+          shove(a, -ux * overlap * 2 * (weight(a) / total), -uz * overlap * 2 * (weight(a) / total))
+          shove(b, ux * overlap * 2 * (weight(b) / total), uz * overlap * 2 * (weight(b) / total))
+        }
+        // Player: on foot a body radius, in a slow car the hull flank.
+        const minPlayer = this.ctx.driving ? 1.35 : 0.62
+        if (!this.ctx.driving || Math.abs(this.ctx.playerSpeed) < 2.5) {
+          const dx = a.x - x,
+            dz = a.z - z
+          const dist = Math.hypot(dx, dz)
+          if (dist > 0.001 && dist < minPlayer)
+            shove(a, (dx / dist) * (minPlayer - dist), (dz / dist) * (minPlayer - dist))
+        }
+      }
+    }
+    for (const w of this.agents) {
       w.vx = (w.x - w.prevX) / dt
       w.vz = (w.z - w.prevZ) / dt
     }
@@ -1712,7 +2002,15 @@ export class Pedestrians {
       return
     }
   }
-  private move(w: Walker, dt: number, nearAgents: Walker[], x: number, z: number, urgent: boolean) {
+  private move(
+    w: Walker,
+    dt: number,
+    nearAgents: Walker[],
+    x: number,
+    z: number,
+    urgent: boolean,
+    mates?: Walker[],
+  ) {
     const [lo, hi] = this.bounds(w)
     // Preferred lane: keep right of travel, group formation offset, seeded
     // personal offset spread across the pavement.
@@ -1758,8 +2056,34 @@ export class Pedestrians {
         if (d < (this.ctx.driving ? 2.2 : 1.1)) speedScale = Math.min(speedScale, 0.3)
       }
     }
-    // Group cohesion: match leader-ish pace via shared speed already; pull
-    // toward group centroid laterally.
+    // Group cohesion/regroup: pace-match the centroid — lagging members
+    // hurry, leaders dawdle — and drift laterally back toward the group
+    // when separated, so a group reforms after avoidance splits it.
+    if (mates && mates.length > 1 && !urgent) {
+      let cx = 0,
+        cz = 0,
+        n = 0
+      for (const m of mates) {
+        if (m === w || Math.hypot(m.x - w.x, m.z - w.z) > 30) continue
+        cx += m.x
+        cz += m.z
+        n++
+      }
+      if (n) {
+        cx /= n
+        cz /= n
+        const gap = Math.hypot(cx - w.x, cz - w.z)
+        const behind = (cx - w.x) * fx + (cz - w.z) * fz
+        if (gap > 1.6)
+          speedScale *= bound(1 + behind * 0.22, 0.55, 1.4)
+        else if (gap > 0.9) speedScale *= bound(1 + behind * 0.1, 0.8, 1.15)
+        const seg = w.seg ?? w.path[0]
+        if (seg && gap > 1.2) {
+          const sidePull = (cx - w.x) * -seg.dz + (cz - w.z) * seg.dx
+          desiredSide = bound(desiredSide + bound(sidePull * 0.35, -0.5, 0.5), lo, hi)
+        }
+      }
+    }
     // Low-pass the avoidance push so sign flips as a neighbour passes do
     // not weave the walker across the pavement.
     w.push += (lateralPush - w.push) * Math.min(1, dt * (urgent ? 14 : 5))
@@ -1793,10 +2117,14 @@ export class Pedestrians {
     if (!next) {
       // Path end or hard blockage: corner continuation, else idle pause and
       // only then turn (true dead end / destination reached).
-      const atEnd =
-        nextStation <= w.path[0].offset + 0.6 ||
-        nextStation >= w.path[w.path.length - 1].offset + w.path[w.path.length - 1].length - 0.6
-      if (atEnd && this.continueCorner(w)) return
+      // site() blocks inside a crossing road's corridor metres before the
+      // station end, so "blocked near the end" must trigger the corner
+      // traverse, not just reaching the final 0.6 m.
+      const remaining =
+        w.sign > 0
+          ? w.path[w.path.length - 1].offset + w.path[w.path.length - 1].length - nextStation
+          : nextStation - w.path[0].offset
+      if (remaining < 14 && this.continueCorner(w)) return
       w.velocity = Math.max(0, w.velocity - dt * 4.7)
       w.rest += dt
       if (w.rest > 1.6 + w.social * 2) {

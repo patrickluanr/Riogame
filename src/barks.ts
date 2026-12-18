@@ -363,14 +363,19 @@ export function pickBark(
   lang: BarkLanguage = 'pt',
 ): string {
   const pool = barkPool(archetype, context, lang)
-  // Replay the sequence so the no-repeat adjustment compares against the
-  // line actually returned last time, not its unadjusted hash index.
-  let index = 0
-  for (let c = 0; c <= count; c++) {
-    const raw = hashPick(archetype, context + ':' + lang, seed, c) % pool.length
-    index = c > 0 && pool.length > 1 && raw === index ? (raw + 1) % pool.length : raw
+  if (pool.length === 1) return pool[0]
+  // O(1) for any count: a seeded permutation of the pool, walked cyclically.
+  // Consecutive counts (including the wrap) always differ, and a hostile
+  // count (NaN/Infinity/1e9 from a corrupt caller) cannot hang the frame
+  // the way replaying the sequence from 0 could.
+  const safeSeed = Number.isFinite(seed) ? seed | 0 : 0
+  const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+  const order = pool.map((_, i) => i)
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = hashPick(archetype, context + ':' + lang, safeSeed, i) % (i + 1)
+    ;[order[i], order[j]] = [order[j], order[i]]
   }
-  return pool[index]
+  return pool[order[safeCount % order.length]]
 }
 
 export type BarkMood = 'pleased' | 'neutral' | 'annoyed' | 'offended'
@@ -397,8 +402,8 @@ export function reactToPlayer(
   count = 0,
   lang: BarkLanguage = 'pt',
 ): BarkReaction {
-  const t = Math.max(-1, Math.min(1, temperament))
-  const jitter = (hashPick(archetype, kind, seed, count) % 1000) / 1000 - 0.5
+  const t = Math.max(-1, Math.min(1, Number.isFinite(temperament) ? temperament : 0))
+  const jitter = (hashPick(archetype, kind, Number.isFinite(seed) ? seed : 0, Number.isFinite(count) ? count : 0) % 1000) / 1000 - 0.5
   if (kind === 'greet') {
     const warmth = t + jitter * 0.4
     if (warmth < -0.55)

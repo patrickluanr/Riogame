@@ -49,6 +49,15 @@ export class Ground {
   streetText = () => {}
   onMode = () => {}
   onStimulus?: (event: StimulusEvent) => void
+  /**
+   * Breakable-prop hook (world wires Breakables.impact): called with the
+   * proposed hull centre before the collision stop. Returns the speed
+   * retention factor to apply (1 = nothing hit). Breaking a prop removes
+   * its collision circle, so the car smashes through with a slowdown
+   * instead of stopping dead; a bend/scrape keeps collision and the car
+   * stops as before.
+   */
+  onPropImpact?: (x: number, z: number, yaw: number, speed: number, plane: boolean, altitude: number) => number
   hornHeld = false
   private hornTimer = 0
   private impactCooldown = 0
@@ -394,6 +403,13 @@ export class Ground {
       this.lean += (yawRate * this.speed * 0.0048 - this.lean) * (1 - Math.exp(-h * 7))
       this.trail += (yawRate * 0.124 - this.trail) * (1 - Math.exp(-h * 4.65))
       if (Math.abs(distance) < 0.000001) continue
+      // Breakable props first: a smashed pole/lamp/sign loses its
+      // collision circle and only costs speed; anything still standing
+      // (bend/scrape, buildings, traffic) stops the car below as before.
+      if (this.onPropImpact && Math.abs(this.speed) > 1.2) {
+        const retention = this.onPropImpact(nx, nz, yaw, this.speed, false, 0)
+        if (retention < 1) this.speed *= Math.max(0, Math.min(1, retention))
+      }
       const next = block.locate(nx, nz, true, this.pos.y)
       const hull = carBody(nx, nz, yaw)
       let collision = block.traffic.blocked(nx, nz, 0, next.ground, hull)
@@ -473,6 +489,15 @@ export class Ground {
       const throttle = bound(key('KeyW') - key('KeyS') + p.move.y, -1, 1)
       const rudder = bound(key('KeyE') - key('KeyQ'), -1, 1)
       this.flight.update(this, dt, roll, pitch, throttle, !!key('KeyV'), rudder, !!key('Space'))
+      // Low flight clips breakable poles/posts (wing height permitting);
+      // the hook filters by prop height against altitude above ground.
+      if (this.onPropImpact && this.flight.state === 'air' && Math.abs(this.speed) > 8) {
+        const agl = this.pos.y - this.avenue.locate(this.pos.x, this.pos.z, false).ground
+        if (agl < 12) {
+          const retention = this.onPropImpact(this.pos.x, this.pos.z, this.yaw, this.speed, true, agl)
+          if (retention < 1) this.speed *= Math.max(0, Math.min(1, retention))
+        }
+      }
       // A ditching is a gentle water landing: no flee stimulus.
       if (this.flight.state === 'crashed' && this.flightState !== this.flight.state)
         this.emitStimulus('impact', Math.abs(this.speed))

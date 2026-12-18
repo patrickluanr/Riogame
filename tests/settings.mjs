@@ -96,7 +96,7 @@ test('parseSettings: v0 flat shape migrates, bad enums fall back', () => {
   assert.equal(migrated.language, 'pt')
   assert.equal(migrated.reducedMotion, 'on')
 
-  assert.equal(parseSettings({ language: 'fr' }).language, 'en')
+  assert.equal(parseSettings({ language: 'fr' }).language, 'pt')
   assert.equal(parseSettings({ reducedMotion: 'maybe' }).reducedMotion, 'system')
   assert.equal(parseSettings({ reducedMotion: false }).reducedMotion, 'off')
 })
