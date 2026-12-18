@@ -5,7 +5,91 @@ import type { Strip } from './surface'
 import type { Avenue } from './avenue'
 import type { Parking } from './vehicle'
 
+// Pedestrian registry: the pedestrian system (or the integrator wiring it)
+// publishes live agent positions here each tick; traffic reads them to yield
+// at crossings without importing pedestrians.ts (no cycle). Positions are
+// world metres, velocities m/s; `crossing` marks an agent committed to a
+// carriageway traverse, which widens the yield corridor and lookahead.
+export interface PedestrianObstacle {
+  x: number
+  z: number
+  y?: number
+  vx?: number
+  vz?: number
+  radius?: number
+  crossing?: boolean
+  id?: number
+}
+export interface NearMissEvent {
+  x: number
+  z: number
+  yaw: number
+  speed: number
+  pedestrianId?: number
+  // Lateral clearance between car flank and pedestrian centre, metres.
+  clearance: number
+  // Seconds until the car's nose reaches the pedestrian's longitudinal plane.
+  ttc: number
+}
+// Pure yield model, exported for tests: given a car frame and one pedestrian,
+// return the cruise-speed cap (m/s) that stops `gap` metres before them, or
+// Infinity when they are not in (or entering) the car's corridor. Forward is
+// (sin yaw, -cos yaw), matching the repo yaw convention.
+export function pedestrianYieldCap(
+  car: { x: number; z: number; y?: number; yaw: number; speed: number; halfWidth?: number; halfLength?: number },
+  ped: PedestrianObstacle,
+) {
+  if (car.y !== undefined && ped.y !== undefined && Math.abs(car.y - ped.y) >= 2.8) return Infinity
+  const s = Math.sin(car.yaw),
+    c = Math.cos(car.yaw),
+    dx = ped.x - car.x,
+    dz = ped.z - car.z,
+    ahead = dx * s - dz * c,
+    lateral = dx * c + dz * s,
+    radius = ped.radius ?? 0.32,
+    // Physical hull+body corridor; crossing pedestrians get a courtesy
+    // margin on top. Sidewalk walkers outside the physical corridor are
+    // NOT yielded to merely for being nearby — that made cars crawl
+    // behind kerbside walkers and stop for people on the pavement.
+    core = (car.halfWidth ?? 0.92) + radius,
+    corridor = core + (ped.crossing ? 0.85 : 0),
+    nose = car.halfLength ?? 2.27
+  // Behind the car's centre the pedestrian is being left behind (traffic
+  // never reverses); yielding here deadlocked cars beside a standing
+  // pedestrian. The move guard still protects the front half.
+  if (ahead < -radius) return Infinity
+  // Predict where the pedestrian will be laterally when the nose arrives.
+  const closing = Math.max(0.1, car.speed - ((ped.vx ?? 0) * s - (ped.vz ?? 0) * c))
+  const ttc = Math.max(0, (ahead - nose - radius) / closing)
+  const lateralVel = (ped.vx ?? 0) * c + (ped.vz ?? 0) * s
+  const lateralAtArrival = lateral + lateralVel * Math.min(ttc, 2.5)
+  const inCorridor = Math.abs(lateral) <= corridor
+  // Entering: outside the physical corridor now, predicted inside it at
+  // arrival, and actually moving toward the car's path (sign change of
+  // the lateral offset), not drifting parallel along the kerb.
+  const entering =
+    Math.abs(lateral) > core &&
+    Math.abs(lateralAtArrival) <= core &&
+    lateral * lateralVel < 0
+  if (!ped.crossing && !inCorridor && !entering) return Infinity
+  if (ped.crossing && !inCorridor && !entering) return Infinity
+  // Clearing: moving outward and out of the corridor well before the
+  // nose arrives — no need to brake for someone already leaving.
+  if (
+    inCorridor &&
+    lateral * lateralVel > 0 &&
+    Math.abs(lateralVel) > 0.05 &&
+    (corridor - Math.abs(lateral)) / Math.abs(lateralVel) < ttc - 0.3
+  )
+    return Infinity
+  const gap = ped.crossing ? 1.6 : 1.1
+  const room = ahead - nose - radius - gap
+  if (room <= 0) return 0
+  // Braking distance v^2/(2a) with a = 3.4 m/s^2, as the regulatory model.
+  return Math.sqrt(6.8 * room)
+}
 interface Driver {
+  serial: number
   id: number
   lane: number
   direction: number
@@ -38,6 +122,30 @@ export class Traffic {
   parked?: T.Object3D
   enabled = true
   agents: Driver[] = []
+  // Set by the pedestrian system/integrator; replace or mutate in place.
+  pedestrians: readonly PedestrianObstacle[] = []
+  onNearMiss?: (event: NearMissEvent) => void
+  // Settings consumer: 0..2 multiplier on the seeded agent cap
+  // (16 at 1x, 0 at 0, up to 24 at 2x subject to spawn spacing).
+  density = 1
+  setPedestrians(pedestrians: readonly PedestrianObstacle[]) {
+    this.pedestrians = pedestrians
+  }
+  private get agentCap() {
+    return Math.round(16 * Math.min(1.5, Math.max(0, this.density)))
+  }
+  setDensity(density: number, x = 0, z = 0) {
+    this.density = Math.min(2, Math.max(0, Number.isFinite(density) ? density : 1))
+    // Trim immediately (farthest first) so lowering the slider takes
+    // effect without waiting for the next street-stream reseed.
+    if (this.agents.length > this.agentCap)
+      this.agents = this.agents
+        .sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - ((b.x - x) ** 2 + (b.z - z) ** 2))
+        .slice(0, this.agentCap)
+  }
+  private serial = 0
+  private clock = 0
+  private nearMissAt = new Map<string, number>()
   private paths = new Map<number, Strip[]>()
   private meshes: T.InstancedMesh[] = []
   avenue: Avenue
@@ -45,7 +153,7 @@ export class Traffic {
     this.avenue = avenue
     avenue.city.root.add(this.root)
     for (const g of parking.templates) {
-      const m = new T.InstancedMesh(g, parking.material, 18)
+      const m = new T.InstancedMesh(g, parking.material, 32)
       m.count = 0
       m.frustumCulled = false
       m.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -228,7 +336,7 @@ export class Traffic {
         !!this.sample(this.paths.get(d.id)!, d.distance, d.lane) &&
         near(cx, cz, d.x, d.z, 232),
     )
-    if (this.agents.length >= 16) return
+    if (this.agents.length >= this.agentCap) return
     const sorted = [...this.paths].sort((a, b) => b[1][0].road.tier - a[1][0].road.tier)
     for (const [id, path] of sorted) {
       const first = path[0],
@@ -259,6 +367,7 @@ export class Traffic {
           continue
         const limit = 5.9 + Math.min(r.tier, 5) * 0.84 + (style % 3)
         this.agents.push({
+          serial: this.serial++,
           id,
           lane,
           distance,
@@ -272,7 +381,7 @@ export class Traffic {
           yaw: along(s) + (direction < 0 ? Math.PI : 0),
           s,
         })
-        if (this.agents.length >= 16) return
+        if (this.agents.length >= this.agentCap) return
       }
     }
   }
@@ -296,6 +405,7 @@ export class Traffic {
       )
     }
     if (!this.enabled || !this.root.visible) return false
+    this.clock += dt
     for (const m of this.meshes) m.count = 0
     let changed = false
     const probe = {} as Sample,
@@ -352,6 +462,54 @@ export class Traffic {
           if ((driver.dwell ?? 0) >= 1) driver.passed = rule.id
         } else cruise = Math.min(cruise, Math.sqrt(target * target + 6.8 * remaining))
       }
+      // Yield to pedestrians in (or entering) the corridor ahead — the
+      // crossing case especially. The cap is a braking curve to a stop
+      // short of them; a cap of 0 is a full stop. Cars never push through:
+      // the move guard below also rejects a step into a pedestrian.
+      // Lookahead scales with braking distance so fast cars start
+      // yielding early enough instead of braking abruptly at 34 m.
+      const yieldLookahead = Math.min(70, 14 + driver.speed + (driver.speed * driver.speed) / 6.8)
+      for (const ped of this.pedestrians) {
+        if (!near(driver.x, driver.z, ped.x, ped.z, yieldLookahead)) continue
+        const cap = pedestrianYieldCap(driver, ped)
+        if (cap === 0) stop = true
+        else if (cap < cruise) cruise = cap
+        // Near miss: genuinely close fast pass only — crossing
+        // pedestrians or a flank clearance under 0.45 m. Ordinary
+        // kerbside passes must not scatter the crowd. Once per
+        // car/pedestrian pair per 8 s cooldown.
+        if (this.onNearMiss && driver.speed > 6) {
+          const s = Math.sin(driver.yaw),
+            c = Math.cos(driver.yaw),
+            dx = ped.x - driver.x,
+            dz = ped.z - driver.z,
+            ahead = dx * s - dz * c,
+            clearance = Math.abs(dx * c + dz * s) - 0.92 - (ped.radius ?? 0.32),
+            ttc = ahead / driver.speed
+          const key = `${driver.serial}:${ped.id ?? `${Math.round(ped.x)},${Math.round(ped.z)}`}`
+          if (
+            ahead > 0 &&
+            ttc < 0.7 &&
+            clearance > -0.2 &&
+            clearance < (ped.crossing ? 0.9 : 0.45) &&
+            (ped.y === undefined || Math.abs(ped.y - driver.y) < 2.8) &&
+            this.clock - (this.nearMissAt.get(key) ?? -Infinity) > 8
+          ) {
+            this.nearMissAt.set(key, this.clock)
+            this.onNearMiss({
+              x: ped.x,
+              z: ped.z,
+              yaw: driver.yaw,
+              speed: driver.speed,
+              pedestrianId: ped.id,
+              clearance,
+              ttc,
+            })
+          }
+        }
+      }
+      if (this.nearMissAt.size > 256)
+        for (const [key, at] of this.nearMissAt) if (this.clock - at > 8) this.nearMissAt.delete(key)
       driver.speed = stop
         ? Math.max(0, driver.speed - dt * 8.5)
         : driver.speed + bound(cruise - driver.speed, -4.2 * dt, 2.8 * dt)
@@ -361,6 +519,22 @@ export class Traffic {
         ds > 0 &&
         pt &&
         !occupied(pt.x, pt.z, driver, 0.18) &&
+        !this.pedestrians.some((ped) => {
+          if (ped.y !== undefined && Math.abs(ped.y - driver.y) >= 2.8) return false
+          if (!near(pt.x, pt.z, ped.x, ped.z, 3.4)) return false
+          // A pedestrian behind the car's centre is being left behind;
+          // blocking on them deadlocked the car beside a standing
+          // pedestrian it could simply drive away from.
+          const ahead =
+            (ped.x - pt.x) * Math.sin(driver.yaw) - (ped.z - pt.z) * Math.cos(driver.yaw)
+          if (ahead < -(ped.radius ?? 0.32)) return false
+          return touches(
+            carBody(pt.x, pt.z, driver.yaw, driver.style),
+            ped.x,
+            ped.z,
+            (ped.radius ?? 0.32) + 0.12,
+          )
+        }) &&
         !this.skip(pt.x, pt.z, driver) &&
         (pt.s.road.kind ||
           !(

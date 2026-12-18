@@ -1,8 +1,10 @@
 import * as T from 'three'
 import type { Avenue } from './avenue'
-import { lanePoint, along, closest, closestInto, bound, rng, type Closest } from './roads'
+import { lanePoint, along, closest, closestInto, bound, rng, nodeKey, type Closest } from './roads'
 import { type Strip, walkWidth, waterfront, promenade, roadIndex } from './surface'
 import { atmosphere } from './shaders'
+import type { BarkArchetype } from './barks'
+import { gapAcceptable, pedSignal } from './walkGraph'
 
 // Original adult silhouettes in meters. Local -Z faces the direction of travel.
 // A ring stores height, half width, half depth and fore/aft offset.
@@ -332,9 +334,14 @@ const vertexShader = /* glsl */ `
 attribute vec2 bindPart;
 attribute vec3 complexion,topColor,pantsColor,hairColor;
 attribute vec4 legs, motion;
+// traits: seed, age (-1 child .. 1 elderly), body morph, clothing context.
+// pose: sit blend, activity mode, head yaw, forward lean.
+attribute vec4 traits, pose;
+uniform float clock;
 varying vec3 N,P,dim;
 varying vec4 restPoint;
 varying float outfit;
+varying vec2 traitSeed;
 mat2 turn(float a){
  float c=cos(a),s=sin(a);
  return mat2(c,s,-s,c);
@@ -343,7 +350,22 @@ void main(){
   vec3 p=position,n=normal;
   float part=bindPart.x, fabric=bindPart.y;
   restPoint=vec4(position,fabric);
-  outfit=fract(dot(topColor,vec3(4.3,9.1,17.8))+complexion.g*8.74);
+  traitSeed=vec2(traits.x,traits.w);
+  outfit=fract(traits.x*7.31+dot(topColor,vec3(4.3,9.1,17.8)));
+  // Body morphs: belly/hips/shoulders from traits.z, child head scale and
+  // elderly stoop from traits.y. Pure functions of the trait attribute.
+  float morph=traits.z;
+  if(part<.5){
+    float belly=smoothstep(.85,1.15,p.y)*(1.-smoothstep(1.3,1.45,p.y));
+    p.x*=1.+morph*.16*belly+morph*.1*smoothstep(1.3,1.42,p.y);
+    p.z*=1.+morph*.22*belly;
+    if(p.y>1.42){ // head: children larger, elderly stoop handled below
+      float hs=1.-min(traits.y,0.)*.22;
+      p.x*=hs; p.y=1.45+(p.y-1.45)*hs; p.z=-.04+(p.z+.04)*hs;
+    }
+  }
+  float stoop=max(traits.y,0.)*.16+pose.w;
+  if(part<.5&&p.y>.92)p.yz=vec2(.92,0.)+turn(stoop)*(p.yz-vec2(.92,0.));
   bool left=mod(part,2.)>.5;
   float angleA=left?legs.x:legs.z;
   float angleB=left?legs.y:legs.w;
@@ -365,14 +387,50 @@ void main(){
       float swing=(left?-1.:1.)*motion.y;
       angle=swing-.04;
       vec2 shoulder=vec2(1.35,0.);
+      // Activity modes: 1 phone (right forearm up), 2 carry (left arm still),
+      // 3 vendor/chat gestures, 5 chat. Sit rests hands toward knees.
+      float mode=pose.y;
+      if(mode>0.5&&mode<1.5&&!left)angle=mix(angle,-.55,.85);
+      if(mode>1.5&&mode<2.5&&left)angle=mix(angle,.12,.9);
+      if(mode>2.5)angle+=sin(clock*2.1+traits.x*40.+(left?2.4:0.))*.34*(left?.55:1.);
       if(part<8.5)p.yz=shoulder+turn(angle)*(p.yz-shoulder);
       else{
         vec2 elbow=shoulder+turn(angle)*vec2(-.25,0.);
         angle+=.23+max(swing,0.)*.46;
+        if(mode>0.5&&mode<1.5&&!left)angle=mix(angle,-1.85,.9);
+        if(mode>1.5&&mode<2.5&&left)angle=mix(angle,.08,.9);
+        if(pose.x>0.)angle=mix(angle,-.72,pose.x);
         p.yz=elbow+turn(angle)*(p.yz-vec2(1.1,0.));
       }
     }
     p.y+=shift;
+  }
+  // Secondary gait: pelvis roll, torso counter-yaw, lateral sway, breathing
+  // and weight shift at rest, head look. Gain is recovered from arm swing
+  // amplitude proxy motion.y sign cycle via legs spread; use shift depth.
+  float gait=clamp(abs(motion.y)*3.2,0.,1.);
+  // Leg-angle difference is a clean gait-cycle proxy: pelvis roll + sway,
+  // torso counter-yaw above the hips.
+  float cyc=clamp((legs.x-legs.z)*1.4,-1.,1.);
+  float roll=cyc*.055*gait;
+  p.xy=mat2(cos(roll),-sin(roll),sin(roll),cos(roll))*vec2(p.x,p.y-.88)+vec2(0.,.88);
+  p.x+=cyc*.016*gait;
+  if(part<.5&&p.y>.95){
+    float ty=-cyc*.07*gait;
+    p.xz=mat2(cos(ty),-sin(ty),sin(ty),cos(ty))*p.xz;
+  }
+  if(part<.5){
+    p.x+=sin(traits.x*40.+clock*.9)*.004*(1.-gait); // idle weight shift
+    if(p.y>1.42){
+      // Head yaw (pose.z) + phone pitch, around the neck.
+      float hy=pose.z;
+      vec2 rel=p.xz-vec2(0.,-.03);
+      p.xz=vec2(0.,-.03)+mat2(cos(hy),-sin(hy),sin(hy),cos(hy))*rel;
+      if(pose.y>0.5&&pose.y<1.5)p.yz=vec2(1.45,-.03)+turn(.42)*(p.yz-vec2(1.45,-.03));
+    }
+    // Breathing chest expansion at rest.
+    float breath=sin(clock*1.5+traits.x*40.)*.012*(1.-gait)*smoothstep(1.05,1.35,p.y);
+    p.z-=breath; p.x*=1.+breath*.7;
   }
   n.yz=turn(angle)*n.yz;
   N=normalize(mat3(instanceMatrix)*n);
@@ -390,6 +448,7 @@ const fragmentShader =
   /* glsl */ `
 varying vec4 restPoint;
 varying float outfit;
+varying vec2 traitSeed;
 float bandAt(float value,float width,float aa){
    return 1.-smoothstep(max(.0,width-aa),width+aa,abs(value));
 }
@@ -421,7 +480,16 @@ void main(){
       float y=p.y+.006*sin(p.x*34.+outfit*5.);
       float rumple=sin(y*99.+sin(p.x*30.)+sin(p.z*45.));
       material*=.96+.07*rumple*(1.-smoothstep(1.,1.315,p.y))+.036*sin(p.x*121.+y*8.);
-      if(outfit<.24){
+      if(traitSeed.y>3.5){ // football colourway: bold vertical stripes
+        float stripe=step(.5,fract(p.x*9.+traitSeed.x*3.));
+        material=mix(material,vec3(.93,.92,.9),stripe*.85);
+      }else if(traitSeed.y>2.5){ // rain shell: glossy saturated band
+        material=mix(material,material*1.25+.08,bandAt(p.y-1.3,.05,aa));
+      }else if(traitSeed.y>1.5){ // delivery jacket: hi-vis chest band
+        material=mix(material,vec3(.85,.9,.25),bandAt(p.y-1.24,.045,aa)*.9);
+      }else if(traitSeed.y>.5){ // beach/athleisure: bright side panel
+        material=mix(material,vec3(.95,.55,.2),bandAt(abs(p.x)-.15,.03,aa)*.8);
+      }else if(outfit<.24){
         float stripe=bandAt(fract(y*12.5)-.5,.146,aa*12.);
         material=mix(material,vec3(.896,.87,.775),stripe*.79*detail);
       }else if(outfit<.45){
@@ -450,6 +518,21 @@ void main(){
 }`
 
 const capacity = 42
+/** Strip crossings are stored strip-local (paving.ts); walker stations are
+ * path-global. Convert, dropping out-of-range entries pushed onto
+ * neighbouring strips instead of clamping them into phantom crossings. */
+export function crossingStation(local: number, offset: number, length: number): number | undefined {
+  return local < -0.5 || local > length + 0.5 ? undefined : local + offset
+}
+/** Density 0 means no pedestrians. The instanced capacity is the hard cap,
+ * so density > 1 mainly offsets rain/night reductions. */
+export function pedestrianCap(density: number, rain: number, hour: number): number {
+  if (!Number.isFinite(density) || density <= 0.01) return 0
+  let cap = capacity * bound(density, 0, 2)
+  cap *= 1 - bound(rain, 0, 1) * 0.45
+  if (hour < 5.5 || hour > 20) cap *= 0.55
+  return bound(Math.round(cap), 0, capacity)
+}
 const shirts = [
   0x1ba59b, 0xed7131, 0xefe9cd, 0x263b52, 0x1c668d, 0x80273e, 0x4f8059, 0xf0b340, 0x8ea7ae, 0xefd6cc,
   0x382f39, 0x477575, 0xd44c43, 0xc9ceed, 0xecefe8,
@@ -474,9 +557,64 @@ const near = (x: number, z: number, u: number, v: number, d: number) => (x - u) 
 // the next site() call need not rescan the whole path (cleared on refresh,
 // when path strip objects are replaced).
 type Place = { x: number; y: number; z: number; heading: number; seg?: Strip }
+export type PedState =
+  | 'walk'
+  | 'idle'
+  | 'chat'
+  | 'sit'
+  | 'vendor'
+  | 'wait'
+  | 'cross'
+  | 'startle'
+  | 'dodge'
+  | 'flee'
+  | 'watch'
+export type PedContext = {
+  /** 0..24 local hour; density/activity curves. Default 12. */
+  hour?: number
+  /** 0 clear .. 1 heavy rain. Default from shared weather uniform. */
+  rain?: number
+  /** Player velocity m/s and yaw; enables TTC dodge/flee. */
+  playerSpeed?: number
+  playerYaw?: number
+  /** True when player is in a car (default: autoBody uniform). */
+  driving?: boolean
+  /** Density multiplier 0..2 (settings slider). Default 1. */
+  density?: number
+  /** Stimulus events since last update. */
+  horn?: { x: number; z: number }
+  crash?: { x: number; z: number; energy: number }
+  /** Small-radius startle (e.g. traffic near-miss): flinch, never flee. */
+  startle?: { x: number; z: number; radius: number }
+  weekend?: boolean
+}
+/**
+ * Live pedestrian position published for traffic yielding and interaction
+ * targeting. `obstacles()` reuses one array and its entries: consumers must
+ * read values during the current tick, not retain entries across updates.
+ * `seed` is the stable integer identity also used for bark selection.
+ */
+export interface PedestrianObstacleView {
+  x: number
+  z: number
+  y: number
+  vx: number
+  vz: number
+  radius: number
+  crossing: boolean
+  id: number
+  seed: number
+  archetype: BarkArchetype
+  state: PedState
+  temperament: number
+}
+export type NearestPedestrian = PedestrianObstacleView & { distance: number }
 type Walker = Place & {
+  id: number
   path: Strip[]
   side: number
+  sideTarget: number
+  sideVel: number
   station: number
   style: number
   palette: [complexion: number, top: number, pants: number, hair: number]
@@ -489,6 +627,35 @@ type Walker = Place & {
   velocity: number
   rest: number
   phase: number
+  state: PedState
+  timer: number
+  seed: number
+  bold: number
+  hurry: number
+  social: number
+  group: number
+  groupOff: number
+  age: number
+  morph: number
+  context: number
+  poseMode: number
+  sit: number
+  headYaw: number
+  lean: number
+  vx: number
+  vz: number
+  crossTo: number
+  crossFrom: number
+  crossStation: number
+  prevX: number
+  prevZ: number
+  push: number
+  rerolls: number
+  corner?: { path: Strip[]; station: number; sign: number; side: number; x: number; z: number }
+  decided: number
+  lodFar: boolean
+  threatX: number
+  threatZ: number
 }
 type Pose = { hip: number; shin: number; toe: number }
 function pose(phase: number, gain: number, shift: number, out: Pose) {
@@ -518,19 +685,39 @@ function stamp(mesh: T.InstancedMesh, attrs: T.InstancedBufferAttribute[], w: Wa
   rot.setFromAxisAngle(up, -w.yaw)
   model.compose(point.set(w.x, w.y + 0.007, w.z), rot, size.set(w.height * w.build, w.height, w.height))
   mesh.setMatrixAt(i, model)
-  const gain = bound(w.velocity / w.speed, 0, 1)
+  const gain = bound(w.velocity / w.speed, 0, 1.6)
   const cycle = 2 * Math.PI * w.phase
-  const shift = -0.022 - gain * (0.018 + 0.027 * Math.cos(2 * cycle))
-  const a = pose(w.phase, gain, shift, poseA),
-    b = pose((w.phase + 0.5) % 1, gain, shift, poseB)
-  attrs[0].setXYZW(i, a.hip, a.shin, b.hip, b.shin)
-  attrs[1].setXYZW(i, shift, 0.346 * gain * Math.cos(cycle), a.toe, b.toe)
+  const sit = w.sit
+  const shift = -0.022 - Math.min(gain, 1) * (0.018 + 0.027 * Math.cos(2 * cycle)) - sit * 0.4
+  const a = pose(w.phase, Math.min(gain, 1) * (1 - sit), shift, poseA),
+    b = pose((w.phase + 0.5) % 1, Math.min(gain, 1) * (1 - sit), shift, poseB)
+  // Sitting: thighs forward, shins down, blended by sit amount.
+  const mix = (u: number, v: number) => u + (v - u) * sit
+  attrs[0].setXYZW(i, mix(a.hip, -1.25), mix(a.shin, -0.12), mix(b.hip, -1.25), mix(b.shin, -0.12))
+  attrs[1].setXYZW(
+    i,
+    shift,
+    0.346 * Math.min(gain, 1.35) * Math.cos(cycle) * (1 - sit),
+    a.toe - sit * 0.2,
+    b.toe - sit * 0.2,
+  )
   writeColor(attrs[2], i, w.palette[0])
   writeColor(attrs[3], i, w.palette[1])
   writeColor(attrs[4], i, w.palette[2])
   writeColor(attrs[5], i, w.palette[3])
+  attrs[6].setXYZW(i, w.seed, w.age, w.morph, w.context)
+  attrs[7].setXYZW(i, sit, w.poseMode, w.headYaw, w.lean)
 }
-const dynamic = ['legs', 'motion', 'complexion', 'topColor', 'pantsColor', 'hairColor']
+const dynamic = [
+  'legs',
+  'motion',
+  'complexion',
+  'topColor',
+  'pantsColor',
+  'hairColor',
+  'traits',
+  'pose',
+]
 
 export class Pedestrians {
   group = new T.Group()
@@ -539,17 +726,126 @@ export class Pedestrians {
   private styleAttrs: T.InstancedBufferAttribute[][] = []
   private contacts: T.InstancedMesh
   private agents: Walker[] = []
+  private obstaclePool: PedestrianObstacleView[] = []
   private last?: Strip[]
   private lastX = Infinity
   private lastZ = Infinity
   private index = roadIndex<Strip>([])
-  constructor(private avenue: Avenue) {
+  private paths = new Map<number, Strip[]>()
+  private accumulator = 0
+  private tickCount = 0
+  private refreshQueue: (() => void)[] = []
+  private ctx: Required<Omit<PedContext, 'horn' | 'crash' | 'startle'>> = {
+    hour: 12,
+    rain: 0,
+    playerSpeed: 0,
+    playerYaw: 0,
+    driving: false,
+    density: 1,
+    weekend: false,
+  }
+  /** Live telemetry for window.rio / perf overlay wiring. */
+  readonly telemetry = {
+    count: 0,
+    visible: 0,
+    states: {} as Partial<Record<PedState, number>>,
+    ticks: 0,
+  }
+  private archetype(w: Walker): BarkArchetype {
+    if (w.state === 'vendor') return 'vendor'
+    if (w.age > 0.5) return 'elderly'
+    if (w.speed > 2) return 'jogger'
+    const s = w.seg ?? w.path[0]
+    if (s && (promenade(s) || waterfront(s))) return w.context === 1 ? 'beach' : 'promenade'
+    if (w.poseMode === 2) return 'shopper'
+    if (s && s.road.tier >= 3 && w.hurry > 0.55) return 'commuter'
+    if (s && s.road.tier >= 3) return 'shopper'
+    return 'generic'
+  }
+  private fillObstacle(out: PedestrianObstacleView, w: Walker) {
+    out.x = w.x
+    out.z = w.z
+    out.y = w.y
+    out.vx = w.vx
+    out.vz = w.vz
+    out.radius = 0.32 * bound(w.build, 0.85, 1.15) * bound(w.height / 0.95, 0.7, 1.05)
+    out.crossing = w.state === 'cross'
+    out.id = w.id
+    out.seed = w.id
+    out.archetype = this.archetype(w)
+    out.state = w.state
+    out.temperament = bound((w.social - 0.5) * 1.2 + (w.bold - 0.5) * 0.5, -1, 1)
+    return out
+  }
+  /**
+   * Current agents as traffic obstacles. The same array and entry objects
+   * are reused and mutated by later calls, so this is allocation-free in
+   * the frame loop; copy a value out if it must outlive the tick.
+   */
+  obstacles(): PedestrianObstacleView[] {
+    const count = this.enabled ? this.agents.length : 0
+    while (this.obstaclePool.length < count)
+      this.obstaclePool.push({
+        x: 0,
+        z: 0,
+        y: 0,
+        vx: 0,
+        vz: 0,
+        radius: 0.32,
+        crossing: false,
+        id: 0,
+        seed: 0,
+        archetype: 'generic',
+        state: 'walk',
+        temperament: 0,
+      })
+    this.obstaclePool.length = count
+    for (let i = 0; i < count; i++) this.fillObstacle(this.obstaclePool[i], this.agents[i])
+    return this.obstaclePool
+  }
+  /** Nearest live agent within `maxDistance`, as a snapshot safe to retain. */
+  nearest(x: number, z: number, maxDistance = Infinity): NearestPedestrian | undefined {
+    if (!this.enabled) return undefined
+    let best: Walker | undefined
+    let bestDistance = maxDistance
+    for (const w of this.agents) {
+      const distance = Math.hypot(w.x - x, w.z - z)
+      if (distance <= bestDistance) {
+        best = w
+        bestDistance = distance
+      }
+    }
+    if (!best) return undefined
+    return {
+      ...this.fillObstacle(
+        {
+          x: 0,
+          z: 0,
+          y: 0,
+          vx: 0,
+          vz: 0,
+          radius: 0.32,
+          crossing: false,
+          id: 0,
+          seed: 0,
+          archetype: 'generic',
+          state: 'walk',
+          temperament: 0,
+        },
+        best,
+      ),
+      distance: bestDistance,
+    }
+  }
+  private avenue: Avenue
+  constructor(avenue: Avenue) {
+    this.avenue = avenue
     const material = new T.ShaderMaterial({ uniforms: avenue.city.shared, vertexShader, fragmentShader })
     for (let k = 0; k < 8; k++) {
       const geometry = silhouette(k % 4, k >= 4)
       const attrs: T.InstancedBufferAttribute[] = []
       for (const key of dynamic) {
-        const n = key === 'legs' || key === 'motion' ? 4 : 3
+        const n = key === 'complexion' || key.endsWith('Color') ? 3 : 4
         const attribute = new T.InstancedBufferAttribute(
           new Float32Array(capacity * n),
           n,
@@ -641,7 +937,50 @@ export class Pedestrians {
     if (s.road.tier >= 0 && (surface.off < 0.4 || surface.off > walkWidth(s) - 0.2)) return
     return { x, z, y: surface.ground, heading: along(s), seg: s }
   }
+  // Walkable lateral interval [lo,hi] for a walker on this path/side.
+  private bounds(w: Walker): [number, number] {
+    const s = w.seg ?? w.path[0]
+    if (!s) return [w.side - 0.4, w.side + 0.4]
+    if (promenade(s)) return [-1.75, 1.75]
+    if (s.road.tier === -2) return [-0.55, 0.95]
+    const half = s.road.width / 2
+    const width = Math.max(0.9, walkWidth(s, Math.sign(w.side) || 1))
+    const inner = half + 0.42
+    const outer = half + Math.max(0.75, width - 0.32)
+    return w.side >= 0 ? [inner, outer] : [-outer, -inner]
+  }
+  // Crossing resolution: carriageway allowed, buildings/fixtures still not.
+  private crossSite(w: Walker, station: number, side: number): Place | undefined {
+    const s =
+      w.path.find((v) => station >= v.offset && station <= v.offset + v.length) ?? w.seg ?? w.path[0]
+    if (!s) return
+    const [x, z] = lanePoint(s, station - s.offset, side)
+    if (this.avenue.blocked(x, z, 0.35)) return
+    const surface = this.avenue.locate(x, z, false)
+    if (surface.ground < 0.2) return
+    return { x, z, y: surface.ground, heading: along(s), seg: s }
+  }
+  // Activity weight: promenade/waterfront/commercial tiers, hour and rain.
+  private activity(s: Strip): number {
+    const { hour, rain, weekend } = this.ctx
+    let w = promenade(s) ? 2.6 : waterfront(s) ? 1.9 : s.road.tier === -2 ? 1.15 : 1
+    if (s.road.tier >= 3) w *= 1.35 // arterials/commercial frontage proxy
+    const rush = Math.exp(-((hour - 8) ** 2) / 4) + Math.exp(-((hour - 18) ** 2) / 4)
+    const lunch = Math.exp(-((hour - 12.5) ** 2) / 3)
+    const beach = promenade(s) || waterfront(s) ? Math.exp(-((hour - 16) ** 2) / 9) : 0
+    w *= 0.35 + 0.75 * rush + 0.55 * lunch + (weekend ? 1.1 : 0.55) * beach
+    if (hour < 5.5 || hour > 20) w *= 0.3
+    w *= 1 - rain * (promenade(s) || waterfront(s) ? 0.85 : 0.55)
+    return w
+  }
+  private effectiveCap(): number {
+    const { rain, hour, density } = this.ctx
+    return pedestrianCap(density, rain, hour)
+  }
   private refresh(x: number, z: number) {
+    // Finish any pending pool first: replacing the queue would discard the
+    // admit slice and starve spawning while driving between refreshes.
+    this.drainRefresh(Infinity)
     const paths = new Map<number, Strip[]>()
     const streets = this.avenue.profiles
     this.last = streets
@@ -656,130 +995,858 @@ export class Pedestrians {
       if (!paths.has(s.road.id)) paths.set(s.road.id, [])
       paths.get(s.road.id)!.push(s)
     }
-    // Keep the existing walkers and their animation phases on tile refresh.
+    this.paths = paths
+    // Keep existing agents (identity, phase, state) across tile refresh.
     this.agents = this.agents.filter((w) => {
       const path = paths.get(w.path[0].road.id)
-      if (!path || !near(w.x, w.z, x, z, 92)) return false
-      const p = this.site(path, w.station, w.side)
+      if (!path || !near(w.x, w.z, x, z, 110)) return false
+      const p =
+        w.state === 'cross' ? this.crossSite(w, w.station, w.side) : this.site(path, w.station, w.side)
       if (!p) return false
       w.path = path
       w.seg = p.seg
       w.y = p.y
       return true
     })
-    // Reserve room for walkers ahead while preserving the nearer crowd.
     const rolling = this.agents.length > 0
-    if (this.agents.length > 32)
+    const cap = this.effectiveCap()
+    if (this.agents.length > cap)
       this.agents = this.agents
         .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-        .filter((w, i) => i < 32 || near(w.x, w.z, x, z, 46))
+        .slice(0, cap)
+    // Pool generation is sliced by count, not wall clock: how many paths
+    // complete before admit must not depend on device speed, or the same
+    // location admits different agents on different machines. A cold spawn
+    // drains fully; rolling refreshes advance a fixed number of slices per
+    // update and are completed before any newer refresh replaces them.
+    this.refreshQueue = []
     const pool: { score: number; walker: Walker }[] = []
-    for (const [id, path] of paths) {
-      const s = path[0],
-        r = s.road,
-        wide = promenade(s),
-        foot = r.tier === -2
-      const end = path[path.length - 1]
-      const pitch = wide ? 13.7 : foot ? 25.1 : 26.6
-      const lanes = wide
-        ? [-1.37, 0.053, 1.4]
-        : foot
-          ? [0.21]
-          : waterfront(s)
-            ? [r.width / 2 + 1.44]
-            : [-r.width / 2 - 1.16, r.width / 2 + 1.16]
-      for (let slot = Math.floor(s.offset / pitch); slot * pitch < end.offset + end.length; slot++) {
-        for (let k = 0; k < lanes.length; k++) {
-          const random = rng(
-            Math.imul(id, 85977) ^ Math.imul(slot + 410, 5678941) ^ Math.imul(k + 32, 32489021),
-          )
-          const side = lanes[k] + (random() - 0.5) * (wide ? 0.398 : 0.15)
-          const station = pitch * (slot + 0.09 + 0.82 * random())
-          const p = this.site(path, station, side)
-          if (!p) continue
-          const d = Math.hypot(p.x - x, p.z - z)
-          if (d < (rolling ? 29 : 6.4) || d > 119) continue
-          const sign = random() < 0.5 ? 1 : -1
-          const step = this.site(path, station + sign * 0.93, side)
-          if (!step) continue
-          const speed = 0.94 + 0.57 * random()
-          const pick = (arr: number[]) => arr[Math.floor(random() * arr.length)]
-          pool.push({
-            score: d * (wide ? 0.78 : 1),
-            walker: {
-              ...p,
-              path,
-              side,
-              station,
-              style: Math.floor(random() * 4),
-              palette: [pick(complexions), pick(shirts), pick(pants), pick(haircuts)],
-              height: 0.906 + 0.17 * random(),
-              build: 0.924 + 0.205 * random(),
-              sign,
-              yaw: p.heading + (sign < 0 ? Math.PI : 0),
-              phase: random(),
-              velocity: speed,
-              speed,
-              rest: 0,
-            },
-          })
-        }
-      }
-    }
+    const entries = [...paths.entries()].sort(
+      (a, b) =>
+        Math.hypot(a[1][0].a - x, a[1][0].b - z) - Math.hypot(b[1][0].a - x, b[1][0].b - z),
+    )
+    for (const [id, path] of entries)
+      this.refreshQueue.push(() => this.poolPath(id, path, x, z, rolling, pool))
+    this.refreshQueue.push(() => this.admit(pool, cap, x, z, rolling))
+    this.drainRefresh(rolling ? 4 : Infinity)
+  }
+  private drainRefresh(slices: number) {
+    for (let i = 0; i < slices && this.refreshQueue.length; i++) this.refreshQueue.shift()!()
+  }
+  private admit(
+    pool: { score: number; walker: Walker }[],
+    cap: number,
+    x: number,
+    z: number,
+    rolling: boolean,
+  ) {
     pool.sort((a, b) => a.score - b.score)
     for (const { walker: w } of pool) {
-      if (this.agents.length >= capacity) break
+      if (this.agents.length >= cap) break
+      // Recheck distance at admit: the player may have moved since pooling.
+      const d = Math.hypot(w.x - x, w.z - z)
+      if (d > 125 || d < (rolling ? 18 : 6.4)) continue
       if (
         this.agents.some(
           (v) =>
-            near(v.x, v.z, w.x, w.z, 1.18) ||
-            (Math.abs(v.side - w.side) < 0.5 && v.path === w.path && Math.abs(v.station - w.station) < 5.8),
+            v.group !== w.group &&
+            (near(v.x, v.z, w.x, w.z, 1.05) ||
+              (Math.abs(v.side - w.side) < 0.45 &&
+                v.path === w.path &&
+                Math.abs(v.station - w.station) < 4.2)),
         )
       )
         continue
       this.agents.push(w)
     }
   }
-  update(dt: number, x: number, z: number) {
-    this.group.visible = this.enabled && this.avenue.ready && this.avenue.city.roads
-    if (!this.group.visible) return false
-    if (this.last !== this.avenue.profiles || !near(x, z, this.lastX, this.lastZ, 36)) this.refresh(x, z)
-    for (const m of this.styles) m.count = 0
-    this.contacts.count = 0
-    const car = this.avenue.city.shared.autoBody.value.w > 0
-    const dt0 = bound(dt, 0, 0.13)
-    for (const w of this.agents) {
-      const distance = Math.hypot(w.x - x, w.z - z)
-      if (w.rest > 0) {
-        w.rest -= dt0
-        w.velocity = Math.max(0, w.velocity - dt0 * 4.7)
-      } else {
-        w.velocity = Math.min(w.speed, w.velocity + dt0 * 3.4)
-        const ds = w.velocity * dt0
-        const next = this.site(w.path, w.station + ds * w.sign, w.side, w.seg)
-        if (
-          !next ||
-          Math.abs(next.y - w.y) > 0.21 ||
-          Math.hypot(next.x - w.x, next.z - w.z) > 0.4 ||
-          this.agents.some((v) => w !== v && near(v.x, v.z, next.x, next.z, 0.875)) ||
-          (near(next.x, next.z, x, z, car ? 3.2 : 1.48) && Math.hypot(next.x - x, next.z - z) < distance)
-        ) {
-          w.rest = 0.45 + w.phase * 0.91
-          w.sign *= -1
-        } else {
-          w.phase = (w.phase + ds / (w.height * 1.14)) % 1
-          w.station += ds * w.sign
-          Object.assign(w, next)
+  private poolPath(
+    id: number,
+    path: Strip[],
+    x: number,
+    z: number,
+    rolling: boolean,
+    pool: { score: number; walker: Walker }[],
+  ) {
+    const s = path[0],
+      r = s.road,
+      wide = promenade(s),
+      foot = r.tier === -2
+    const end = path[path.length - 1]
+    const weight = this.activity(s)
+    const pitch = (wide ? 13.7 : foot ? 25.1 : 26.6) / bound(weight, 0.35, 2.4)
+    const lanes = wide
+      ? [-1.37, 0.053, 1.4]
+      : foot
+        ? [0.21]
+        : waterfront(s)
+          ? [r.width / 2 + 1.44]
+          : [-r.width / 2 - 1.16, r.width / 2 + 1.16]
+    for (let slot = Math.floor(s.offset / pitch); slot * pitch < end.offset + end.length; slot++) {
+      for (let k = 0; k < lanes.length; k++) {
+        const random = rng(
+          Math.imul(id, 85977) ^ Math.imul(slot + 410, 5678941) ^ Math.imul(k + 32, 32489021),
+        )
+        const seed = random()
+        const side = lanes[k] + (random() - 0.5) * (wide ? 0.7 : 0.3)
+        const station = pitch * (slot + 0.09 + 0.82 * random())
+        // Cheap annulus check before the expensive site() resolution, so a
+        // long path slice is not unbounded work on out-of-range slots.
+        const seg = path.find((v) => station >= v.offset && station <= v.offset + v.length)
+        if (!seg) continue
+        const [ax, az] = lanePoint(seg, station - seg.offset, side)
+        const approx = Math.hypot(ax - x, az - z)
+        if (approx < (rolling ? 40 : 5) || approx > 128) continue
+        const p = this.site(path, station, side)
+        if (!p) continue
+        const d = Math.hypot(p.x - x, p.z - z)
+        // Anti-pop: rolling spawns stay beyond 42 m (outside immediate view
+        // on most streets); cold spawn may fill closer.
+        if (d < (rolling ? 42 : 6.4) || d > 125) continue
+        const sign = random() < 0.5 ? 1 : -1
+        if (!this.site(path, station + sign * 0.93, side)) continue
+        const social = random()
+        const groupSize = social > 0.78 ? 3 : social > 0.52 ? 2 : 1
+        const group = Math.imul(id, 131) ^ Math.imul(slot + 7, 8191) ^ k
+        // Group members share scenario and pace: a group must not split
+        // into a vendor, a sitter and a walker at spawn. Stationary groups
+        // chat or idle together; vendor/sit are solo scenarios.
+        const scenarioRoll = random()
+        const groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean } = {
+          solo: groupSize === 1,
+          state:
+            groupSize > 1
+              ? scenarioRoll < 0.14
+                ? 'chat'
+                : scenarioRoll < 0.2
+                  ? 'idle'
+                  : 'walk'
+              : scenarioRoll < 0.07
+                ? 'vendor'
+                : scenarioRoll < 0.13
+                  ? 'sit'
+                  : scenarioRoll < 0.2
+                    ? 'chat'
+                    : scenarioRoll < 0.27
+                      ? 'idle'
+                      : 'walk',
+          poseMode: 0,
+          speed: wide && random() < 0.16 ? 2.2 + random() : 0.94 + 0.57 * random(),
+        }
+        groupPlan.poseMode =
+          groupPlan.state === 'vendor' || groupPlan.state === 'chat'
+            ? 3
+            : groupPlan.state === 'idle' && random() < 0.6
+              ? 1
+              : random() < 0.14
+                ? 1
+                : random() < 0.12
+                  ? 2
+                  : 0
+        if (groupPlan.speed > 2) groupPlan.poseMode = 0
+        for (let member = 0; member < groupSize; member++) {
+          const mSide = side + (member - (groupSize - 1) / 2) * 0.58
+          const mStation = station + (member % 2 ? -0.35 : 0.15)
+          const mp = member === 0 ? p : this.site(path, mStation, mSide)
+          if (!mp) continue
+          pool.push({
+            score: (d * (wide ? 0.78 : 1)) / weight + member * 2,
+            walker: this.makeWalker(
+              mp, path, mSide, mStation, sign, random, seed, group, member, s, groupPlan,
+            ),
+          })
         }
       }
-      const angle = w.heading + (w.sign < 0 ? Math.PI : 0) - w.yaw
-      w.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt0 * 7.7))
-      // A fast vehicle can reach a sidewalk faster than an agent can turn.
-      if (distance < (car ? 2.92 : 0.87) || distance > 125) continue
-      const styleIndex = w.style + (distance < 32 ? 0 : 4)
+    }
+  }
+  private makeWalker(
+    p: Place,
+    path: Strip[],
+    side: number,
+    station: number,
+    sign: number,
+    random: () => number,
+    seed: number,
+    group: number,
+    member: number,
+    s: Strip,
+    groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean },
+  ): Walker {
+    const pick = (arr: number[]) => arr[Math.floor(random() * arr.length)]
+    const ageRoll = random()
+    const age = ageRoll < 0.06 ? -0.85 : ageRoll < 0.18 ? 0.55 + random() * 0.45 : random() * 0.5 - 0.15
+    const wide = promenade(s) || waterfront(s)
+    const jogger = groupPlan.speed > 2 && age > -0.5 && age < 0.4
+    // Shared group pace with small per-member jitter; age classes scale it
+    // only for solo walkers so groups stay together.
+    let speed = groupPlan.speed * (0.97 + random() * 0.06)
+    if (groupPlan.solo && age < -0.5) speed *= 0.78
+    if (groupPlan.solo && age > 0.5) speed *= 0.68
+    const state = groupPlan.state
+    const poseMode = jogger ? 0 : groupPlan.poseMode
+    const context =
+      this.ctx.rain > 0.35 && random() < 0.5
+        ? 3
+        : wide && random() < 0.55
+          ? 1
+          : s.road.tier >= 3 && random() < 0.07
+            ? 2
+            : random() < 0.05
+              ? 4
+              : 0
+    return {
+      ...p,
+      id: (group ^ Math.imul(member + 1, 0x9e3779b1)) >>> 0,
+      path,
+      side,
+      sideTarget: side,
+      sideVel: 0,
+      station,
+      style: Math.floor(random() * 4),
+      palette: [pick(complexions), pick(shirts), pick(pants), pick(haircuts)],
+      height: age < -0.5 ? 0.6 + random() * 0.12 : 0.906 + 0.17 * random(),
+      build: 0.924 + 0.205 * random(),
+      sign,
+      yaw: p.heading + (sign < 0 ? Math.PI : 0),
+      phase: random(),
+      velocity: state === 'walk' ? speed * 0.6 : 0,
+      speed,
+      rest: 0,
+      state,
+      timer: state === 'walk' ? 15 + random() * 45 : 6 + random() * 26,
+      seed,
+      bold: random(),
+      hurry: random(),
+      social: random(),
+      group,
+      groupOff: member,
+      age,
+      morph: random() * 1.6 - 0.6,
+      context,
+      poseMode,
+      sit: state === 'sit' ? 1 : 0,
+      headYaw: 0,
+      lean: jogger ? 0.14 : 0,
+      vx: 0,
+      vz: 0,
+      crossTo: side,
+      crossFrom: side,
+      crossStation: station,
+      prevX: p.x,
+      prevZ: p.z,
+      push: 0,
+      rerolls: 0,
+      decided: -1,
+      lodFar: false,
+      threatX: 0,
+      threatZ: 0,
+    }
+  }
+  // Corner continuation: at a path end, join a connecting road sharing the
+  // endpoint node instead of reversing. The walker traverses to the new
+  // sidewalk through wait/cross (gap-checked), never teleports: only a
+  // sub-metre join is adopted directly. Returns false at a true dead end.
+  private continueCorner(w: Walker): boolean {
+    const endStrip = w.sign > 0 ? w.path[w.path.length - 1] : w.path[0]
+    if (!endStrip) return false
+    const ex = w.sign > 0 ? endStrip.a + endStrip.dx * endStrip.length : endStrip.a
+    const ez = w.sign > 0 ? endStrip.b + endStrip.dz * endStrip.length : endStrip.b
+    if (Math.hypot(ex - w.x, ez - w.z) > 20) return false
+    const key = nodeKey(ex, ez)
+    const dirX = Math.sin(w.yaw),
+      dirZ = -Math.cos(w.yaw)
+    let best:
+      | { path: Strip[]; station: number; sign: number; side: number; x: number; z: number; score: number }
+      | undefined
+    for (const path of this.paths.values()) {
+      if (path === w.path || path[0].road.id === w.path[0].road.id) continue
+      for (const atStart of [true, false]) {
+        const strip = atStart ? path[0] : path[path.length - 1]
+        const nx = atStart ? strip.a : strip.a + strip.dx * strip.length
+        const nz = atStart ? strip.b : strip.b + strip.dz * strip.length
+        if (nodeKey(nx, nz) !== key) continue
+        const sign = atStart ? 1 : -1
+        const station = atStart ? strip.offset + 1.2 : strip.offset + strip.length - 1.2
+        const lanes = promenade(strip)
+          ? [0]
+          : strip.road.tier === -2
+            ? [0.21]
+            : [-strip.road.width / 2 - 1.16, strip.road.width / 2 + 1.16]
+        for (const side of lanes) {
+          const [lx, lz] = lanePoint(strip, station - strip.offset, side)
+          const dist = Math.hypot(lx - w.x, lz - w.z)
+          if (dist > 16) continue
+          // Heading continuity: prefer arms that continue the walk, not a
+          // U-turn back along the junction.
+          const cont = (strip.dx * sign * dirX + strip.dz * sign * dirZ) * 3
+          const score = dist - cont
+          if (!best || score < best.score)
+            best = { path, station, sign, side, x: lx, z: lz, score }
+        }
+      }
+    }
+    if (!best) return false
+    const p = this.site(best.path, best.station, best.side)
+    if (!p) return false
+    const dist = Math.hypot(p.x - w.x, p.z - w.z)
+    w.decided = -1
+    if (dist <= 1) {
+      w.path = best.path
+      w.station = best.station
+      w.sign = best.sign
+      w.side = best.side
+      w.sideTarget = best.side
+      Object.assign(w, p)
+      return true
+    }
+    // Traverse: wait for a safe gap, then cross to the target sidewalk.
+    w.corner = { path: best.path, station: best.station, sign: best.sign, side: best.side, x: p.x, z: p.z }
+    w.crossFrom = w.side
+    w.crossTo = best.side
+    w.crossStation = w.station
+    w.state = 'wait'
+    w.timer = 0
+    return true
+  }
+  // Vehicles approaching a crossing point, in walkGraph gap terms: signed
+  // distance along each driver's travel to the point, filtered to drivers
+  // whose corridor actually passes it. A stopped vehicle on the point is
+  // reported close so gapAcceptable blocks; passed vehicles are ignored.
+  private approaching(cx: number, cz: number, halfWidth: number) {
+    const vehicles: { distance: number; speed: number }[] = []
+    for (const d of this.avenue.traffic.agents) {
+      const fx = Math.sin(d.yaw),
+        fz = -Math.cos(d.yaw)
+      const dx = cx - d.x,
+        dz = cz - d.z
+      const ahead = dx * fx + dz * fz
+      const lateral = dx * fz - dz * fx
+      if (Math.abs(lateral) > halfWidth + 1.6) continue
+      if (ahead < -2.5) continue
+      vehicles.push({
+        distance: ahead <= 0 ? 0.5 : ahead,
+        speed: Math.abs(d.speed),
+      })
+    }
+    return vehicles
+  }
+  // May the walker start crossing now? Signalised: pedSignal walk phase
+  // (vehicle red on the road being crossed) plus a real vehicle gap.
+  // Unsignalised: gap acceptance only, boldness-scaled; a long wait raises
+  // boldness but never forces a cross into traffic.
+  private crossAllowed(w: Walker): boolean {
+    const length = w.corner
+      ? Math.hypot(w.corner.x - w.x, w.corner.z - w.z)
+      : Math.abs(w.crossTo - w.side)
+    const walkSpeed = w.speed * (1.25 + w.hurry * 0.35)
+    const boldness = bound(w.bold + Math.max(0, w.timer - 10) * 0.02, 0, 1)
+    const s = w.seg
+    const halfWidth = s ? s.road.width / 2 : 5
+    let cx = w.x,
+      cz = w.z
+    if (w.corner) {
+      cx = (w.x + w.corner.x) / 2
+      cz = (w.z + w.corner.z) / 2
+    } else if (s) {
+      const [mx, mz] = lanePoint(s, w.crossStation - s.offset, 0)
+      cx = mx
+      cz = mz
+    }
+    const gap = gapAcceptable({
+      crossingLength: length,
+      walkSpeed,
+      boldness,
+      vehicles: this.approaching(cx, cz, halfWidth),
+    })
+    if (!gap.accept) return false
+    if (!s?.signals?.length) return true
+    // Nearest signal to the crossing on this road (global stations).
+    let axis: number | undefined
+    let bestDist = 26
+    for (const light of s.signals) {
+      const d = Math.abs(light.d - w.crossStation)
+      if (d < bestDist) {
+        bestDist = d
+        axis = light.axis
+      }
+    }
+    if (axis === undefined) return true
+    const clock = this.avenue.material?.uniforms?.signalClock?.value ?? 0
+    const phase = pedSignal(clock, axis, length / Math.max(0.3, walkSpeed))
+    if (phase.state === 'walk') return true
+    // Bold jaywalk on flashing only with the gap already verified above.
+    return phase.state === 'flashing' && boldness > 0.8
+  }
+  update(dt: number, x: number, z: number, context?: PedContext) {
+    this.group.visible = this.enabled && this.avenue.ready && this.avenue.city.roads
+    if (!this.group.visible) return false
+    if (context) {
+      const c = this.ctx
+      if (context.hour !== undefined) c.hour = context.hour
+      if (context.rain !== undefined) c.rain = bound(context.rain, 0, 1)
+      if (context.playerSpeed !== undefined) c.playerSpeed = context.playerSpeed
+      if (context.playerYaw !== undefined) c.playerYaw = context.playerYaw
+      if (context.driving !== undefined) c.driving = context.driving
+      if (context.density !== undefined && Number.isFinite(context.density)) c.density = context.density
+      if (context.weekend !== undefined) c.weekend = context.weekend
+      if (context.horn) this.stimulus(context.horn.x, context.horn.z, 14, 'startle')
+      if (context.crash)
+        this.stimulus(context.crash.x, context.crash.z, 10 + context.crash.energy * 2, 'flee')
+      if (context.startle)
+        this.stimulus(
+          context.startle.x,
+          context.startle.z,
+          bound(Number.isFinite(context.startle.radius) ? context.startle.radius : 6, 0, 20),
+          'startle',
+        )
+    } else {
+      const shared = this.avenue.city.shared
+      this.ctx.rain = bound(shared.weather?.value?.x ?? 0, 0, 1)
+      this.ctx.driving = (shared.autoBody?.value?.w ?? 0) > 0
+    }
+    if (this.effectiveCap() === 0 && this.agents.length) this.agents = []
+    if (this.last !== this.avenue.profiles || !near(x, z, this.lastX, this.lastZ, 36))
+      this.refresh(x, z)
+    else if (this.refreshQueue.length) this.drainRefresh(4)
+    // Fixed 30 Hz behaviour tick; render stamping every call.
+    this.accumulator = Math.min(this.accumulator + bound(dt, 0, 0.25), 0.1)
+    while (this.accumulator >= 1 / 30) {
+      this.accumulator -= 1 / 30
+      this.tick(1 / 30, x, z)
+    }
+    return this.stampAll(x, z)
+  }
+  private stimulus(sx: number, sz: number, radius: number, kind: 'startle' | 'flee') {
+    for (const w of this.agents) {
+      if (!near(w.x, w.z, sx, sz, radius)) continue
+      // Crossing/waiting agents finish their traverse; fleeing mid-road
+      // wedges them in the carriageway.
+      if (w.state === 'cross' || w.state === 'wait') continue
+      if (kind === 'flee' && w.bold < 0.75) {
+        w.state = 'flee'
+        w.timer = 2 + w.bold * 2
+      } else if (w.state === 'walk' || w.state === 'idle' || w.state === 'chat') {
+        w.state = kind === 'flee' ? 'watch' : 'startle'
+        w.timer = kind === 'flee' ? 3 + w.social * 4 : 0.35
+      }
+      w.threatX = sx
+      w.threatZ = sz
+    }
+  }
+  private tick(dt: number, x: number, z: number) {
+    this.tickCount++
+    // Spatial hash, 2 m cells, rebuilt per tick.
+    const hash = new Map<number, Walker[]>()
+    for (const w of this.agents) {
+      const k = Math.floor(w.x / 2) + 100000 * Math.floor(w.z / 2)
+      const cell = hash.get(k)
+      if (cell) cell.push(w)
+      else hash.set(k, [w])
+    }
+    const neighbours = (w: Walker): Walker[] => {
+      const out: Walker[] = []
+      const cx = Math.floor(w.x / 2),
+        cz = Math.floor(w.z / 2)
+      for (let i = cx - 1; i <= cx + 1; i++)
+        for (let j = cz - 1; j <= cz + 1; j++) {
+          const cell = hash.get(i + 100000 * j)
+          if (cell) for (const v of cell) if (v !== w) out.push(v)
+        }
+      return out
+    }
+    const car = this.ctx.driving
+    const pSpeed = Math.abs(this.ctx.playerSpeed)
+    const pVx = Math.sin(this.ctx.playerYaw) * this.ctx.playerSpeed
+    const pVz = -Math.cos(this.ctx.playerYaw) * this.ctx.playerSpeed
+    for (const w of this.agents) {
+      w.prevX = w.x
+      w.prevZ = w.z
+      const dxP = w.x - x,
+        dzP = w.z - z
+      const distP = Math.hypot(dxP, dzP)
+      // Head look: toward player when close, toward threat when reacting,
+      // toward road when waiting to cross; otherwise gentle scanning.
+      let lookTarget = Math.sin(this.tickCount * 0.011 + w.seed * 40) * 0.24
+      if (distP < 7) {
+        const toPlayer = Math.atan2(x - w.x, -(z - w.z))
+        lookTarget = bound(Math.atan2(Math.sin(toPlayer - w.yaw), Math.cos(toPlayer - w.yaw)), -1.1, 1.1)
+      }
+      w.headYaw += (lookTarget - w.headYaw) * Math.min(1, dt * 6)
+      w.sit += ((w.state === 'sit' ? 1 : 0) - w.sit) * Math.min(1, dt * 3.5)
+      // Vehicle threat: TTC dodge/flee replaces the old vanish bubble.
+      if (car && pSpeed > 1 && distP < 26) {
+        const relVx = w.vx - pVx,
+          relVz = w.vz - pVz
+        const closing = -(dxP * relVx + dzP * relVz) / Math.max(distP, 0.01)
+        const lateralMiss = Math.abs(dxP * pVz - dzP * pVx) / Math.max(pSpeed, 0.01)
+        const ttc = closing > 0.5 ? distP / closing : Infinity
+        if (lateralMiss < 2.1 && ttc < 1.7 && w.state !== 'flee' && w.state !== 'dodge') {
+          if (w.state === 'cross') {
+            // Hurry across; never flee back into the carriageway.
+            w.velocity = Math.min(3.2, w.velocity + 1.2)
+            w.threatX = x
+            w.threatZ = z
+          } else if (w.state !== 'wait') {
+            w.state = ttc < 0.85 || pSpeed > 12 ? 'flee' : 'dodge'
+            w.timer = w.state === 'flee' ? 2.4 : 0.55
+            w.threatX = x
+            w.threatZ = z
+          }
+        }
+      }
+      switch (w.state) {
+        case 'idle':
+        case 'chat':
+        case 'sit':
+        case 'vendor':
+        case 'watch': {
+          w.velocity = Math.max(0, w.velocity - dt * 4.7)
+          w.timer -= dt
+          if (w.state === 'watch') {
+            const toThreat = Math.atan2(w.threatX - w.x, -(w.threatZ - w.z))
+            w.yaw += Math.atan2(Math.sin(toThreat - w.yaw), Math.cos(toThreat - w.yaw)) * dt * 4
+          }
+          if (w.timer <= 0) {
+            // Re-roll ambient life sometimes instead of draining to 100%
+            // walkers within half a minute of spawn.
+            const roll = rng(w.id ^ Math.imul(++w.rerolls, 2654435761))()
+            if (roll < 0.35 && w.state !== 'watch') {
+              const states: PedState[] = ['idle', 'chat', 'sit', 'vendor']
+              w.state = states[Math.floor(roll * 11.4) % 4]
+              w.poseMode = w.state === 'vendor' || w.state === 'chat' ? 3 : roll < 0.18 ? 1 : 0
+              w.timer = 6 + roll * 60
+            } else {
+              w.state = 'walk'
+              w.timer = 15 + roll * 45
+              w.poseMode = w.poseMode === 3 ? 0 : w.poseMode
+            }
+          }
+          break
+        }
+        case 'startle': {
+          w.velocity = Math.max(0, w.velocity - dt * 6)
+          w.timer -= dt
+          const toThreat = Math.atan2(w.threatX - w.x, -(w.threatZ - w.z))
+          w.yaw += Math.atan2(Math.sin(toThreat - w.yaw), Math.cos(toThreat - w.yaw)) * dt * 8
+          if (w.timer <= 0) w.state = 'walk'
+          break
+        }
+        case 'wait': {
+          w.velocity = Math.max(0, w.velocity - dt * 4.7)
+          w.timer += dt
+          const targetYaw = w.corner
+            ? Math.atan2(w.corner.x - w.x, -(w.corner.z - w.z))
+            : w.heading + (w.crossTo > w.side ? Math.PI / 2 : -Math.PI / 2)
+          w.yaw += Math.atan2(Math.sin(targetYaw - w.yaw), Math.cos(targetYaw - w.yaw)) * dt * 5
+          if (this.crossAllowed(w)) {
+            w.state = 'cross'
+            w.timer = 0
+          } else if (w.timer > 45) {
+            // Give up and walk on rather than wait forever; never force a
+            // cross into traffic.
+            if (w.corner) w.sign *= -1
+            w.corner = undefined
+            w.state = 'walk'
+            w.timer = 20
+          }
+          break
+        }
+        case 'cross': {
+          w.timer += dt
+          const speed = w.speed * (1.25 + w.hurry * 0.35)
+          w.velocity = Math.min(speed, w.velocity + dt * 3.4)
+          if (w.corner) {
+            // Corner traverse toward the connecting sidewalk point.
+            const dx = w.corner.x - w.x,
+              dz = w.corner.z - w.z
+            const dist = Math.hypot(dx, dz)
+            const step = w.velocity * dt
+            if (dist <= Math.max(step, 0.25) || w.timer > 25) {
+              const c = w.corner
+              w.corner = undefined
+              const p = this.site(c.path, c.station, c.side)
+              if (p) {
+                w.path = c.path
+                w.station = c.station
+                w.sign = c.sign
+                w.side = c.side
+                w.sideTarget = c.side
+                Object.assign(w, p)
+              }
+              w.state = 'walk'
+              w.timer = 15 + w.social * 30
+            } else {
+              w.x += (dx / dist) * step
+              w.z += (dz / dist) * step
+              const ground = this.avenue.locate(w.x, w.z, false).ground
+              if (ground >= 0.2) w.y = ground
+              w.phase = (w.phase + step / (w.height * 1.14)) % 1
+              const yaw = Math.atan2(dx, -dz)
+              w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
+            }
+            break
+          }
+          const dir = Math.sign(w.crossTo - w.side) || 1
+          const step = dir * w.velocity * dt
+          const nextSide =
+            Math.abs(w.crossTo - w.side) <= Math.abs(step) ? w.crossTo : w.side + step
+          let p = this.crossSite(w, w.crossStation, nextSide)
+          if (!p) {
+            // Blocked mid-carriageway (fixture/parked footprint): sidestep
+            // along the road, retreat to the nearer kerb if still stuck,
+            // and as a last resort step directly so the agent can never
+            // wedge in the road yielding traffic forever.
+            for (const shift of [0.7, -0.7, 1.4, -1.4]) {
+              p = this.crossSite(w, w.crossStation + shift, nextSide)
+              if (p) {
+                w.crossStation += shift
+                break
+              }
+            }
+          }
+          if (p) {
+            w.side = nextSide
+            w.sideTarget = nextSide
+            w.station = w.crossStation
+            w.phase = (w.phase + Math.abs(step) / (w.height * 1.14)) % 1
+            Object.assign(w, p)
+            const yaw = w.heading + (dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+            w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
+          } else if (w.timer > 2.5 && w.crossTo !== w.crossFrom) {
+            const progress = Math.abs(w.side - w.crossFrom)
+            const remaining = Math.abs(w.crossTo - w.side)
+            if (progress < remaining) w.crossTo = w.crossFrom
+            else if (w.timer > 8) {
+              const seg = w.seg ?? w.path[0]
+              if (seg) {
+                const [nx, nz] = lanePoint(seg, w.crossStation - seg.offset, nextSide)
+                w.x = nx
+                w.z = nz
+                w.side = nextSide
+                w.station = w.crossStation
+              }
+            }
+          }
+          if (w.side === w.crossTo) {
+            w.state = 'walk'
+            w.timer = 15 + w.social * 30
+            w.decided = Math.round(w.station)
+          }
+          break
+        }
+        case 'dodge':
+        case 'flee': {
+          w.timer -= dt
+          const away = Math.atan2(w.x - w.threatX, -(w.z - w.threatZ))
+          const runSpeed = w.state === 'flee' ? 3 + w.bold * 1.4 : 2.3
+          w.velocity = Math.min(runSpeed, w.velocity + dt * 7)
+          w.lean = 0.22
+          // Flee along the corridor away from threat; lateral burst to bounds.
+          const headingSign = Math.cos(away - w.heading) >= 0 ? 1 : -1
+          if (w.state === 'flee') w.sign = headingSign
+          const [lo, hi] = this.bounds(w)
+          // Dodge away from the threat's lateral position, not toward the
+          // nearest bound (which may be the kerb the car is coming from).
+          const seg = w.seg ?? w.path[0]
+          const axisX = seg ? -seg.dz : 1,
+            axisZ = seg ? seg.dx : 0
+          const threatLat = w.side + (w.threatX - w.x) * axisX + (w.threatZ - w.z) * axisZ
+          w.sideTarget = threatLat > (lo + hi) / 2 ? lo : hi
+          this.move(w, dt, neighbours(w), x, z, true)
+          if (w.timer <= 0) {
+            w.state = 'walk'
+            w.lean = w.speed > 2 ? 0.14 : 0
+          }
+          break
+        }
+        default: {
+          // walk; occasionally stop for ambient life, then re-roll above.
+          w.timer -= dt
+          if (w.timer <= 0 && w.speed <= 2) {
+            const roll = rng(w.id ^ Math.imul(++w.rerolls, 2246822519))()
+            if (roll < 0.22) {
+              w.state = roll < 0.1 ? 'chat' : 'idle'
+              w.poseMode = w.state === 'chat' ? 3 : roll < 0.16 ? 1 : w.poseMode
+              w.timer = 5 + roll * 90
+              break
+            }
+            w.timer = 15 + roll * 45
+          }
+          this.walkDecision(w)
+          if (w.state === 'walk') this.move(w, dt, neighbours(w), x, z, false)
+        }
+      }
+      // Actual velocity from displacement (crossing/lateral motion
+      // included), for TTC and traffic yield prediction.
+      w.vx = (w.x - w.prevX) / dt
+      w.vz = (w.z - w.prevZ) / dt
+    }
+  }
+  private walkDecision(w: Walker) {
+    const s = w.seg
+    if (!s?.crossings?.length || s.road.tier < 0) return
+    for (const local of s.crossings) {
+      // Crossings are strip-local; walker stations are path-global.
+      const station = crossingStation(local, s.offset, s.length)
+      if (station === undefined) continue
+      if (Math.abs(station - w.station) > 0.7 || w.decided === Math.round(station)) continue
+      const random = rng(Math.imul(Math.round(w.seed * 1e6), 31) ^ Math.round(station * 10))
+      const wantCross = random() < 0.32 + w.social * 0.2
+      if (!wantCross) {
+        w.decided = Math.round(station)
+        return
+      }
+      const [lo, hi] = this.bounds(w)
+      // Opposite sidewalk centre: mirror magnitude across the carriageway.
+      const target = -Math.sign(w.side || 1) * ((Math.abs(lo) + Math.abs(hi)) / 2)
+      // Only mark decided once the crossing is actually usable, so a
+      // transient site() rejection does not skip it forever.
+      if (!this.site(w.path, station, target)) return
+      w.decided = Math.round(station)
+      w.crossFrom = w.side
+      w.crossTo = target
+      w.crossStation = station
+      w.corner = undefined
+      w.state = 'wait'
+      w.timer = 0
+      return
+    }
+  }
+  private move(w: Walker, dt: number, nearAgents: Walker[], x: number, z: number, urgent: boolean) {
+    const [lo, hi] = this.bounds(w)
+    // Preferred lane: keep right of travel, group formation offset, seeded
+    // personal offset spread across the pavement.
+    const centre = (lo + hi) / 2
+    const spread = Math.max(0, (hi - lo) / 2 - 0.22)
+    let desiredSide = urgent
+      ? w.sideTarget
+      : centre + w.sign * spread * 0.45 + (w.seed - 0.5) * spread * 0.7 + w.groupOff * 0.18
+    desiredSide = bound(desiredSide, lo, hi)
+    // Predictive avoidance: neighbours ahead push desired side away and
+    // scale speed by headway (density-speed relation).
+    let speedScale = 1
+    let lateralPush = 0
+    const fx = Math.sin(w.yaw),
+      fz = -Math.cos(w.yaw)
+    for (const v of nearAgents) {
+      const dx = v.x - w.x,
+        dz = v.z - w.z
+      const d2 = dx * dx + dz * dz
+      if (d2 > 16 || d2 < 0.0001) continue
+      const d = Math.sqrt(d2)
+      const ahead = dx * fx + dz * fz
+      const sideDot = dx * -fz + dz * fx
+      const sameGroup = v.group === w.group
+      if (ahead > -0.4 && d < 3.4) {
+        const strength = (1 - d / 3.4) * (sameGroup ? 0.25 : 1)
+        lateralPush += (sideDot >= 0 ? -1 : 1) * strength * 0.85
+        if (ahead > 0 && Math.abs(sideDot) < 0.62)
+          speedScale = Math.min(speedScale, bound(0.3 + ahead / 2.6, 0.3, 1))
+      }
+      if (d < 0.72 && !sameGroup) lateralPush += (sideDot >= 0 ? -1 : 1) * (0.72 - d) * 2.4
+    }
+    // Player separation, on foot or in a slow/parked car: sidestep and
+    // slow, never vanish and never walk through the car at crawl speed.
+    {
+      const dx = x - w.x,
+        dz = z - w.z
+      const d = Math.hypot(dx, dz)
+      const reach = this.ctx.driving ? 3.4 : 2.6
+      if (d < reach && d > 0.01) {
+        const sideDot = dx * -fz + dz * fx
+        lateralPush += (sideDot >= 0 ? -1 : 1) * (1 - d / reach) * (this.ctx.driving ? 1.8 : 1.1)
+        if (d < (this.ctx.driving ? 2.2 : 1.1)) speedScale = Math.min(speedScale, 0.3)
+      }
+    }
+    // Group cohesion: match leader-ish pace via shared speed already; pull
+    // toward group centroid laterally.
+    // Low-pass the avoidance push so sign flips as a neighbour passes do
+    // not weave the walker across the pavement.
+    w.push += (lateralPush - w.push) * Math.min(1, dt * (urgent ? 14 : 5))
+    if (w.groupOff > 0) desiredSide = bound(desiredSide + w.push * 0.7, lo, hi)
+    else desiredSide = bound(desiredSide + w.push, lo, hi)
+    w.sideTarget = desiredSide
+    const targetSpeed = (urgent ? w.velocity : w.speed) * speedScale
+    w.velocity += bound(targetSpeed - w.velocity, -dt * 4.7, dt * 3.4)
+    // Damped spring toward desired side (sideVel is real state now),
+    // rate-limited and never overshooting the target in one tick.
+    const lateralRate = urgent ? 2.6 : 0.85
+    const stiffness = urgent ? 22 : 8
+    w.sideVel +=
+      ((desiredSide - w.side) * stiffness - w.sideVel * 2 * Math.sqrt(stiffness) * 0.92) * dt
+    w.sideVel = bound(w.sideVel, -lateralRate, lateralRate)
+    let dSide = w.sideVel * dt
+    if (Math.abs(dSide) > Math.abs(desiredSide - w.side)) dSide = desiredSide - w.side
+    const ds = w.velocity * dt
+    let nextStation = w.station + ds * w.sign
+    let nextSide = bound(w.side + dSide, lo, hi)
+    let next = this.site(w.path, nextStation, nextSide, w.seg)
+    if (!next || Math.abs(next.y - w.y) > 0.24) {
+      // Try lateral-only, then longitudinal-only; never reverse on conflict.
+      next = this.site(w.path, w.station, nextSide, w.seg)
+      if (next) nextStation = w.station
+      else {
+        nextSide = w.side
+        next = this.site(w.path, nextStation, nextSide, w.seg)
+      }
+    }
+    if (!next) {
+      // Path end or hard blockage: corner continuation, else idle pause and
+      // only then turn (true dead end / destination reached).
+      const atEnd =
+        nextStation <= w.path[0].offset + 0.6 ||
+        nextStation >= w.path[w.path.length - 1].offset + w.path[w.path.length - 1].length - 0.6
+      if (atEnd && this.continueCorner(w)) return
+      w.velocity = Math.max(0, w.velocity - dt * 4.7)
+      w.rest += dt
+      if (w.rest > 1.6 + w.social * 2) {
+        w.rest = 0
+        w.sign *= -1
+        w.decided = -1
+        w.state = w.social > 0.6 ? 'chat' : 'idle'
+        w.timer = 1.5 + w.social * 4
+        w.poseMode = w.state === 'chat' ? 3 : w.poseMode
+      }
+      return
+    }
+    const travelled = Math.hypot(next.x - w.x, next.z - w.z)
+    // Lateral-only fallback success with no real progress still counts as
+    // blocked, so the idle/turn escape eventually fires.
+    if (travelled < Math.max(0.004, w.velocity * dt * 0.25)) {
+      w.rest += dt
+      if (w.rest > 1.6 + w.social * 2) {
+        w.rest = 0
+        w.sign *= -1
+        w.decided = -1
+        w.state = w.social > 0.6 ? 'chat' : 'idle'
+        w.timer = 1.5 + w.social * 4
+        w.poseMode = w.state === 'chat' ? 3 : w.poseMode
+      }
+    } else w.rest = 0
+    w.phase = (w.phase + travelled / (w.height * 1.14)) % 1
+    w.station = nextStation
+    w.side = nextSide
+    Object.assign(w, next)
+    const angle = w.heading + (w.sign < 0 ? Math.PI : 0) - w.yaw
+    w.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt * 7.7))
+  }
+  private stampAll(x: number, z: number): boolean {
+    for (const m of this.styles) m.count = 0
+    this.contacts.count = 0
+    const states: Partial<Record<PedState, number>> = {}
+    let visible = 0
+    for (const w of this.agents) {
+      states[w.state] = (states[w.state] ?? 0) + 1
+      const distance = Math.hypot(w.x - x, w.z - z)
+      if (distance > 132) continue
+      // LOD hysteresis: near <28 m, far >36 m, sticky between.
+      if (distance < 28) w.lodFar = false
+      else if (distance > 36) w.lodFar = true
+      const styleIndex = w.style + (w.lodFar ? 4 : 0)
       stamp(this.styles[styleIndex], this.styleAttrs[styleIndex], w)
       model.compose(point.set(w.x, w.y + 0.024, w.z), rot, size.set(0.77, 1, 1.03))
       this.contacts.setMatrixAt(this.contacts.count++, model)
+      visible++
     }
     for (let k = 0; k < this.styles.length; k++) {
       const mesh = this.styles[k]
@@ -791,6 +1858,10 @@ export class Pedestrians {
     }
     this.contacts.visible = this.contacts.count > 0
     this.contacts.instanceMatrix.needsUpdate = true
+    this.telemetry.count = this.agents.length
+    this.telemetry.visible = visible
+    this.telemetry.states = states
+    this.telemetry.ticks = this.tickCount
     return this.contacts.visible
   }
 }

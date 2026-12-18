@@ -1,10 +1,17 @@
-// Synthesized flight audio: engine, prop, wind, stall horn and impacts.
-// Zero assets; the context is created on the first user gesture only.
+// Synthesized audio, zero assets: flight (engine, prop, wind, stall horn,
+// impacts) plus the ground layer — ambient city bed, footsteps by surface,
+// traffic pass-bys, car/moto horns and bark mumbles. One shared engine with
+// buses (master -> ambience / sfx / voice / flight) so the whole game mixes
+// through a single context, created on the first user gesture only.
+//
+// Pure parameter mapping is exported so tests can pin the ranges without an
+// AudioContext. No Math.random: noise is a seeded buffer, variation comes
+// from caller-supplied seeds.
 
-// Pure parameter mapping, exported so tests can pin the ranges without an
-// AudioContext.
-export const engineRpm = (throttle: number, flying: boolean) =>
-  flying ? 650 + throttle * 2050 : 0
+export const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0))
+
+// --- Flight mapping (unchanged ranges) -------------------------------------
+export const engineRpm = (throttle: number, flying: boolean) => (flying ? 650 + throttle * 2050 : 0)
 export const firingFrequency = (rpm: number) => rpm / 30
 export const engineGainFor = (throttle: number, flying: boolean) =>
   flying ? 0.05 + throttle * 0.16 : 0
@@ -15,19 +22,251 @@ export const windFilterFor = (speed: number) => 400 + speed * 22
 export const hornGainFor = (stall: number, active: boolean, state: string) =>
   active && state === 'air' ? stall * 0.045 : 0
 
-export class FlightAudio {
-  private ctx?: AudioContext
-  private master?: GainNode
-  private engineGain?: GainNode
-  private engineFilter?: BiquadFilterNode
-  private osc: { osc: OscillatorNode; mult: number }[] = []
-  private windGain?: GainNode
-  private windFilter?: BiquadFilterNode
-  private hornGain?: GainNode
+// --- Ambient bed mapping ----------------------------------------------------
+export interface AmbientEnv {
+  /** False silences the whole bed (menus, flight at altitude, loading). */
+  active: boolean
+  /** Nearby traffic density 0..1 (avenue proximity x traffic count). */
+  traffic: number
+  /** Waterfront proximity 0..1 (1 = on the calçadão/sand). */
+  waterfront: number
+  /** Rain intensity 0..1. */
+  rain: number
+  /** Local hour 0..24; the bed thins out at dawn/night. */
+  hour: number
+  /** Shop/commercial density 0..1; adds a low crowd murmur. */
+  crowd?: number
+}
+
+export interface AmbientLevels {
+  city: number
+  traffic: number
+  waves: number
+  rain: number
+  crowd: number
+}
+
+/** Smooth daylight activity curve: quiet at 5h, full by 9h, easing after 19h. */
+export const dayFactor = (hour: number) => {
+  const h = ((hour % 24) + 24) % 24
+  if (h < 5 || h >= 22) return 0.25
+  if (h < 9) return 0.25 + ((h - 5) / 4) * 0.75
+  if (h <= 19) return 1
+  return 1 - ((h - 19) / 3) * 0.75
+}
+
+export function ambientLevels(env: AmbientEnv): AmbientLevels {
+  if (!env.active) return { city: 0, traffic: 0, waves: 0, rain: 0, crowd: 0 }
+  const day = dayFactor(env.hour)
+  const rain = clamp01(env.rain)
+  const dry = 1 - rain * 0.7 // rain empties streets and the beach
+  return {
+    city: 0.035 * day * dry,
+    traffic: 0.11 * clamp01(env.traffic) * (0.35 + 0.65 * day) * (1 - rain * 0.3),
+    waves: 0.14 * clamp01(env.waterfront) ** 1.5 * dry,
+    rain: 0.16 * rain,
+    crowd: 0.05 * clamp01(env.crowd ?? 0) * day * dry,
+  }
+}
+
+// --- Footsteps ---------------------------------------------------------------
+/** Surface names match the public surface() API, plus beach/park extras. */
+export type FootSurface =
+  'unspecified' | 'concrete' | 'paving_stones' | 'sett' | 'unpaved' | 'sand' | 'grass' | 'wood'
+
+export interface FootstepParams {
+  duration: number
+  filterType: BiquadFilterType
+  frequency: number
+  q: number
+  gain: number
+}
+
+const FOOTSTEP_BASE: Record<FootSurface, Omit<FootstepParams, 'gain'>> = {
+  unspecified: {
+    duration: 0.09,
+    filterType: 'lowpass',
+    frequency: 700,
+    q: 0.7,
+  },
+  concrete: { duration: 0.08, filterType: 'lowpass', frequency: 900, q: 0.8 },
+  // Calçadão waves: a soft slap with a little ring.
+  paving_stones: {
+    duration: 0.1,
+    filterType: 'bandpass',
+    frequency: 1100,
+    q: 1.1,
+  },
+  // Paralelepípedo: hard, clicky, higher.
+  sett: { duration: 0.06, filterType: 'bandpass', frequency: 1900, q: 1.6 },
+  unpaved: { duration: 0.13, filterType: 'lowpass', frequency: 420, q: 0.6 },
+  sand: { duration: 0.16, filterType: 'lowpass', frequency: 300, q: 0.5 },
+  grass: { duration: 0.14, filterType: 'lowpass', frequency: 520, q: 0.5 },
+  wood: { duration: 0.09, filterType: 'bandpass', frequency: 640, q: 2.2 },
+}
+
+export function footstepParams(surface: FootSurface, speed: number): FootstepParams {
+  const base = FOOTSTEP_BASE[surface] ?? FOOTSTEP_BASE.unspecified
+  const effort = clamp01(Math.abs(speed) / 3) // walk 1.4 m/s .. jog 3+
+  return {
+    ...base,
+    frequency: base.frequency * (0.9 + effort * 0.35),
+    gain: 0.05 + effort * 0.13,
+  }
+}
+
+/** Stride length in metres; the integrator steps when distance accrues past it. */
+export const strideLength = (speed: number) => 0.55 + clamp01(Math.abs(speed) / 3.5) * 0.75
+export const stepInterval = (speed: number) =>
+  Math.abs(speed) < 0.1 ? Infinity : strideLength(speed) / Math.abs(speed)
+
+// --- Traffic pass-by + horn ---------------------------------------------------
+export interface PassByParams {
+  gain: number
+  frequency: number
+  duration: number
+}
+
+/** Whoosh envelope for a car passing at `distance` m doing `speed` m/s. */
+export function passByParams(speed: number, distance: number): PassByParams {
+  const d = Math.max(1, distance)
+  const v = Math.max(0, Math.abs(speed))
+  return {
+    gain: Math.min(0.3, (v / 14) * (6 / d) ** 1.4 * 0.3),
+    frequency: 500 + v * 45,
+    duration: Math.max(0.5, Math.min(2.4, 26 / Math.max(4, v))),
+  }
+}
+
+export interface HornParams {
+  frequencies: readonly number[]
+  gain: number
+  duration: number
+}
+
+export function hornParams(kind: 'car' | 'moto', distance: number, duration = 0.35): HornParams {
+  const d = Math.max(1, distance)
+  return {
+    // Dual-tone car horn vs single higher moto buzzer.
+    frequencies: kind === 'car' ? [392, 494] : [587],
+    gain: Math.min(0.22, (7 / d) ** 1.3 * 0.22),
+    duration: Math.max(0.08, Math.min(1.2, duration)),
+  }
+}
+
+// --- Bark mumble (voice bus) ---------------------------------------------------
+export type MumbleMood = 'pleased' | 'neutral' | 'annoyed' | 'offended' | 'startled'
+
+export interface MumbleParams {
+  /** Syllable count 2..5. */
+  syllables: number
+  baseFrequency: number
+  /** Pitch multiplier by the last syllable (>1 rises, <1 falls). */
+  contour: number
+  duration: number
+  gain: number
+}
+
+export function mumbleParams(seed: number, mood: MumbleMood, distance = 2): MumbleParams {
+  const h = Math.imul(seed | 0, 2654435761) >>> 0
+  const syllables = 2 + (h % 4)
+  const base =
+    mood === 'startled' ? 240 : mood === 'offended' ? 150 : mood === 'pleased' ? 185 : 165
+  return {
+    syllables,
+    baseFrequency: base * (0.92 + ((h >> 8) % 17) / 100),
+    contour:
+      mood === 'pleased' ? 1.18 : mood === 'startled' ? 1.35 : mood === 'offended' ? 0.82 : 0.95,
+    duration: syllables * 0.11,
+    gain: Math.min(0.12, (2.5 / Math.max(1, distance)) ** 1.2 * 0.12),
+  }
+}
+
+// --- Voice cap ------------------------------------------------------------------
+export const MAX_VOICES = 12
+
+export interface VoiceTiming {
+  startedAt: number
+  endsAt: number
+}
+
+/**
+ * Decide a one-shot voice allocation by END time: voices already finished
+ * at `now` never count against the cap, and when stealing we take the
+ * voice closest to finishing (least audible loss), not the oldest start —
+ * a 0.1 s footstep must not evict a crash burst still sounding.
+ * Returns the index to steal, or null to just add.
+ */
+export function planVoiceAt(
+  voices: readonly VoiceTiming[],
+  now: number,
+  cap = MAX_VOICES,
+): number | null {
+  let active = 0
+  let steal = -1
+  for (let i = 0; i < voices.length; i++) {
+    if (voices[i].endsAt <= now) continue
+    active++
+    if (steal < 0 || voices[i].endsAt < voices[steal].endsAt) steal = i
+  }
+  return active < cap ? null : steal
+}
+
+/**
+ * Back-compat wrapper over start times (treated as still sounding):
+ * steals the earliest start when at cap.
+ */
+export function planVoice(activeStarts: readonly number[], cap = MAX_VOICES): number | null {
+  return planVoiceAt(
+    activeStarts.map((startedAt) => ({ startedAt, endsAt: startedAt })),
+    -Infinity,
+    cap,
+  )
+}
+
+export interface AudioVolumes {
+  master?: number
+  ambience?: number
+  sfx?: number
+  voice?: number
+  flight?: number
+}
+
+type BusName = 'ambience' | 'sfx' | 'voice' | 'flight'
+
+interface Voice {
+  startedAt: number
+  endsAt: number
+  stop: () => void
+  cleanup: () => void
+  released: boolean
+}
+
+// Shared engine: context lifecycle, buses, seeded noise, capped one-shots.
+// Subclasses add continuous sources; nothing here knows about flight/ground.
+export class AudioEngine {
+  protected ctx?: AudioContext
+  protected master?: GainNode
+  protected buses: Partial<Record<BusName, GainNode>> = {}
+  private volumes: Required<AudioVolumes> = {
+    master: 0.9,
+    ambience: 1,
+    sfx: 1,
+    voice: 1,
+    flight: 1,
+  }
   private muted = false
   private paused = false
   private noise?: AudioBuffer
-  private lastState = ''
+  private voices: Voice[] = []
+  /**
+   * Mute single source of truth: when set (ui.ts wires it to the
+   * SettingsStore), the M key routes through this callback and the store's
+   * subscription applies setMuted() back — the engine never toggles mute
+   * behind the settings' back. Unset (tests, pre-UI) M toggles directly.
+   */
+  onMuteToggle?: (muted: boolean) => void
+
   constructor() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
     const unlock = () => {
@@ -40,38 +279,62 @@ export class FlightAudio {
     window.addEventListener('pointerdown', unlock)
     window.addEventListener('keydown', unlock)
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyM' || e.repeat) return
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target as HTMLElement | null
       if (target?.closest?.('input, textarea, select, [contenteditable]')) return
-      this.muted = !this.muted
-      if (this.master && this.ctx)
-        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.05)
+      // Route through the settings store when wired (see onMuteToggle);
+      // its subscription calls setMuted() back. Direct toggle only as the
+      // pre-UI fallback so M still works before/without the menu.
+      if (this.onMuteToggle) {
+        try {
+          this.onMuteToggle(!this.muted)
+        } catch {
+          this.setMuted(!this.muted)
+        }
+      } else this.setMuted(!this.muted)
     })
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
       document.addEventListener('visibilitychange', () => {
         if (!this.ctx) return
-        if (document.hidden) void this.ctx.suspend()
-        else if (!this.paused) void this.ctx.resume()
+        if (document.hidden) void this.ctx.suspend().catch(() => {})
+        else if (!this.paused) void this.ctx.resume().catch(() => {})
       })
   }
-  // Silence every continuous source immediately (leaving flight). The next
-  // update() while flying ramps them back up; state-transition bursts are
-  // re-armed so a later crash still sounds.
-  silence() {
-    this.lastState = ''
+
+  get isMuted() {
+    return this.muted
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted
+    if (this.master && this.ctx)
+      this.master.gain.setTargetAtTime(muted ? 0 : this.volumes.master, this.ctx.currentTime, 0.05)
+  }
+
+  setVolumes(volumes: AudioVolumes) {
+    for (const key of Object.keys(volumes) as (keyof AudioVolumes)[]) {
+      const value = volumes[key]
+      if (value !== undefined) this.volumes[key] = clamp01(value)
+    }
     if (!this.ctx) return
     const t = this.ctx.currentTime
-    this.engineGain?.gain.setTargetAtTime(0, t, 0.03)
-    this.windGain?.gain.setTargetAtTime(0, t, 0.03)
-    this.hornGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.master?.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, t, 0.05)
+    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const)
+      this.buses[bus]?.gain.setTargetAtTime(this.volumes[bus], t, 0.05)
   }
+
   setPaused(paused: boolean) {
     this.paused = paused
     if (!this.ctx) return
-    if (paused) void this.ctx.suspend()
-    else if (typeof document === 'undefined' || !document.hidden) void this.ctx.resume()
+    if (paused) void this.ctx.suspend().catch(() => {})
+    else if (typeof document === 'undefined' || !document.hidden) void this.ctx.resume().catch(() => {})
   }
-  private noiseBuffer(ctx: AudioContext) {
+
+  protected get running() {
+    return !!this.ctx && !this.paused
+  }
+
+  protected noiseBuffer(ctx: AudioContext) {
     if (this.noise) return this.noise
     const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
     const data = buffer.getChannelData(0)
@@ -83,9 +346,11 @@ export class FlightAudio {
     this.noise = buffer
     return buffer
   }
-  private start() {
+
+  /** Create context + buses once; subclasses hook continuous sources in. */
+  protected start() {
     if (this.ctx) {
-      void this.ctx.resume()
+      void this.ctx.resume().catch(() => {})
       return
     }
     const AC = window.AudioContext
@@ -96,8 +361,154 @@ export class FlightAudio {
     comp.threshold.value = -18
     comp.connect(ctx.destination)
     this.master = ctx.createGain()
-    this.master.gain.value = this.muted ? 0 : 0.9
+    this.master.gain.value = this.muted ? 0 : this.volumes.master
     this.master.connect(comp)
+    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const) {
+      const gain = ctx.createGain()
+      gain.gain.value = this.volumes[bus]
+      gain.connect(this.master)
+      this.buses[bus] = gain
+    }
+    this.onStart(ctx)
+  }
+
+  protected onStart(_ctx: AudioContext) {}
+
+  /**
+   * Register a one-shot under the voice cap. `duration` is its sounding
+   * length in seconds: finished voices are pruned by end time (not held
+   * for a fixed window), and stealing takes the voice closest to done.
+   * `cleanup` disconnects the node graph; it runs on steal, on prune, or
+   * via the returned release function — wire that to the source's
+   * `onended` so graphs are disconnected promptly instead of GC-reliant.
+   * Release is idempotent (safe on every oscillator of a multi-osc voice).
+   */
+  protected allocateVoice(stop: () => void, duration = 1, cleanup: () => void = () => {}): () => void {
+    if (!this.ctx) return () => {}
+    const now = this.ctx.currentTime
+    // Prune finished voices, disconnecting any whose onended was missed.
+    this.voices = this.voices.filter((v) => {
+      if (v.endsAt > now) return true
+      this.releaseVoice(v)
+      return false
+    })
+    const steal = planVoiceAt(this.voices, now)
+    if (steal !== null && steal >= 0) {
+      const victim = this.voices[steal]
+      try {
+        victim.stop()
+      } catch {
+        /* already ended */
+      }
+      this.releaseVoice(victim)
+      this.voices.splice(steal, 1)
+    }
+    const voice: Voice = {
+      startedAt: now,
+      endsAt: now + Math.max(0.01, duration),
+      stop,
+      cleanup,
+      released: false,
+    }
+    this.voices.push(voice)
+    return () => {
+      this.releaseVoice(voice)
+      const at = this.voices.indexOf(voice)
+      if (at >= 0) this.voices.splice(at, 1)
+    }
+  }
+
+  private releaseVoice(voice: Voice) {
+    if (voice.released) return
+    voice.released = true
+    try {
+      voice.cleanup()
+    } catch {
+      /* graph already disconnected */
+    }
+  }
+
+  /** Disconnect helper for one-shot cleanup closures. */
+  protected disconnectAll(nodes: readonly AudioNode[]) {
+    for (const node of nodes)
+      try {
+        node.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+  }
+
+  /** Stereo pan node when available; falls back to a plain gain. */
+  protected panner(pan: number): AudioNode {
+    const ctx = this.ctx!
+    if (typeof ctx.createStereoPanner === 'function') {
+      const node = ctx.createStereoPanner()
+      node.pan.value = Math.max(-1, Math.min(1, pan))
+      return node
+    }
+    return ctx.createGain()
+  }
+
+  /** Short filtered-noise one-shot on a bus; the ground layer's workhorse. */
+  protected noiseBurst(
+    bus: BusName,
+    duration: number,
+    filterType: BiquadFilterType,
+    from: number,
+    to: number,
+    gain: number,
+    q = 0.8,
+    pan = 0,
+    offsetSeed = 0,
+  ) {
+    if (!this.ctx || !this.buses[bus] || gain <= 0.0005) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const src = ctx.createBufferSource()
+    src.buffer = this.noiseBuffer(ctx)
+    const f = ctx.createBiquadFilter()
+    f.type = filterType
+    f.Q.value = q
+    f.frequency.setValueAtTime(Math.max(40, from), t)
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + duration)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(gain, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + duration)
+    const out = this.panner(pan)
+    src.connect(f)
+    f.connect(g)
+    g.connect(out)
+    out.connect(this.buses[bus])
+    const offset = (((offsetSeed * 0.6180339887) % 1) + 1) % 1
+    src.start(t, offset * 1.5)
+    src.stop(t + duration + 0.05)
+    src.onended = this.allocateVoice(
+      () => {
+        try {
+          src.stop()
+        } catch {
+          /* already ended */
+        }
+      },
+      duration + 0.05,
+      () => this.disconnectAll([src, f, g, out]),
+    )
+  }
+}
+
+export class FlightAudio extends AudioEngine {
+  private engineGain?: GainNode
+  private engineFilter?: BiquadFilterNode
+  private osc: { osc: OscillatorNode; mult: number }[] = []
+  private windGain?: GainNode
+  private windFilter?: BiquadFilterNode
+  private hornGain?: GainNode
+  private lastState = ''
+  // Ambient bed continuous sources, one gain per layer.
+  private bed: Partial<Record<keyof AmbientLevels, GainNode>> = {}
+
+  protected override onStart(ctx: AudioContext) {
+    const flight = this.buses.flight!
     // Engine: harmonic stack through a throttle-swept lowpass, AM at blade-pass.
     this.engineFilter = ctx.createBiquadFilter()
     this.engineFilter.type = 'lowpass'
@@ -131,7 +542,7 @@ export class FlightAudio {
     }
     am.connect(this.engineFilter)
     this.engineFilter.connect(this.engineGain)
-    this.engineGain.connect(this.master)
+    this.engineGain.connect(flight)
     // Wind: filtered noise, gain follows airspeed squared.
     const noise = this.noiseBuffer(ctx)
     const windSrc = ctx.createBufferSource()
@@ -145,7 +556,7 @@ export class FlightAudio {
     this.windGain.gain.value = 0
     windSrc.connect(this.windFilter)
     this.windFilter.connect(this.windGain)
-    this.windGain.connect(this.master)
+    this.windGain.connect(flight)
     windSrc.start()
     // Stall horn: buzzing square wave, gain driven by stall depth.
     const horn = ctx.createOscillator()
@@ -154,41 +565,281 @@ export class FlightAudio {
     this.hornGain = ctx.createGain()
     this.hornGain.gain.value = 0
     horn.connect(this.hornGain)
-    this.hornGain.connect(this.master)
+    this.hornGain.connect(flight)
     horn.start()
+    this.startBed(ctx, noise)
   }
-  private burst(dur: number, from: number, to: number, gain: number, type: BiquadFilterType = 'lowpass') {
-    if (!this.ctx || !this.master) return
+
+  // Ambient layers: looped noise through per-layer filters. Waves and crowd
+  // get slow LFO swell so the bed breathes instead of sitting static.
+  private startBed(ctx: AudioContext, noise: AudioBuffer) {
+    const layers: {
+      name: keyof AmbientLevels
+      type: BiquadFilterType
+      frequency: number
+      q: number
+      lfoHz?: number
+      lfoDepth?: number
+      rate?: number
+    }[] = [
+      { name: 'city', type: 'lowpass', frequency: 320, q: 0.4 },
+      {
+        name: 'traffic',
+        type: 'bandpass',
+        frequency: 480,
+        q: 0.5,
+        lfoHz: 0.07,
+        lfoDepth: 0.35,
+      },
+      {
+        name: 'waves',
+        type: 'lowpass',
+        frequency: 700,
+        q: 0.4,
+        lfoHz: 0.11,
+        lfoDepth: 0.55,
+      },
+      { name: 'rain', type: 'highpass', frequency: 1400, q: 0.4, rate: 1.31 },
+      {
+        name: 'crowd',
+        type: 'bandpass',
+        frequency: 900,
+        q: 0.8,
+        lfoHz: 0.23,
+        lfoDepth: 0.4,
+      },
+    ]
+    for (const layer of layers) {
+      const src = ctx.createBufferSource()
+      src.buffer = noise
+      src.loop = true
+      src.playbackRate.value = layer.rate ?? 1
+      const filter = ctx.createBiquadFilter()
+      filter.type = layer.type
+      filter.frequency.value = layer.frequency
+      filter.Q.value = layer.q
+      const gain = ctx.createGain()
+      gain.gain.value = 0
+      src.connect(filter)
+      filter.connect(gain)
+      gain.connect(this.buses.ambience!)
+      if (layer.lfoHz) {
+        const lfo = ctx.createOscillator()
+        lfo.frequency.value = layer.lfoHz
+        const depth = ctx.createGain()
+        depth.gain.value = 0 // scaled with the layer level in updateAmbient
+        lfo.connect(depth)
+        depth.connect(gain.gain)
+        lfo.start()
+        this.bedLfo[layer.name] = { depth, fraction: layer.lfoDepth ?? 0 }
+      }
+      src.start()
+      this.bed[layer.name] = gain
+    }
+  }
+
+  private bedLfo: Partial<Record<keyof AmbientLevels, { depth: GainNode; fraction: number }>> = {}
+
+  /** Drive the ambient bed; call ~4 Hz or on context change, not per frame. */
+  updateAmbient(env: AmbientEnv) {
+    if (!this.running) return
+    const levels = ambientLevels(env)
+    const t = this.ctx!.currentTime
+    for (const name of Object.keys(levels) as (keyof AmbientLevels)[]) {
+      this.bed[name]?.gain.setTargetAtTime(levels[name], t, 0.8)
+      const lfo = this.bedLfo[name]
+      if (lfo) lfo.depth.gain.setTargetAtTime(levels[name] * lfo.fraction, t, 0.8)
+    }
+  }
+
+  /** One footstep. `pan` -1..1, `level` scales for nearby pedestrians. */
+  footstep(surface: FootSurface, speed: number, pan = 0, level = 1, seed = 0) {
+    if (!this.running) return
+    const p = footstepParams(surface, speed)
+    this.noiseBurst(
+      'sfx',
+      p.duration,
+      p.filterType,
+      p.frequency,
+      p.frequency * 0.55,
+      p.gain * clamp01(level),
+      p.q,
+      pan,
+      seed,
+    )
+  }
+
+  /**
+   * Traffic whoosh sweeping across the stereo field. Ready for the world
+   * integrator: call on sharedAudio when a traffic agent passes the player
+   * (speed m/s, closest distance m, pan sign by side) — no caller yet.
+   */
+  passBy(speed: number, distance: number, panFrom = -0.7, panTo = 0.7) {
+    if (!this.ctx || !this.running) return
+    const p = passByParams(speed, distance)
+    if (p.gain <= 0.0005) return
     const ctx = this.ctx,
       t = ctx.currentTime
     const src = ctx.createBufferSource()
     src.buffer = this.noiseBuffer(ctx)
+    src.loop = true
     const f = ctx.createBiquadFilter()
-    f.type = type
-    f.frequency.setValueAtTime(from, t)
-    f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur)
+    f.type = 'bandpass'
+    f.Q.value = 0.7
+    f.frequency.setValueAtTime(p.frequency * 0.7, t)
+    f.frequency.linearRampToValueAtTime(p.frequency, t + p.duration / 2)
+    f.frequency.linearRampToValueAtTime(p.frequency * 0.55, t + p.duration)
     const g = ctx.createGain()
-    g.gain.setValueAtTime(gain, t)
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+    g.gain.setValueAtTime(0.001, t)
+    g.gain.exponentialRampToValueAtTime(p.gain, t + p.duration / 2)
+    g.gain.exponentialRampToValueAtTime(0.001, t + p.duration)
+    const out = this.panner(panFrom)
+    if ('pan' in out) {
+      const pan = (out as StereoPannerNode).pan
+      pan.setValueAtTime(Math.max(-1, Math.min(1, panFrom)), t)
+      pan.linearRampToValueAtTime(Math.max(-1, Math.min(1, panTo)), t + p.duration)
+    }
     src.connect(f)
     f.connect(g)
-    g.connect(this.master)
-    src.start(t, (t % 1) * 0.5)
-    src.stop(t + dur + 0.05)
+    g.connect(out)
+    out.connect(this.buses.sfx!)
+    src.start(t)
+    src.stop(t + p.duration + 0.05)
+    src.onended = this.allocateVoice(
+      () => {
+        try {
+          src.stop()
+        } catch {
+          /* already ended */
+        }
+      },
+      p.duration + 0.05,
+      () => this.disconnectAll([src, f, g, out]),
+    )
   }
+
+  /** Car/moto horn honk; also the player's own horn at distance ~2. */
+  honk(kind: 'car' | 'moto', distance = 8, pan = 0, duration = 0.35) {
+    if (!this.ctx || !this.running) return
+    const p = hornParams(kind, distance, duration)
+    if (p.gain <= 0.0005) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.001, t)
+    g.gain.exponentialRampToValueAtTime(p.gain, t + 0.02)
+    g.gain.setValueAtTime(p.gain, t + Math.max(0.03, p.duration - 0.05))
+    g.gain.exponentialRampToValueAtTime(0.001, t + p.duration)
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = kind === 'car' ? 2200 : 3200
+    const out = this.panner(pan)
+    filter.connect(g)
+    g.connect(out)
+    out.connect(this.buses.sfx!)
+    const oscs = p.frequencies.map((frequency) => {
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.value = frequency
+      const og = ctx.createGain()
+      og.gain.value = 1 / p.frequencies.length
+      o.connect(og)
+      og.connect(filter)
+      o.start(t)
+      o.stop(t + p.duration + 0.05)
+      return o
+    })
+    const release = this.allocateVoice(
+      () => {
+        for (const o of oscs)
+          try {
+            o.stop()
+          } catch {
+            /* already ended */
+          }
+      },
+      p.duration + 0.05,
+      () => this.disconnectAll([...oscs, filter, g, out]),
+    )
+    for (const o of oscs) o.onended = release
+  }
+
+  /** Short synthesized syllable mumble to pair with a text bark. */
+  mumble(seed: number, mood: MumbleMood, distance = 2, pan = 0) {
+    if (!this.ctx || !this.running) return
+    const p = mumbleParams(seed, mood, distance)
+    if (p.gain <= 0.0005) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    const formant = ctx.createBiquadFilter()
+    formant.type = 'bandpass'
+    formant.frequency.value = 800
+    formant.Q.value = 1.4
+    const g = ctx.createGain()
+    g.gain.value = 0
+    const out = this.panner(pan)
+    osc.connect(formant)
+    formant.connect(g)
+    g.connect(out)
+    out.connect(this.buses.voice!)
+    const step = p.duration / p.syllables
+    for (let i = 0; i < p.syllables; i++) {
+      const at = t + i * step
+      const pitch = p.baseFrequency * (1 + (p.contour - 1) * (i / Math.max(1, p.syllables - 1)))
+      osc.frequency.setValueAtTime(pitch, at)
+      g.gain.setValueAtTime(0.001, at)
+      g.gain.exponentialRampToValueAtTime(p.gain, at + step * 0.35)
+      g.gain.exponentialRampToValueAtTime(0.001, at + step * 0.95)
+    }
+    osc.start(t)
+    osc.stop(t + p.duration + 0.05)
+    osc.onended = this.allocateVoice(
+      () => {
+        try {
+          osc.stop()
+        } catch {
+          /* already ended */
+        }
+      },
+      p.duration + 0.05,
+      () => this.disconnectAll([osc, formant, g, out]),
+    )
+  }
+
+  // Silence every continuous flight source immediately (leaving flight). The
+  // next update() while flying ramps them back up; state-transition bursts
+  // are re-armed so a later crash still sounds. The ambient bed is untouched:
+  // the integrator drives it via updateAmbient().
+  silence() {
+    this.lastState = ''
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    this.engineGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.windGain?.gain.setTargetAtTime(0, t, 0.03)
+    this.hornGain?.gain.setTargetAtTime(0, t, 0.03)
+  }
+
+  private burst(
+    dur: number,
+    from: number,
+    to: number,
+    gain: number,
+    type: BiquadFilterType = 'lowpass',
+  ) {
+    this.noiseBurst('flight', dur, type, from, to, gain, 0.8, 0, dur * 10)
+  }
+
   update(throttle: number, speed: number, stall: number, state: string, active: boolean) {
-    if (!this.ctx || this.paused) return
+    if (!this.ctx || !this.running) return
     const t = this.ctx.currentTime,
       tc = 0.06
     const flying = active && state !== 'crashed' && state !== 'ditched'
     const rpm = engineRpm(throttle, flying)
     const fire = firingFrequency(rpm)
     for (const { osc, mult } of this.osc)
-      osc.frequency.setTargetAtTime(
-        mult ? Math.max(20, fire * mult) : Math.max(5, fire),
-        t,
-        tc,
-      )
+      osc.frequency.setTargetAtTime(mult ? Math.max(20, fire * mult) : Math.max(5, fire), t, tc)
     this.engineGain?.gain.setTargetAtTime(engineGainFor(throttle, flying), t, tc)
     this.engineFilter?.frequency.setTargetAtTime(engineFilterFor(throttle), t, tc)
     this.windGain?.gain.setTargetAtTime(windGainFor(speed, active, state === 'crashed'), t, tc)
@@ -202,3 +853,8 @@ export class FlightAudio {
     }
   }
 }
+
+// The one engine instance for the whole game. Integrator: flight.ts should
+// use this instead of constructing its own FlightAudio, so ground and flight
+// share a context/buses and the M mute stays singular.
+export const sharedAudio = new FlightAudio()

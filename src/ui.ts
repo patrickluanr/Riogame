@@ -15,6 +15,7 @@ import {
   ChevronUp,
   ChevronDown,
   CircleParking,
+  Megaphone,
   RotateCcw,
   Maximize,
   Play,
@@ -24,6 +25,8 @@ import {
 import { destinations } from './navigation'
 import type { World } from './world'
 import { climates, type Weather } from './environment'
+import { sharedAudio } from './audio'
+import { BARK_COOLDOWN_MS } from './barks'
 
 const el = (id: string) => document.getElementById(id)!
 const icon = (node: IconNode) => createElement(node, { 'aria-hidden': 'true' }).outerHTML
@@ -63,6 +66,9 @@ export function interfaceFor(w: World) {
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
+ <div id="bark" role="status" aria-live="polite" hidden></div>
+ <div id="social" hidden><button id="greet" aria-label="Greet pedestrian">👋</button><button id="insult" aria-label="Insult pedestrian">👎</button></div>
+ <button id="horn" aria-label="Horn" title="Horn · H" hidden>${icon(Megaphone)}</button>
  <div id="altimeter" aria-hidden="true"></div><div id="horizon" aria-hidden="true"><i></i></div><div id="flightWarn" aria-live="polite"></div>
  <div id="flightHint"><span>W S throttle · A D bank · ↑ climb · ↓ dive · Q E rudder</span><span>Push stick to climb · Pull to dive · Arrows throttle · P brake</span></div><aside><div id="speed"><strong>0</strong><div><b id="gear">1</b><small>KM/H</small></div></div><div id="rev"></div></aside>
  <div class="touch" id="steer">${action('left', 'Steer left', ChevronLeft)}${action('rightTurn', 'Steer right', ChevronRight)}</div>
@@ -78,9 +84,20 @@ export function interfaceFor(w: World) {
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
+ </div> <div class="conditions"><h2>Settings</h2>
+ <label>Pedestrians <input id="setDensity" type="range" min="0" max="2" step="0.1" aria-label="Pedestrian density"></label>
+ <label>Master volume <input id="setMaster" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
+ <label>Ambience <input id="setAmbience" type="range" min="0" max="1" step="0.05" aria-label="Ambience volume"></label>
+ <label>Effects <input id="setSfx" type="range" min="0" max="1" step="0.05" aria-label="Effects volume"></label>
+ <label><input id="setMute" type="checkbox"> Mute</label>
+ <label><input id="setSubtitles" type="checkbox"> Subtitles (pedestrian barks)</label>
+ <label>Bark language <select id="setLanguage" aria-label="Bark language"><option value="pt">Português</option><option value="en">English</option></select></label>
+ <label>Camera shake <input id="setShake" type="range" min="0" max="1" step="0.1" aria-label="Camera shake"></label>
+ <label>Reduced motion <select id="setMotion" aria-label="Reduced motion"><option value="system">System</option><option value="on">On</option><option value="off">Off</option></select></label>
+ <div class="row"><button id="saveGame">Save</button><button id="continueGame">Continue</button></div>
  </div><details><summary>Controls</summary>
  <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
- <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause</p>
+ <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
@@ -227,6 +244,11 @@ export function interfaceFor(w: World) {
       w.dirty = true
       return
     }
+    // Manual save only: opening pause must never overwrite the save slot.
+    el('saveGame').textContent = 'Save'
+    const cont = el('continueGame') as HTMLButtonElement
+    cont.textContent = 'Continue'
+    cont.disabled = !w.hasSave
     el('here').textContent = g.street || (g.driving ? 'Driving' : 'On foot')
     shade.querySelector('section')!.scrollTop = 0
     find.value = ''
@@ -295,8 +317,148 @@ export function interfaceFor(w: World) {
     weather.forEach((btn) => btn.setAttribute('aria-pressed', String(w.weather === btn.dataset.climate)))
   }
   w.onClimateChange()
+
+  // Settings + save + barks wiring.
+  const store = w.settings
+  const ranges = {
+    setDensity: 'pedestrianDensity',
+    setMaster: 'masterVolume',
+    setAmbience: 'ambienceVolume',
+    setSfx: 'sfxVolume',
+    setShake: 'cameraShake',
+  } as const
+  for (const [id, key] of Object.entries(ranges)) {
+    const input = el(id) as HTMLInputElement
+    input.value = String(store.settings[key])
+    input.oninput = () => store.update({ [key]: +input.value })
+  }
+  const checks = { setMute: 'muted', setSubtitles: 'subtitles' } as const
+  for (const [id, key] of Object.entries(checks)) {
+    const input = el(id) as HTMLInputElement
+    input.checked = store.settings[key]
+    input.onchange = () => store.update({ [key]: input.checked })
+  }
+  const motion = el('setMotion') as HTMLSelectElement
+  motion.value = store.settings.reducedMotion
+  motion.onchange = () => store.update({ reducedMotion: motion.value })
+  const language = el('setLanguage') as HTMLSelectElement
+  language.value = store.settings.language
+  language.onchange = () => store.update({ language: language.value })
+  // Mute single source of truth: the M key routes into the store; the
+  // store subscription (world applySettings + the sync below) applies it
+  // to the engine and the checkbox. No second mute state anywhere.
+  sharedAudio.onMuteToggle = (muted) => store.update({ muted })
+  const applyMotionPrefs = () =>
+    g.flight.setMotionPreferences(store.settings.reducedMotion, store.settings.cameraShake)
+  applyMotionPrefs()
+  // Keep every control honest when settings change from elsewhere (M key).
+  store.subscribe((next) => {
+    for (const [id, key] of Object.entries(ranges))
+      (el(id) as HTMLInputElement).value = String(next[key])
+    for (const [id, key] of Object.entries(checks))
+      (el(id) as HTMLInputElement).checked = next[key]
+    motion.value = next.reducedMotion
+    language.value = next.language
+    applyMotionPrefs()
+  })
+  const saveBtn = el('saveGame') as HTMLButtonElement
+  let saveLabelTimer: ReturnType<typeof setTimeout> | undefined
+  saveBtn.onclick = () => {
+    const ok = w.saveGame()
+    saveBtn.textContent = ok ? 'Saved' : 'Save failed'
+    if (ok) (el('continueGame') as HTMLButtonElement).disabled = false
+    clearTimeout(saveLabelTimer)
+    saveLabelTimer = setTimeout(() => (saveBtn.textContent = 'Save'), 2500)
+  }
+  const continueBtn = el('continueGame') as HTMLButtonElement
+  continueBtn.disabled = !w.hasSave
+  continueBtn.onclick = async () => {
+    // Honest failure: stay in the menu and say so if there is no usable
+    // save; only close once the restore actually happened.
+    continueBtn.disabled = true
+    let ok = false
+    try {
+      ok = await w.continueGame()
+    } catch {
+      ok = false
+    }
+    if (ok) {
+      if (p.paused) p.menu()
+    } else {
+      continueBtn.textContent = 'No save to continue'
+      continueBtn.disabled = !w.hasSave
+      setTimeout(() => (continueBtn.textContent = 'Continue'), 2500)
+    }
+  }
+  const barkEl = el('bark')
+  barkEl.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:60;background:#000c;color:#fff;padding:8px 14px;border-radius:16px;font:15px system-ui,sans-serif;pointer-events:none;max-width:80vw;text-align:center'
+  let barkTimer: ReturnType<typeof setTimeout> | undefined
+  w.onBark = (text) => {
+    barkEl.textContent = text; barkEl.hidden = false
+    clearTimeout(barkTimer); barkTimer = setTimeout(() => (barkEl.hidden = true), 2600)
+  }
+  const social = el('social')
+  social.style.cssText = 'position:fixed;right:12px;bottom:110px;z-index:60;display:flex;gap:8px'
+  // Cooldown gate: greet/insult cannot be spammed to farm reputation or
+  // stack mumbles (world-side clamp helper: clampReputation in barks.ts).
+  let lastBarkAt = -Infinity
+  const tryBark = (kind: 'greet' | 'insult') => {
+    const now = performance.now()
+    if (now - lastBarkAt < BARK_COOLDOWN_MS) return
+    lastBarkAt = now
+    w.bark(kind)
+  }
+  el('greet').onclick = (e) => {
+    tryBark('greet')
+    ;(e.currentTarget as HTMLElement).blur()
+  }
+  el('insult').onclick = (e) => {
+    tryBark('insult')
+    ;(e.currentTarget as HTMLElement).blur()
+  }
+  // Touch horn: hold-to-honk while driving (coarse pointers only; the
+  // H key covers desktop). Pointer capture + release on every exit path
+  // so the horn can never stick on after a slide-off or mode change.
+  const hornBtn = el('horn') as HTMLButtonElement
+  hornBtn.style.cssText =
+    'position:fixed;right:12px;bottom:196px;z-index:60;width:56px;height:56px;border-radius:50%;background:#0d0d0ebf;border:1px solid #ffffff68;color:#fff;touch-action:none'
+  hornBtn.tabIndex = -1
+  const hornPointers = new Set<number>()
+  const hornRelease = (e: PointerEvent) => {
+    hornPointers.delete(e.pointerId)
+    if (hornPointers.size) return
+    w.setHorn(false)
+    hornBtn.classList.remove('held')
+  }
+  hornBtn.onpointerdown = (e) => {
+    e.preventDefault()
+    try {
+      hornBtn.setPointerCapture(e.pointerId)
+    } catch {
+      return
+    }
+    hornPointers.add(e.pointerId)
+    w.setHorn(true)
+    hornBtn.classList.add('held')
+  }
+  hornBtn.onlostpointercapture = hornBtn.onpointerup = hornBtn.onpointercancel = hornRelease
+  hornBtn.oncontextmenu = (e) => e.preventDefault()
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || p.paused || g.mode !== 'walk') return
+    const t = e.target as HTMLElement | null
+    if (t?.closest?.('input, textarea, select, [contenteditable]')) return
+    if (e.code === 'KeyG') tryBark('greet')
+    else if (e.code === 'KeyH') tryBark('insult')
+  })
   g.onMode = () => {
     hud.classList.toggle('walking', g.mode === 'walk')
+    el('social').hidden = g.mode !== 'walk'
+    hornBtn.hidden = g.mode !== 'drive' || !matchMedia('(pointer: coarse)').matches
+    if (g.mode !== 'drive') {
+      hornPointers.clear()
+      w.setHorn(false)
+      hornBtn.classList.remove('held')
+    }
     hud.classList.toggle('flying', g.flying)
     el('takeoff').querySelector('span')!.textContent = g.flying ? 'Drive' : 'Cessna 172'
     el('flight').innerHTML = icon(g.flying ? CarFront : Plane)

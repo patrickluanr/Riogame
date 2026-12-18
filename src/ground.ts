@@ -6,6 +6,35 @@ import { coupe } from './vehicle'
 import type { Pilot, View } from './navigation'
 import { bound } from './roads'
 
+// Stimulus bus for pedestrian reactions: horn blasts, vehicle impacts and
+// traffic near misses, published at the player's position. `energy` is the
+// impact speed in m/s for impacts, the passing speed for near misses, 0 for
+// the horn. Subscribers (pedestrians) decide startle/flee/watch from it.
+export interface StimulusEvent {
+  kind: 'horn' | 'impact' | 'near-miss'
+  x: number
+  y: number
+  z: number
+  yaw: number
+  speed: number
+  energy: number
+  mode: '' | 'walk' | 'drive' | 'flight'
+}
+export interface PlayerState {
+  mode: '' | 'walk' | 'drive' | 'flight'
+  x: number
+  y: number
+  z: number
+  yaw: number
+  // Signed forward speed (drive/flight); walking speed magnitude on foot.
+  speed: number
+  vx: number
+  vz: number
+  driving: boolean
+  flying: boolean
+  horn: boolean
+}
+
 export class Ground {
   mode: '' | 'walk' | 'drive' | 'flight' = ''
   pos = new T.Vector3()
@@ -19,6 +48,60 @@ export class Ground {
   street = ''
   streetText = () => {}
   onMode = () => {}
+  onStimulus?: (event: StimulusEvent) => void
+  hornHeld = false
+  private hornTimer = 0
+  private impactCooldown = 0
+  private flightState: string = 'air'
+  private velocityX = 0
+  private velocityZ = 0
+  private prevX = NaN
+  private prevZ = NaN
+  // Touch/UI hook: hold-to-honk. Keyboard H is wired in the constructor.
+  setHorn(down: boolean) {
+    this.hornHeld = down
+    if (!down) this.hornTimer = 0
+  }
+  pressHorn() {
+    if (!this.driving) return
+    this.setHorn(true)
+    this.emitStimulus('horn', 0)
+    this.setHorn(false)
+  }
+  private resetVelocity() {
+    this.velocityX = this.velocityZ = 0
+    this.prevX = this.prevZ = NaN
+  }
+  private emitStimulus(kind: StimulusEvent['kind'], energy: number, x = this.pos.x, z = this.pos.z, yaw = this.yaw) {
+    this.onStimulus?.({
+      kind,
+      x,
+      y: this.pos.y,
+      z,
+      yaw,
+      speed: this.speed,
+      // Cap impact energy so reaction radius stays local (a 58 m/s
+      // flight crash must not flee pedestrians 126 m away).
+      energy: kind === 'impact' ? Math.min(energy, 10) : energy,
+      mode: this.mode,
+    })
+  }
+  // Snapshot for the pedestrian update: position, heading, velocity, mode.
+  get playerState(): PlayerState {
+    return {
+      mode: this.mode,
+      x: this.pos.x,
+      y: this.pos.y,
+      z: this.pos.z,
+      yaw: this.yaw,
+      speed: this.driving || this.flying ? this.speed : Math.hypot(this.velocityX, this.velocityZ),
+      vx: this.velocityX,
+      vz: this.velocityZ,
+      driving: this.driving,
+      flying: this.flying,
+      horn: this.hornHeld,
+    }
+  }
   keys = new Set<string>()
   revision = 0
   chase = 7.35
@@ -49,11 +132,34 @@ export class Ground {
     this.car = coupe(0xf38321, avenue.material, true)
     this.car.group.visible = false
     avenue.city.root.add(this.car.group)
+    // Traffic near misses join the same stimulus bus as horn/impacts.
+    const previousNearMiss = avenue.traffic.onNearMiss
+    avenue.traffic.onNearMiss = (event) => {
+      previousNearMiss?.(event)
+      this.emitStimulus('near-miss', event.speed, event.x, event.z, event.yaw)
+    }
+    // Horn on H (free in the key map; navigation's action set does not
+    // include it, so Ground listens itself). Guarded for Node tests and
+    // for typing in the pause-menu search box.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const typing = (e: KeyboardEvent) => {
+        const t = e.target as HTMLElement | null
+        return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+      }
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyH' && !e.repeat && this.driving && !e.altKey && !e.ctrlKey && !e.metaKey && !typing(e)) this.setHorn(true)
+      })
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'KeyH') this.setHorn(false)
+      })
+      window.addEventListener('blur', () => this.setHorn(false))
+    }
   }
   get driving() {
     return this.mode === 'drive'
   }
   setPaused(paused: boolean) {
+    if (paused) this.setHorn(false)
     this.flight.setAudioPaused(paused)
   }
   private spawnRoad?: number
@@ -90,6 +196,8 @@ export class Ground {
     this.pitch = 0
     this.look = 0
     this.steer = 0
+    this.setHorn(false)
+    this.resetVelocity()
     this.keys.clear()
     this.p.move.set(0, 0, 0)
     const parking = !target && previous === 'drive' && !this.driving
@@ -205,6 +313,7 @@ export class Ground {
     this.avenue.city.changed = true
   }
   spawn() {
+    this.resetVelocity()
     if (this.driving) this.pos.set(26352.1, 0, 5360.49)
     else this.pos.set(26377.0, 0, 5358.4)
     this.yaw = this.driving ? 0.949 : 1.16
@@ -305,6 +414,15 @@ export class Ground {
         }
       } else if (!collision) collision = block.vehicleBlocked(hull)
       if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
+        const impact = Math.abs(this.speed)
+        // Scrapes (kerb/grade/water edge) only startle at real speed;
+        // a solid collision counts sooner. Energy is capped in
+        // emitStimulus so the flee radius stays local.
+        const threshold = collision ? 2.5 : 6
+        if (impact > threshold && this.impactCooldown <= 0) {
+          this.impactCooldown = 0.6
+          this.emitStimulus('impact', impact, nx, nz)
+        }
         this.speed = 0
         this.engine = this.slip = 0
         this.brake = true
@@ -318,6 +436,17 @@ export class Ground {
   }
   update(dt: number, now: number) {
     if (this.entering) return
+    this.impactCooldown = Math.max(0, this.impactCooldown - dt)
+    // Held horn re-blasts so nearby pedestrians keep reacting; driving only.
+    if (this.hornHeld && this.driving) {
+      this.hornTimer -= dt
+      if (this.hornTimer <= 0) {
+        this.emitStimulus('horn', 0)
+        this.hornTimer = 0.9
+      }
+    } else this.hornTimer = 0
+    // Planar velocity is tracked at the END of update (trackVelocity)
+    // so playerState read afterwards is this frame's, not last frame's.
     const p = this.p,
       car = this.driving
     const key = (a: string, b?: string) =>
@@ -344,6 +473,11 @@ export class Ground {
       const throttle = bound(key('KeyW') - key('KeyS') + p.move.y, -1, 1)
       const rudder = bound(key('KeyE') - key('KeyQ'), -1, 1)
       this.flight.update(this, dt, roll, pitch, throttle, !!key('KeyV'), rudder, !!key('Space'))
+      // A ditching is a gentle water landing: no flee stimulus.
+      if (this.flight.state === 'crashed' && this.flightState !== this.flight.state)
+        this.emitStimulus('impact', Math.abs(this.speed))
+      this.flightState = this.flight.state
+      this.trackVelocity(dt)
       return
     }
     const forward = bound(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + p.move.z, -1, 1)
@@ -374,6 +508,7 @@ export class Ground {
             }
       }
       this.lastGround = NaN
+      this.resetVelocity()
       this.ridePitch = this.rideRoll = 0
       this.pos.y = block.locate(this.pos.x, this.pos.z, car, keepLevel ? level : NaN).ground
       if (keepLevel) this.lastGround = this.pos.y
@@ -509,6 +644,24 @@ export class Ground {
     camera.near = car && !this.hood ? 0.47 : 0.21
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
+    this.trackVelocity(dt)
     this.streetText()
+  }
+  // Smoothed planar velocity for pedestrian steering (all modes),
+  // measured over the movement that just happened. Teleports
+  // (enter/spawn/wasReady reposition) reset prevX/prevZ to NaN via
+  // resetVelocity, so a jump never injects a bogus velocity spike.
+  private trackVelocity(dt: number) {
+    if (dt > 0 && Number.isFinite(this.prevX)) {
+      const vx = (this.pos.x - this.prevX) / dt,
+        vz = (this.pos.z - this.prevZ) / dt
+      if (Math.hypot(vx, vz) < 60) {
+        const blend = 1 - Math.exp(-dt * 14)
+        this.velocityX += (vx - this.velocityX) * blend
+        this.velocityZ += (vz - this.velocityZ) * blend
+      } else this.velocityX = this.velocityZ = 0
+    }
+    this.prevX = this.pos.x
+    this.prevZ = this.pos.z
   }
 }

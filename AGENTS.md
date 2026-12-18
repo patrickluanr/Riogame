@@ -50,9 +50,16 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
   `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`,
   `src/collision.ts` (rotated-box bodies), `src/plates.ts` (sign symbols),
+  `src/attractors.ts` (pedestrian density field; live use is a density
+  scalar at the player, scenario agents are not site-placed yet),
+  `src/barks.ts` (PT-BR/EN barks), `src/settings.ts` (settings/save spine;
+  language drives barks, reduced-motion/camera-shake drive flight shake,
+  traffic-density has a consumer but no UI slider yet),
+  `src/walkGraph.ts` (sidewalk graph; only its signal/gap
+  helpers are live, A* routing is not wired into agents yet),
   `src/roof.ts` (hip-roof decisions).
 - Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
-  `src/audio.ts` (synthesized flight audio, no assets).
+  `src/audio.ts` (synthesized shared audio: flight + ambient/footsteps/horns/barks, no assets).
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),
   `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
