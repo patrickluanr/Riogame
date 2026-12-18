@@ -403,12 +403,13 @@ export class AttractorRegistry {
       return found
     }
     const x0 = Math.floor((x - radius) / CELL),
-      x1 = Math.floor((x + radius) / CELL),
-      z0 = Math.floor((z - radius) / CELL),
-      z1 = Math.floor((z + radius) / CELL)
-    for (let cx = x0; cx <= x1; cx++)
-      for (let cz = z0; cz <= z1; cz++)
-        for (const a of this.grid.get(`${cx}:${cz}`) ?? []) consider(a)
+      z0 = Math.floor((z - radius) / CELL)
+    // Iterate by offset, not by cell coordinate: with a huge finite
+    // centre (1e308) `cx++` never advances and the loop hangs. The span
+    // is already bounded by the scan fallback above.
+    for (let i = 0; i < span; i++)
+      for (let j = 0; j < span; j++)
+        for (const a of this.grid.get(`${x0 + i}:${z0 + j}`) ?? []) consider(a)
     return found
   }
 
@@ -449,7 +450,7 @@ export class AttractorRegistry {
    * weight × activity. `density` soft-caps via raw/(raw+2.5) so a lone
    * bench reads ~0.1, a commercial corner ~0.5, a metro+shops cluster ~0.8.
    */
-  densityAt(x: number, z: number, context: ActivityContext): DensitySample {
+  densityAt(x: number, z: number, context: ActivityContext, kinds?: readonly AttractorKind[]): DensitySample {
     const byKind: Partial<Record<AttractorKind, number>> = {}
     let raw = 0
     // Falloff drops under the 0.01 cutoff at ~1.52 radii, so reach that
@@ -457,7 +458,7 @@ export class AttractorRegistry {
     // the old fixed 270 m query also paid for a full sort per call).
     // Density is a sum: candidate order does not matter, no sort.
     const reach = Math.max(1, 1.52 * this.maxRadius)
-    for (const { a, d } of this.candidates(x, z, reach)) {
+    for (const { a, d } of this.candidates(x, z, reach, kinds ? new Set(kinds) : undefined)) {
       const sigma = a.radius / 2
       const falloff = Math.exp(-(d * d) / (2 * sigma * sigma))
       if (falloff < 0.01) continue

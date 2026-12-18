@@ -120,6 +120,26 @@ export const strideLength = (speed: number) => 0.55 + clamp01(Math.abs(speed) / 
 export const stepInterval = (speed: number) =>
   Math.abs(speed) < 0.1 ? Infinity : strideLength(speed) / Math.abs(speed)
 
+// --- Breakable-prop crash -----------------------------------------------------
+export interface CrashParams {
+  gain: number
+  duration: number
+  from: number
+  to: number
+}
+
+/** Crunch envelope for knocking over street furniture at `speed` m/s. */
+export function crashParams(speed: number, electrified = false): CrashParams {
+  const v = Math.abs(Number.isFinite(speed) ? speed : 0)
+  const energy = clamp01(v / 16)
+  return {
+    gain: v < 1 ? 0 : 0.12 + energy * 0.5,
+    duration: 0.28 + energy * 0.55 + (electrified ? 0.15 : 0),
+    from: 900 + energy * 2400,
+    to: 90 + energy * 60,
+  }
+}
+
 // --- Traffic pass-by + horn ---------------------------------------------------
 export interface PassByParams {
   gain: number
@@ -281,7 +301,17 @@ export class AudioEngine {
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target as HTMLElement | null
-      if (target?.closest?.('input, textarea, select, [contenteditable]')) return
+      // Only text entry swallows M. Pause-menu controls (sliders,
+      // checkboxes, selects, buttons) keep focus after use, and M must
+      // still mute while one of them is focused.
+      const field = target?.closest?.('input, textarea, [contenteditable]') as
+        | HTMLInputElement
+        | HTMLElement
+        | null
+      if (field) {
+        const type = field instanceof HTMLInputElement ? field.type : ''
+        if (!['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(type)) return
+      }
       // Route through the settings store when wired (see onMuteToggle);
       // its subscription calls setMuted() back. Direct toggle only as the
       // pre-UI fallback so M still works before/without the menu.
@@ -305,10 +335,23 @@ export class AudioEngine {
     return this.muted
   }
 
+  /** Apply a gain now. While the context is suspended its clock is
+   *  frozen, so a setTargetAtTime ramp would only start on resume —
+   *  briefly sounding the old volume/mute state (a blip). Set the value
+   *  directly instead so resume starts at the new level. */
+  private applyGain(param: AudioParam, value: number) {
+    if (!this.ctx) return
+    if (this.ctx.state === 'running') {
+      param.setTargetAtTime(value, this.ctx.currentTime, 0.05)
+    } else {
+      param.cancelScheduledValues(this.ctx.currentTime)
+      param.value = value
+    }
+  }
+
   setMuted(muted: boolean) {
     this.muted = muted
-    if (this.master && this.ctx)
-      this.master.gain.setTargetAtTime(muted ? 0 : this.volumes.master, this.ctx.currentTime, 0.05)
+    if (this.master) this.applyGain(this.master.gain, muted ? 0 : this.volumes.master)
   }
 
   setVolumes(volumes: AudioVolumes) {
@@ -316,11 +359,11 @@ export class AudioEngine {
       const value = volumes[key]
       if (value !== undefined) this.volumes[key] = clamp01(value)
     }
-    if (!this.ctx) return
-    const t = this.ctx.currentTime
-    this.master?.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, t, 0.05)
-    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const)
-      this.buses[bus]?.gain.setTargetAtTime(this.volumes[bus], t, 0.05)
+    if (this.master) this.applyGain(this.master.gain, this.muted ? 0 : this.volumes.master)
+    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const) {
+      const node = this.buses[bus]
+      if (node) this.applyGain(node.gain, this.volumes[bus])
+    }
   }
 
   setPaused(paused: boolean) {
@@ -350,7 +393,8 @@ export class AudioEngine {
   /** Create context + buses once; subclasses hook continuous sources in. */
   protected start() {
     if (this.ctx) {
-      void this.ctx.resume().catch(() => {})
+      if (!this.paused && (typeof document === 'undefined' || !document.hidden))
+        void this.ctx.resume().catch(() => {})
       return
     }
     const AC = window.AudioContext
@@ -370,6 +414,8 @@ export class AudioEngine {
       this.buses[bus] = gain
     }
     this.onStart(ctx)
+    if (this.paused || (typeof document !== 'undefined' && document.hidden))
+      void ctx.suspend().catch(() => {})
   }
 
   protected onStart(_ctx: AudioContext) {}
@@ -806,6 +852,67 @@ export class FlightAudio extends AudioEngine {
       p.duration + 0.05,
       () => this.disconnectAll([osc, formant, g, out]),
     )
+  }
+
+  /**
+   * Breakable-prop crash: metallic crunch + debris clatter, scaled by
+   * impact speed. `electrified` adds a spark crackle tail; call arcBuzz()
+   * separately for a downed pole's intermittent arcing.
+   */
+  propCrash(speed: number, electrified = false, pan = 0, seed = 0) {
+    if (!this.running) return
+    const p = crashParams(speed, electrified)
+    if (p.gain <= 0.0005) return
+    // Body crunch: low noise thump sweeping down.
+    this.noiseBurst('sfx', p.duration, 'lowpass', p.from, p.to, p.gain, 0.7, pan, seed)
+    // Metallic scrape/clatter above it.
+    this.noiseBurst('sfx', p.duration * 0.55, 'bandpass', 2600, 900, p.gain * 0.55, 1.6, pan, seed + 3)
+    if (electrified)
+      // Spark crackle: short highpassed bursts, staggered deterministically.
+      for (let i = 0; i < 3; i++)
+        this.noiseBurst('sfx', 0.09 + i * 0.03, 'highpass', 4200, 6500, p.gain * 0.4, 0.8, pan, seed + 11 + i * 7)
+  }
+
+  /** Intermittent electrical arc buzz from a downed pole (one burst). */
+  arcBuzz(pan = 0, seed = 0) {
+    if (!this.ctx || !this.running) return
+    const ctx = this.ctx,
+      t = ctx.currentTime
+    const osc = ctx.createOscillator()
+    osc.type = 'sawtooth'
+    osc.frequency.value = 118 + (seed % 5) * 3
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = 2400
+    filter.Q.value = 0.9
+    const g = ctx.createGain()
+    // Gated pulses: arc strikes, drops, restrikes.
+    g.gain.setValueAtTime(0.001, t)
+    for (let i = 0; i < 4; i++) {
+      const at = t + i * 0.11
+      g.gain.exponentialRampToValueAtTime(0.055, at + 0.015)
+      g.gain.exponentialRampToValueAtTime(0.004, at + 0.09)
+    }
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.5)
+    const out = this.panner(pan)
+    osc.connect(filter)
+    filter.connect(g)
+    g.connect(out)
+    out.connect(this.buses.sfx!)
+    osc.start(t)
+    osc.stop(t + 0.55)
+    osc.onended = this.allocateVoice(
+      () => {
+        try {
+          osc.stop()
+        } catch {
+          /* already ended */
+        }
+      },
+      0.55,
+      () => this.disconnectAll([osc, filter, g, out]),
+    )
+    this.noiseBurst('sfx', 0.4, 'highpass', 5000, 7000, 0.03, 0.8, pan, seed + 23)
   }
 
   // Silence every continuous flight source immediately (leaving flight). The
