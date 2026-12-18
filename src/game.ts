@@ -133,7 +133,11 @@ export function game(world: World) {
     get pedestrians() {
       return { ...world.pedestrians.telemetry, reputation: world.reputation }
     },
-    get settings() { return world.settings.settings },
+    get breakables() {
+      return world.breakables.telemetry
+    },
+    // Frozen copy: external mutation must not desync audio/storage/UI.
+    get settings() { return Object.freeze({ ...world.settings.settings }) },
     tick(fn: (dt: number) => void) {
       world.ticks.add(fn)
       return () => world.ticks.delete(fn)
