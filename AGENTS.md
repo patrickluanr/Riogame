@@ -57,7 +57,10 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   traffic-density has a consumer but no UI slider yet),
   `src/walkGraph.ts` (sidewalk graph; only its signal/gap
   helpers are live, A* routing is not wired into agents yet),
-  `src/roof.ts` (hip-roof decisions).
+  `src/breakables.ts` (breakable street props: poles/posts/hydrants/
+  benches/bins/bollards knocked over by impacts, sparks, repair respawn),
+  `src/breakableMath.ts` (pure impact thresholds, topple curve, spark/
+  debris parameters), `src/roof.ts` (hip-roof decisions).
 - Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
   `src/audio.ts` (synthesized shared audio: flight + ambient/footsteps/horns/barks, no assets).
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),

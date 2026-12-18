@@ -68,6 +68,8 @@ Every TypeScript module under `src/`, exactly once.
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
 | `barks.ts` | Deterministic PT-BR/EN pedestrian bark pools + greet/insult reactions (language from settings). |
+| `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards): impact registration, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
+| `breakableMath.ts` | Pure breakable-prop math: per-kind specs, scrape/bend/break impact thresholds with prior-damage weakening, fall direction/duration/state curve, seeded spark/debris parameters. |
 | `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
 | `data.ts` | Tile path helpers (`asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, fetch timeout/retry, elevation delta decode, building clearance filtering. |
 | `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
