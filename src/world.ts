@@ -660,10 +660,20 @@ export class World {
   bark(kind: 'greet' | 'insult') {
     const g = this.pilot.ground
     if (g.mode !== 'walk') return
-    const target = this.pedestrians.nearest(g.pos.x, g.pos.z, 4)
+    // Age gate: children are never insult targets — an insult lands on
+    // the nearest adult/elderly instead, or on nobody. A greeting may
+    // reach a child, but only as a friendly generic line (no beach/
+    // promenade/vendor flavour, no coastal promotion).
+    const target = this.pedestrians.nearest(g.pos.x, g.pos.z, 4, {
+      excludeChildren: kind === 'insult',
+    })
     if (!target) return
     const archetype: BarkArchetype =
-      target.archetype === 'generic' && g.avenue.coastal ? 'promenade' : target.archetype
+      target.ageClass === 'child'
+        ? 'generic'
+        : target.archetype === 'generic' && g.avenue.coastal
+          ? 'promenade'
+          : target.archetype
     const count = this.barkCounts.get(target.id) ?? 0
     // Bounded: ids churn as agents respawn, so evict oldest past 128 and
     // wrap the per-ped count instead of growing either without limit.
@@ -675,7 +685,14 @@ export class World {
       this.barkCounts.delete(oldest)
     }
     const reaction = reactToPlayer(
-      archetype, kind, target.temperament, target.seed, count, this.barkLanguage(),
+      archetype,
+      kind,
+      // A greeted child always answers from the friendly generic pool,
+      // never the grumpy-ignore ambient pool.
+      target.ageClass === 'child' ? Math.max(0, target.temperament) : target.temperament,
+      target.seed,
+      count,
+      this.barkLanguage(),
     )
     this.reputation = clampReputation(this.reputation + reaction.reputationDelta)
     // NOTE: reaction.state ('greet'|'annoyed'|'ignore') is not consumed —

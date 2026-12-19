@@ -16,7 +16,9 @@ import {
 } from '../src/breakableMath.ts'
 
 test('specs: every kind is complete and self-consistent', () => {
-  assert.equal(BREAKABLE_KINDS.length, 8)
+  assert.equal(BREAKABLE_KINDS.length, 18)
+  assert.equal(new Set(BREAKABLE_KINDS).size, BREAKABLE_KINDS.length)
+  assert.deepEqual(Object.keys(BREAKABLE_SPECS).sort(), [...BREAKABLE_KINDS].sort())
   for (const kind of BREAKABLE_KINDS) {
     const spec = BREAKABLE_SPECS[kind]
     assert.ok(spec.height > 0 && spec.radius > 0 && spec.mass > 0, kind)
@@ -25,11 +27,20 @@ test('specs: every kind is complete and self-consistent', () => {
     assert.ok(spec.repairSeconds > 0, kind)
     assert.equal(breakableSpec(kind), spec)
   }
-  // Electrical poles are the toughest, bins the weakest.
+  // Electrical poles are the toughest, cones the weakest.
   assert.ok(BREAKABLE_SPECS.electricPole.breakSpeed > BREAKABLE_SPECS.lampPost.breakSpeed)
   assert.ok(BREAKABLE_SPECS.trashBin.breakSpeed < BREAKABLE_SPECS.signPost.breakSpeed)
+  for (const kind of BREAKABLE_KINDS) {
+    assert.ok(BREAKABLE_SPECS.electricPole.breakSpeed >= BREAKABLE_SPECS[kind].breakSpeed, kind)
+    assert.ok(BREAKABLE_SPECS.trafficCone.breakSpeed <= BREAKABLE_SPECS[kind].breakSpeed, kind)
+  }
   assert.equal(BREAKABLE_SPECS.electricPole.electrified, true)
   assert.equal(BREAKABLE_SPECS.bench.electrified, false)
+  // Only wired kinds spark: poles/posts plus lit shelters and kiosks.
+  assert.deepEqual(
+    BREAKABLE_KINDS.filter((kind) => BREAKABLE_SPECS[kind].electrified).sort(),
+    ['busShelter', 'electricPole', 'kiosk', 'lampPost', 'signalPost'],
+  )
 })
 
 test('impactSeverity: scrape, bend and break thresholds per kind', () => {
@@ -46,6 +57,46 @@ test('impactSeverity: scrape, bend and break thresholds per kind', () => {
   const hit = impactSeverity('lampPost', 7)
   assert.equal(hit.ratio, 1)
   assert.equal(hit.damage, 1)
+})
+
+test('expanded kinds: thresholds, fall modes and repair ordering', () => {
+  // Cone launches at a nudge; planter/newspaper box at careless speed;
+  // shelter/kiosk need a committed hit but stay below a concrete pole.
+  assert.equal(impactSeverity('trafficCone', 0.8).outcome, 'bend')
+  assert.equal(impactSeverity('trafficCone', 1.2).outcome, 'break')
+  assert.equal(impactSeverity('planter', 3.5).outcome, 'break')
+  assert.equal(impactSeverity('newspaperBox', 3).outcome, 'bend')
+  assert.equal(impactSeverity('mailbox', 4.5).outcome, 'break')
+  assert.equal(impactSeverity('bikeRack', 4).outcome, 'bend')
+  assert.equal(impactSeverity('fence', 4).outcome, 'break')
+  assert.equal(impactSeverity('phoneBooth', 5.5).outcome, 'break')
+  assert.equal(impactSeverity('gymBar', 5).outcome, 'bend')
+  assert.equal(impactSeverity('busShelter', 6).outcome, 'bend')
+  assert.equal(impactSeverity('busShelter', 7).outcome, 'break')
+  assert.equal(impactSeverity('kiosk', 7).outcome, 'bend')
+  assert.equal(impactSeverity('kiosk', 8).outcome, 'break')
+  assert.ok(BREAKABLE_SPECS.kiosk.breakSpeed < BREAKABLE_SPECS.electricPole.breakSpeed)
+  // Fall modes: rigid frames topple, panel structures crumple, light
+  // boxes/cones launch.
+  assert.equal(BREAKABLE_SPECS.gymBar.fall, 'topple')
+  assert.equal(BREAKABLE_SPECS.phoneBooth.fall, 'topple')
+  for (const kind of ['busShelter', 'planter', 'mailbox', 'bikeRack', 'fence', 'kiosk']) {
+    assert.equal(BREAKABLE_SPECS[kind].fall, 'crumple', kind)
+  }
+  assert.equal(BREAKABLE_SPECS.trafficCone.fall, 'launch')
+  assert.equal(BREAKABLE_SPECS.newspaperBox.fall, 'launch')
+  // Wide structures carry wide collision circles; cones repair fastest,
+  // kiosks slowest.
+  assert.ok(BREAKABLE_SPECS.busShelter.radius > 1)
+  assert.ok(BREAKABLE_SPECS.kiosk.radius > 1)
+  assert.ok(BREAKABLE_SPECS.trafficCone.repairSeconds < BREAKABLE_SPECS.trashBin.repairSeconds)
+  assert.ok(BREAKABLE_SPECS.kiosk.repairSeconds > BREAKABLE_SPECS.electricPole.repairSeconds)
+  // Every expanded kind settles at its rest angle.
+  for (const kind of BREAKABLE_KINDS.slice(8)) {
+    const settled = fallStateAt(kind, fallDuration(kind) + 5)
+    assert.equal(settled.settled, true, kind)
+    assert.equal(settled.angle, BREAKABLE_SPECS[kind].restAngle, kind)
+  }
 })
 
 test('impactSeverity: grazes never break, head-on always counts fully', () => {
@@ -145,6 +196,14 @@ test('sparkParams: only electrified breaks spark; poles keep arcing', () => {
   assert.ok(pole.speed > 0 && pole.life > 0 && pole.spread > 0)
   assert.ok(pole.arcSeconds > 0 && pole.arcSeconds <= 6)
   assert.equal(sparkParams('lampPost', 1.2, 42).arcSeconds, 0)
+  // Lit shelters/kiosks pop sparks on break but never keep arcing;
+  // phone booths and cones never spark.
+  for (const kind of ['busShelter', 'kiosk']) {
+    assert.ok(sparkParams(kind, 1.2, 42).count > 0, kind)
+    assert.equal(sparkParams(kind, 1.2, 42).arcSeconds, 0, kind)
+  }
+  assert.equal(sparkParams('phoneBooth', 2).count, 0)
+  assert.equal(sparkParams('trafficCone', 2).count, 0)
   // Harder hit, more sparks; same seed, same burst (deterministic).
   assert.ok(sparkParams('electricPole', 2.4, 42).count > pole.count)
   assert.deepEqual(sparkParams('electricPole', 1.2, 42), pole)
@@ -161,6 +220,17 @@ test('debrisParams: launch for small props, none below break', () => {
   const pole = debrisParams('electricPole', 1.5, 7)
   assert.equal(pole.launchSpeed, 0) // topples in place
   assert.ok(pole.count > 0)
+  // A 3 kg cone flies farther than a 45 kg newspaper box; crumpling
+  // structures shed debris without launching.
+  const cone = debrisParams('trafficCone', 1.5, 7)
+  const newsBox = debrisParams('newspaperBox', 1.5, 7)
+  assert.ok(cone.launchSpeed > newsBox.launchSpeed)
+  assert.ok(cone.travel > newsBox.travel)
+  for (const kind of ['busShelter', 'kiosk', 'fence', 'planter']) {
+    const debris = debrisParams(kind, 1.5, 7)
+    assert.equal(debris.launchSpeed, 0, kind)
+    assert.ok(debris.count > 0, kind)
+  }
   assert.deepEqual(debrisParams('trashBin', 1.5, 7), bin)
 })
 

@@ -435,7 +435,7 @@ export function interfaceFor(w: World) {
     // Cooldown only on success: world.bark() is void, so pre-check the
     // exact conditions it uses (on foot + a pedestrian within 4 m).
     // A press with nobody in range must not lock out the next real one.
-    if (g.mode !== 'walk' || !w.pedestrians.nearest(g.pos.x, g.pos.z, 4)) return
+    if (g.mode !== 'walk' || !w.pedestrians.nearest(g.pos.x, g.pos.z, 4, { excludeChildren: kind === 'insult' })) return
     lastBarkAt = now
     w.bark(kind)
   }

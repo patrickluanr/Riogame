@@ -17,17 +17,24 @@
 //     exposes world position as varying P);
 //   * animates a pooled falling copy (same Batch/furniture geometry) and
 //     a stump, with spark/debris points;
-//   * removes collision by zeroing the prop's fixed-circle radius (the
-//     same array object the obstacle bucket holds), restoring it on
-//     repair. Broken state is keyed by kind+decimetre position and
-//     re-applied across tile rebuilds for the session.
+//   * removes collision by disabling EVERY fixed circle / body at the
+//     broken prop's footprint (amenity benches/hydrants register several
+//     circles; benches register a body; duplicate registrations share a
+//     spot). Zeroing a radius is NOT enough: touches()/open() still
+//     collide with the dimensionless point, so disabled fixtures are
+//     moved far away (and zeroed) and restored verbatim on repair.
+//     Broken state carries its own position/top snapshot, independent of
+//     registry classification, and an authoritative sweep re-disables
+//     whatever a tile rebuild re-created at that spot — classification
+//     flips (lamp<->signal), registry caps and stale prop pointers can
+//     no longer resurrect a standing hitbox or the original visual.
 // Pure thresholds/curves live in breakableMath.ts. Deterministic: seeded
 // hashes only, no unseeded randomness.
 import * as T from 'three'
 import type { Avenue } from './avenue'
 import { Batch } from './mesh'
-import { bench, bin, bollard, lamp } from './furniture'
-import { carBody, touches } from './collision'
+import { bench, bin, bollard, kiosk, lamp, planter, shelter } from './furniture'
+import { carBody, overlaps, parkedScale, touches, trafficScale, type Body } from './collision'
 import { promenade, walkWidth, waterfront, type Strip } from './surface'
 import {
   BREAKABLE_SPECS,
@@ -63,9 +70,9 @@ interface Prop {
   z: number
   /** Heading of the drawn prop (lamp arm / bench length), radians. */
   heading: number
-  /** Live collision circle to zero while broken, when one exists. */
-  fixed?: [number, number, number]
-  fixedRadius: number
+  /** Live collision fixtures claimed for this prop (may be several). */
+  fixedList: [number, number, number][]
+  bodyList: Body[]
   /** Discard capsule top (lamp head / signal arm end / bench end). */
   topX: number
   topY: number
@@ -74,9 +81,32 @@ interface Prop {
   seed: number
 }
 
+interface DisabledFixture {
+  fixed?: [number, number, number]
+  body?: Body
+  x: number
+  z: number
+  radius: number
+  halfWidth: number
+  halfLength: number
+}
+
 interface Damage {
   damage: number
   broken: boolean
+  /** Snapshot independent of registry/classification (survives rebuilds
+   *  where the prop is capped out or reclassified under another kind). */
+  kind: BreakableKind
+  x: number
+  y: number
+  z: number
+  heading: number
+  topX: number
+  topY: number
+  topZ: number
+  discardRadius: number
+  seed: number
+  disabled: DisabledFixture[]
   /** Session clock seconds when it broke / was last bent. */
   at: number
   fallYaw: number
@@ -99,6 +129,9 @@ interface Copy {
 const MAX_ACTIVE = 24
 const REGISTRY_RANGE = 270
 const CELL = 8
+// Disabled fixtures are parked this far away: radius 0 alone still
+// collides as a point in touches()/StreetMap.open().
+const DISABLED_OFFSET = 1_000_000
 
 // Speed retained after smashing through each kind (damage-ish slowdown).
 const RETENTION: Record<BreakableKind, number> = {
@@ -110,10 +143,61 @@ const RETENTION: Record<BreakableKind, number> = {
   bench: 0.84,
   trashBin: 0.95,
   bollard: 0.78,
+  busShelter: 0.55,
+  planter: 0.8,
+  trafficCone: 0.97,
+  mailbox: 0.85,
+  bikeRack: 0.82,
+  fence: 0.88,
+  kiosk: 0.45,
+  gymBar: 0.7,
+  phoneBooth: 0.6,
+  newspaperBox: 0.9,
 }
 
 const idOf = (kind: BreakableKind, x: number, z: number) =>
   `${kind}:${Math.round(x * 10)}:${Math.round(z * 10)}`
+
+// Classification flips on tile rebuild: a lamp whose head is not found
+// this time registers as signal/bollard (radii 0.14/0.16/0.17 overlap).
+// Only these kinds may rebind damage by proximity; any other neighbour
+// within reach is a different prop and must not steal the damage (or
+// its discard capsule / disabled fixtures).
+const FLIP_GROUP: ReadonlySet<BreakableKind> = new Set(['lampPost', 'signalPost', 'bollard'])
+const kindCompatible = (a: BreakableKind, b: BreakableKind) =>
+  a === b || (FLIP_GROUP.has(a) && FLIP_GROUP.has(b))
+
+// Exact fixture fingerprints per kind: [circle radius, max centre offset]
+// from the register() calls in streetscape/utilities/espacos. The
+// disable sweep uses these so it re-disables a rebuilt prop's own
+// fixtures (incl. the kiosk r=2.45 and bike-rack r=1.0 circles, which
+// escaped the old spec.radius-based filter) without parking neighbours.
+const FIXTURE_FINGERPRINTS: Partial<Record<BreakableKind, [number, number][]>> = {
+  electricPole: [[0.149, 0.35]],
+  lampPost: [[0.14, 0.35], [0.16, 0.35], [0.17, 0.35]],
+  signalPost: [[0.17, 0.35]],
+  signPost: [[0.076, 0.35], [0.109, 0.35]],
+  hydrant: [[0.22, 0.45]],
+  bench: [[0.38, 0.85]],
+  trashBin: [[0.27, 0.35], [0.26, 0.35], [0.21, 0.35]],
+  bollard: [[0.16, 0.35], [0.21, 0.35]],
+  planter: [[0.46, 0.35]],
+  mailbox: [[0.32, 0.35]],
+  bikeRack: [[0.52, 0.75], [1.0, 1.65]],
+  kiosk: [[2.45, 0.35]],
+  gymBar: [[0.62, 0.95]],
+  phoneBooth: [[0.51, 0.35]],
+}
+
+// Parked/traffic car templates (collision.carBody): halfWidth
+// 0.93/0.974*0.94, halfLength 2.265*scale (1.959 and 2.032 included).
+// The body sweep must never park a car that happens to stand near a
+// broken large prop.
+const isCarBody = (b: Body) =>
+  [0.93 * 0.94, 0.974 * 0.94].some((hw) => Math.abs(b.halfWidth - hw) < 0.01) &&
+  [...parkedScale, ...trafficScale].some(
+    (scale) => Math.abs(b.halfLength - 2.265 * scale) < 0.01,
+  )
 
 /**
  * Classify a procedural bin/bollard collision circle by reconstructing
@@ -139,10 +223,11 @@ export function classifyFurnishCircle(
   z: number,
   r: number,
   profiles: readonly Strip[],
-): 'trashBin' | 'bollard' | undefined {
+): 'trashBin' | 'bollard' | 'planter' | undefined {
   const promenadeBin = Math.abs(r - 0.26) < 0.0015
-  if (!promenadeBin && Math.abs(r - 0.21) >= 0.0015) return undefined
-  let best: 'trashBin' | 'bollard' | undefined
+  const planterCircle = Math.abs(r - 0.46) < 0.0015
+  if (!promenadeBin && !planterCircle && Math.abs(r - 0.21) >= 0.0015) return undefined
+  let best: 'trashBin' | 'bollard' | 'planter' | undefined
   let bestError = Infinity
   for (const s of profiles) {
     if (promenadeBin ? !promenade(s) : s.road.kind !== 0 || !walkWidth(s)) continue
@@ -150,7 +235,7 @@ export function classifyFurnishCircle(
     if (d < -0.08 || d > s.length + 0.08) continue
     const lateral = (z - s.b) * s.dx - (x - s.a) * s.dz
     const station = s.offset + d
-    let kind: 'trashBin' | 'bollard'
+    let kind: 'trashBin' | 'bollard' | 'planter'
     let stationError: number
     let lateralError: number
     if (promenadeBin) {
@@ -161,12 +246,12 @@ export function classifyFurnishCircle(
     } else {
       const step = waterfront(s) ? 31 : 49
       const i = Math.round((station - 17) / step)
-      if (i < 0 || i % 3 === 0) continue
+      if (i < 0 || (planterCircle ? i % 3 !== 0 : i % 3 === 0)) continue
       const side = s.road.one ? 1 : i % 2 ? -1 : 1
       if (!walkWidth(s, side)) continue
       stationError = Math.abs(station - (i * step + 17))
       lateralError = Math.abs(lateral - side * (s.road.width / 2 + 0.63))
-      kind = i % 3 === 1 ? 'trashBin' : 'bollard'
+      kind = planterCircle ? 'planter' : i % 3 === 1 ? 'trashBin' : 'bollard'
     }
     if (stationError >= 0.08 || lateralError >= 0.08) continue
     const error = stationError + lateralError
@@ -222,6 +307,66 @@ function geometryFor(kind: BreakableKind): T.BufferGeometry {
     case 'bollard':
       bollard(b, 0, 0, 0)
       break
+    case 'busShelter':
+      shelter(b, 0, 0, 0, 0, 1)
+      break
+    case 'planter':
+      planter(b, 0, 0, 0, 0)
+      break
+    case 'kiosk':
+      kiosk(b, 0, 0, 0, 0, 0x168188)
+      break
+    case 'trafficCone': {
+      b.box(0, 0.03, 0, 0.36, 0.06, 0.36, 0xd94f16)
+      b.bar([0, 0.02, 0], [0, 0.72, 0], 0.16, 0xe85d1a, 3)
+      b.bar([0, 0.3, 0], [0, 0.48, 0], 0.105, 0xf2f0e6, 3)
+      break
+    }
+    case 'mailbox':
+      // Survey post_box replica (streetscape 'post'): yellow box on a post.
+      b.box(0, 0.43, 0, 0.12, 0.96, 0.12, 0x444d50)
+      b.box(0, 1.13, 0, 0.58, 0.64, 0.43, 0xe8b326)
+      b.box(0, 1.23, 0, 0.43, 0.061, 0.46, 0x1c3953)
+      break
+    case 'bikeRack': {
+      const steel = 0xb9bfbc
+      for (const u of [-0.74, 0, 0.74]) {
+        for (const v of [-0.39, 0.39]) b.bar([u, -0.1, v], [u, 0.78, v], 0.061, steel, 3)
+        b.bar([u, 0.78, -0.39], [u, 0.78, 0.39], 0.061, steel, 3)
+      }
+      break
+    }
+    case 'fence': {
+      const steel = 0x7d858a
+      for (const u of [-0.8, 0, 0.8]) b.bar([u, -0.1, 0], [u, 1.2, 0], 0.07, steel, 3)
+      for (const h of [0.35, 0.75, 1.12]) b.bar([-0.85, h, 0], [0.85, h, 0], 0.05, steel, 3)
+      break
+    }
+    case 'gymBar': {
+      const teal = 0x1e747e, yellow = 0xf4ae16
+      for (let i = -1; i <= 1; i++) {
+        b.box(i * 1.26, 0.97 + i * 0.26, 0, 0.109, 2.24 + i * 0.52, 0.109, teal)
+        b.box(i * 1.26, 0.14, 0, 0.205, 0.31, 0.205, 0x2c3335)
+        if (i !== 1) b.bar([i * 1.26, 2 + i * 0.52, 0], [(i + 1) * 1.26, 2 + i * 0.52, 0], 0.065, yellow, 3)
+      }
+      for (const v of [-0.43, 0.43]) {
+        for (const u of [-1, 1]) b.bar([u, -0.1, v], [u, 0.98, v], 0.065, teal, 3)
+        b.bar([-1, 0.98, v], [1, 0.98, v], 0.061, yellow, 3)
+      }
+      break
+    }
+    case 'phoneBooth': {
+      // Orelhao: post + fibreglass hood (simplified shell).
+      b.box(0, 0.85, -0.1, 0.13, 1.98, 0.14, 0x2c3335)
+      b.box(0, 1.39, -0.09, 0.31, 0.59, 0.21, 0xb9bfbc)
+      b.sphere(0, 1.72, 0.02, 0.46, 0.42, 0.4, 0x358bbc, 3)
+      break
+    }
+    case 'newspaperBox':
+      b.box(0, 0.5, 0, 0.55, 1.0, 0.45, 0x2456a6)
+      b.box(0, 0.78, 0.24, 0.42, 0.34, 0.03, 0xdfe8ee, 0, 2)
+      b.box(0, 1.03, 0, 0.6, 0.06, 0.5, 0x1c3953)
+      break
   }
   return b.geo()
 }
@@ -237,6 +382,8 @@ export class Breakables {
   private clock = 0
   private lastFixed: unknown
   private lastCenter = ''
+  private centerX = 0
+  private centerZ = 0
   private brokenTotal = 0
   private bentTotal = 0
   // Discard-capsule uniforms shared with the cloned props material.
@@ -284,8 +431,24 @@ export class Breakables {
     }
     const byKind: Partial<Record<BreakableKind, number>> = {}
     for (const p of this.props) byKind[p.kind] = (byKind[p.kind] ?? 0) + 1
+    let disabledCircles = 0
+    let disabledBodies = 0
+    let unmatched = 0
+    for (const d of this.damage.values()) {
+      for (const f of d.disabled) {
+        if (f.fixed) disabledCircles++
+        if (f.body) disabledBodies++
+      }
+      if (d.broken && !d.prop) unmatched++
+    }
     return {
       registered: this.props.length,
+      discardSlots: Math.min(MAX_ACTIVE, [...this.damage.values()].filter((d) => d.broken || d.damage >= 0.2).length),
+      discardOverflow: Math.max(0, [...this.damage.values()].filter((d) => d.broken || d.damage >= 0.2).length - MAX_ACTIVE),
+      disabledCircles,
+      disabledBodies,
+      unmatchedBroken: unmatched,
+      copiesActive: this.copies.filter((c) => c.busy).length,
       byKind,
       broken,
       bent,
@@ -313,44 +476,95 @@ export class Breakables {
     // hydrant 0.22, bench 0.38 from espacos footprint pad); claim it so
     // breaking removes collision and the fixed loop skips it.
     const claimedFixed = new Set<[number, number, number]>()
-    const claimFixed = (x: number, z: number, r: number) => {
-      let best: [number, number, number] | undefined
-      let bestD = 0.4
+    // Amenity footprints register a ROW of circles (bench: 5 x r0.38,
+    // hydrant: 3 x r0.22, bin: 1 x r0.27 in streetscape). Claiming only
+    // the centre circle left the rest standing as invisible hitboxes.
+    const claimFixed = (x: number, z: number, r: number, reach: number) => {
+      const out: [number, number, number][] = []
       for (const f of a.fixed) {
         if (claimedFixed.has(f) || Math.abs(f[2] - r) > 0.02) continue
-        const d = Math.hypot(f[0] - x, f[1] - z)
-        if (d < bestD) { bestD = d; best = f }
+        if (Math.hypot(f[0] - x, f[1] - z) <= reach) {
+          claimedFixed.add(f)
+          out.push(f)
+        }
       }
-      if (best) claimedFixed.add(best)
-      return best
+      return out
     }
     const seedOf = (x: number, z: number) => Math.abs(Math.round(x * 10) * 73856093 ^ Math.round(z * 10) * 19349663)
-    // Amenities carry exact kind+position (hydrant/bench/bin).
+    // Amenities carry exact kind+position (espacos Facility rows).
+    // Footprint circle rows from streetscape: pad = min(depth, half),
+    // circles along local X. rack/bike/gym/phone are real mapped
+    // objects; agua circles are claimed only so the r=0.32 mailbox
+    // fingerprint below cannot misclassify a drinking fountain.
+    const amenitySpec: Record<string, { kind: BreakableKind; r: number; reach: number; halfLen: number; discard: number }> = {
+      hydrant: { kind: 'hydrant', r: 0.22, reach: 0.45, halfLen: 0, discard: 0.42 },
+      bench: { kind: 'bench', r: 0.38, reach: 1.15, halfLen: 1.04, discard: 0.55 },
+      bin: { kind: 'trashBin', r: 0.27, reach: 0.4, halfLen: 0, discard: 0.42 },
+      rack: { kind: 'bikeRack', r: 0.52, reach: 1.25, halfLen: 1.08, discard: 0.62 },
+      bike: { kind: 'bikeRack', r: 1.0, reach: 2.65, halfLen: 2.46, discard: 1.05 },
+      gym: { kind: 'gymBar', r: 0.62, reach: 1.65, halfLen: 1.45, discard: 0.72 },
+      phone: { kind: 'phoneBooth', r: 0.51, reach: 0.45, halfLen: 0, discard: 0.62 },
+    }
+    const headingAt = (x: number, z: number) => {
+      // Same derivation streetscape uses to orient furnishPoint.
+      let angle = 0
+      let nearest = Infinity
+      for (const strip of a.profiles) {
+        if (strip.road.kind) continue
+        const d = Math.max(0, Math.min(strip.length, (x - strip.a) * strip.dx + (z - strip.b) * strip.dz))
+        const ex = x - (strip.a + strip.dx * d)
+        const ez = z - (strip.b + strip.dz * d)
+        const off = Math.hypot(ex, ez) - strip.road.width * 0.5
+        if (off >= nearest) continue
+        nearest = off
+        const lateral = ez * strip.dx - ex * strip.dz
+        angle = Math.atan2(strip.dz, strip.dx) + (lateral > 0 ? Math.PI : 0)
+      }
+      return angle
+    }
     for (const [x, z, kind] of a.amenities) {
       if (Math.hypot(x - cx, z - cz) > REGISTRY_RANGE) continue
-      const mapped: BreakableKind | undefined =
-        kind === 'hydrant' ? 'hydrant' : kind === 'bench' ? 'bench' : kind === 'bin' ? 'trashBin' : undefined
-      if (!mapped) continue
+      if (kind === 'agua') {
+        claimFixed(x, z, 0.32, 0.45)
+        continue
+      }
+      const spec = amenitySpec[kind]
+      if (!spec) continue
       const y = baseY(x, z)
-      const fixed = claimFixed(x, z, mapped === 'trashBin' ? 0.27 : mapped === 'hydrant' ? 0.22 : 0.38)
+      const heading = headingAt(x, z)
+      const fixedList = claimFixed(x, z, spec.r, spec.reach)
       add({
-        id: idOf(mapped, x, z), kind: mapped, x, y, z, heading: 0,
-        fixed, fixedRadius: fixed?.[2] ?? 0,
-        topX: x, topY: y + BREAKABLE_SPECS[mapped].height, topZ: z,
-        discardRadius: mapped === 'bench' ? 1.15 : 0.42, seed: seedOf(x, z),
+        id: idOf(spec.kind, x, z), kind: spec.kind, x, y, z, heading,
+        fixedList, bodyList: [],
+        topX: x + Math.cos(heading) * spec.halfLen,
+        topY: y + BREAKABLE_SPECS[spec.kind].height,
+        topZ: z + Math.sin(heading) * spec.halfLen,
+        discardRadius: spec.discard, seed: seedOf(x, z),
       })
     }
-    // Bench bodies (promenade benches register a rotated body, not circles).
+    // Rotated bodies: promenade benches (0.315 x 1.04) and bus shelters
+    // (0.55 x 1.76, fixture kind 3 in streetscape). Heading is stored
+    // as a math angle (atan2(dz, dx)) for every kind; poseCopy maps it
+    // with rotation.y = -heading. Shelter length runs along the road:
+    // body yaw is the road yaw, so its math angle is yaw - PI/2 + PI/2
+    // along-road direction (sin yaw, -cos yaw) => atan2(-cos, sin).
     for (const body of a.bodies) {
-      if (Math.abs(body.halfWidth - 0.315) > 0.01 || Math.abs(body.halfLength - 1.04) > 0.01) continue
+      const isBench = Math.abs(body.halfWidth - 0.315) <= 0.01 && Math.abs(body.halfLength - 1.04) <= 0.01
+      const isShelter = Math.abs(body.halfWidth - 0.55) <= 0.01 && Math.abs(body.halfLength - 1.76) <= 0.01
+      if (!isBench && !isShelter) continue
       if (Math.hypot(body.x - cx, body.z - cz) > REGISTRY_RANGE) continue
       const yaw = Math.atan2(body.s, body.c)
       const y = baseY(body.x, body.z)
+      const kind: BreakableKind = isShelter ? 'busShelter' : 'bench'
+      const heading = Math.atan2(-Math.cos(yaw), Math.sin(yaw))
+      const halfLen = isShelter ? 1.76 : 1.04
       add({
-        id: idOf('bench', body.x, body.z), kind: 'bench', x: body.x, y, z: body.z,
-        heading: yaw, fixedRadius: 0,
-        topX: body.x + Math.sin(yaw) * 1.04, topY: y + 0.85, topZ: body.z - Math.cos(yaw) * 1.04,
-        discardRadius: 0.62, seed: seedOf(body.x, body.z),
+        id: idOf(kind, body.x, body.z), kind, x: body.x, y, z: body.z,
+        heading, fixedList: [], bodyList: [body],
+        topX: body.x + Math.cos(heading) * halfLen,
+        topY: y + BREAKABLE_SPECS[kind].height,
+        topZ: body.z + Math.sin(heading) * halfLen,
+        discardRadius: isShelter ? 0.85 : 0.55, seed: seedOf(body.x, body.z),
       })
     }
     // Lamp heads identify lamp posts: head sits 3.22 m from the pole axis.
@@ -373,17 +587,31 @@ export class Breakables {
       let heading = 0
       let topX = x, topZ = z
       let discardRadius = 0.42
-      if (Math.abs(r - 0.21) < 0.0015 || Math.abs(r - 0.26) < 0.0015) {
+      if (Math.abs(r - 0.21) < 0.0015 || Math.abs(r - 0.26) < 0.0015 || Math.abs(r - 0.46) < 0.0015) {
         // Never radius alone (trees share it): exact furnish pattern
-        // against all strips; see classifyFurnishCircle.
+        // against all strips; see classifyFurnishCircle. Planter slot
+        // is i%3==0 at r=0.46, bin/bollard share r=0.21/0.26.
         kind = classifyFurnishCircle(x, z, r, a.profiles)
-        discardRadius = kind === 'bollard' ? 0.35 : 0.42
+        discardRadius = kind === 'bollard' ? 0.35 : kind === 'planter' ? 0.58 : 0.42
+        if (kind === 'planter') heading = headingAt(x, z)
+      } else if (Math.abs(r - 0.32) < 0.004) {
+        // Survey post_box ('post' in streetscape, scripts/ruas.py):
+        // yellow mailbox, unique r=0.32 once agua fountains are claimed
+        // above. Tree circles are size-scaled and only coincide rarely;
+        // free() spacing keeps them off mapped post boxes.
+        kind = 'mailbox'
+        discardRadius = 0.48
+      } else if (Math.abs(r - 2.45) < 0.01) {
+        // Promenade kiosk furnish(119, 30): unique r=2.45 registration.
+        kind = 'kiosk'
+        heading = headingAt(x, z)
+        discardRadius = 2.08
       } else if (Math.abs(r - 0.149) < 0.004) {
         kind = 'electricPole'
-        discardRadius = 0.55
+        discardRadius = 0.88 // crossarm half-length 0.775 + insulator
       } else if (Math.abs(r - 0.076) < 0.004 || Math.abs(r - 0.109) < 0.004) {
         kind = 'signPost'
-        discardRadius = 0.5
+        discardRadius = 0.6 // plate diagonal
       } else if (r > 0.13 && r < 0.18) {
         // Lamp if a head is ~3.22 m away; else signal (0.17) / bollard (0.16).
         let head: { hx: number; hy: number; hz: number } | undefined
@@ -396,10 +624,10 @@ export class Breakables {
           heading = Math.atan2(head.hz - z, head.hx - x)
           topX = head.hx
           topZ = head.hz
-          discardRadius = 0.5
+          discardRadius = 0.68
         } else if (Math.abs(r - 0.17) < 0.006) {
           kind = 'signalPost'
-          discardRadius = 0.55
+          discardRadius = 0.68
         } else if (Math.abs(r - 0.16) < 0.006) {
           kind = 'bollard'
           discardRadius = 0.35
@@ -411,38 +639,230 @@ export class Breakables {
       // nearest carriageway point so the arm/head hide with the pole.
       let topY = y + BREAKABLE_SPECS[kind].height
       if (kind === 'signalPost') {
+        // Arm is 4.6 m long (furniture.lamp signal): aim the capsule at
+        // the arm END, not the carriageway centre (which can be nearer
+        // or farther and left the far head drawn).
         const near = a.locate(x, z, true)
         if (near.nearest) {
           const s = near.nearest
           const d = Math.max(0, Math.min(s.length, (x - s.a) * s.dx + (z - s.b) * s.dz))
-          topX = s.a + s.dx * d
-          topZ = s.b + s.dz * d
-          heading = Math.atan2(topZ - z, topX - x)
+          const rx = s.a + s.dx * d - x
+          const rz = s.b + s.dz * d - z
+          const rl = Math.hypot(rx, rz) || 1
+          heading = Math.atan2(rz, rx)
+          topX = x + (rx / rl) * 4.6
+          topZ = z + (rz / rl) * 4.6
         }
         topY = y + 5.35
       }
-      if (kind === 'lampPost') topY = y + 8.97
+      if (kind === 'planter' || kind === 'kiosk') {
+        const halfLen = kind === 'kiosk' ? 2.0 : 0.65
+        topX = x + Math.cos(heading) * halfLen
+        topZ = z + Math.sin(heading) * halfLen
+      }
+      if (kind === 'lampPost') {
+        topY = y + 8.97
+        // Extend past the head box (1.01 m long) so its tip discards too.
+        topX += Math.cos(heading) * 0.65
+        topZ += Math.sin(heading) * 0.65
+      }
       add({
-        id: idOf(kind, x, z), kind, x, y, z, heading, fixed, fixedRadius: r,
+        id: idOf(kind, x, z), kind, x, y, z, heading, fixedList: [fixed], bodyList: [],
         topX, topY, topZ, discardRadius, seed: seedOf(x, z),
       })
     }
     props.sort((p, q) => (p.x - cx) ** 2 + (p.z - cz) ** 2 - ((q.x - cx) ** 2 + (q.z - cz) ** 2))
     this.props = props.slice(0, 700)
+    // Duplicate/co-located registrations at the same spot (sign plate on
+    // a lamp pole, second circle for one post): claim every small
+    // unclaimed circle within 0.3 m of a registered prop so breaking it
+    // cannot leave a twin hitbox. Trees cannot be that close (free()
+    // spacing), and claimed circles are never stolen.
+    for (const p of this.props) {
+      for (const f of a.fixed) {
+        if (claimedFixed.has(f) || p.fixedList.includes(f)) continue
+        if (f[2] > 0.5 || f[2] <= 0.001) continue
+        if (Math.hypot(f[0] - p.x, f[1] - p.z) <= 0.3) {
+          claimedFixed.add(f)
+          p.fixedList.push(f)
+        }
+      }
+    }
     this.grid.clear()
     for (const p of this.props) {
       const key = `${Math.floor(p.x / CELL)}:${Math.floor(p.z / CELL)}`
       const list = this.grid.get(key)
       if (list) list.push(p)
       else this.grid.set(key, [p])
-      // Re-apply session damage after a tile rebuild.
-      const d = this.damage.get(p.id)
-      if (d) {
-        d.prop = p
-        if (d.broken && p.fixed) p.fixed[2] = 0.0001
+    }
+    // Re-apply session damage after a tile rebuild. Match by id, else by
+    // proximity: classification can flip (lamp head found/not found ->
+    // signal/bollard), the 700 cap can drop the prop, or placement can
+    // shift a decimetre — none of that may resurrect the prop. The
+    // sweep below is authoritative even when no prop matches at all.
+    for (const [id, initial] of [...this.damage]) {
+      let d = initial
+      let match = this.props.find((p) => p.id === id)
+      if (!match) {
+        let bestD = 0.65
+        for (const p of this.props) {
+          if (!kindCompatible(d.kind, p.kind)) continue
+          const dist = Math.hypot(p.x - d.x, p.z - d.z)
+          if (dist < bestD) { bestD = dist; match = p }
+        }
       }
+      if (match) {
+        // Classification flip: re-key under the live prop id so impact
+        // finds this damage instead of phantom re-breaking the prop.
+        if (match.id !== id) d = this.rekeyDamage(id, match.id, d)
+        d.prop = match
+        // Refresh the visual snapshot from the live prop (top aim etc.).
+        // Radius shrinks to the matched prop's capsule (no max-accumulate
+        // from a previously misbound larger neighbour); a flip within
+        // the lamp group keeps enough radius to hide the arm/head.
+        d.heading = match.heading
+        d.topX = match.topX; d.topY = match.topY; d.topZ = match.topZ
+        d.discardRadius =
+          match.kind === d.kind
+            ? match.discardRadius
+            : Math.max(match.discardRadius, Math.min(d.discardRadius, 0.68))
+      } else if (d.prop && !this.props.includes(d.prop)) {
+        d.prop = undefined // stale pointer into a discarded tile
+      }
+      if (d.broken) this.disableAt(d)
     }
     this.refreshDiscard()
+  }
+
+  /**
+   * Authoritative collision removal for a broken prop: disable every
+   * live fixture at its footprint in the CURRENT avenue lists, whether
+   * or not the registry classified/capped it. Fixtures are moved far
+   * away (radius 0 still collides as a point) and recorded verbatim
+   * for repair. Idempotent; safe to re-run after every tile swap.
+   */
+  private disableAt(d: Damage) {
+    const seen = new Set<unknown>(d.disabled.map((f) => f.fixed ?? f.body))
+    const disableFixed = (f: [number, number, number]) => {
+      if (seen.has(f) || Math.abs(f[0]) > DISABLED_OFFSET / 2) return
+      seen.add(f)
+      d.disabled.push({ fixed: f, x: f[0], z: f[1], radius: f[2], halfWidth: 0, halfLength: 0 })
+      f[0] += DISABLED_OFFSET
+      f[2] = 0
+    }
+    const disableBody = (b: Body) => {
+      if (seen.has(b) || Math.abs(b.x) > DISABLED_OFFSET / 2) return
+      seen.add(b)
+      d.disabled.push({
+        body: b, x: b.x, z: b.z, radius: 0,
+        halfWidth: b.halfWidth, halfLength: b.halfLength,
+      })
+      b.x += DISABLED_OFFSET
+      b.halfWidth = 0
+      b.halfLength = 0
+    }
+    // Claimed fixtures first, then sweep the live lists for anything a
+    // rebuild re-created at this spot (duplicates, footprint rows,
+    // classification flips, registry-cap drops).
+    if (d.prop) {
+      for (const f of d.prop.fixedList) disableFixed(f)
+      for (const b of d.prop.bodyList) disableBody(b)
+    }
+    // Sweep only this kind's exact fixture fingerprints (plus a small
+    // twin circle at the centre): the old radius/reach filter parked
+    // neighbours of large props and let the kiosk r=2.45 / bike r=1.0
+    // circles escape, resurrecting their hitboxes after a rebuild.
+    const fingerprints = FIXTURE_FINGERPRINTS[d.kind] ?? []
+    for (const f of this.avenue.fixed) {
+      if (f[2] <= 0.001) continue
+      const dist = Math.hypot(f[0] - d.x, f[1] - d.z)
+      const own = fingerprints.some(
+        ([r, offset]) => Math.abs(f[2] - r) < 0.02 && dist <= offset,
+      )
+      const twin = f[2] <= 0.5 && dist <= 0.3
+      if (own || twin) disableFixed(f)
+    }
+    for (const b of this.avenue.bodies) {
+      // Exact body dims for the kind only, and never a car template:
+      // the old furniture-sized sweep parked parked cars (halfLength
+      // 1.959/2.032) and neighbouring furniture near large props.
+      if (isCarBody(b)) continue
+      const ownBody =
+        (d.kind === 'bench' &&
+          Math.abs(b.halfWidth - 0.315) < 0.01 &&
+          Math.abs(b.halfLength - 1.04) < 0.01) ||
+        (d.kind === 'busShelter' &&
+          Math.abs(b.halfWidth - 0.55) < 0.01 &&
+          Math.abs(b.halfLength - 1.76) < 0.01)
+      if (ownBody && Math.hypot(b.x - d.x, b.z - d.z) <= 0.65) disableBody(b)
+    }
+  }
+
+  /** Move damage to a new registry id (classification flip), merging
+   *  with any damage already keyed there so nothing double-breaks. */
+  private rekeyDamage(oldId: string, newId: string, d: Damage): Damage {
+    if (oldId === newId) return d
+    const other = this.damage.get(newId)
+    this.damage.delete(oldId)
+    if (other && other !== d) {
+      // Same physical prop recorded twice: keep the worse state.
+      const keep = other.broken && !d.broken ? other : d
+      const drop = keep === d ? other : d
+      keep.damage = Math.max(keep.damage, drop.damage)
+      keep.broken = keep.broken || drop.broken
+      keep.disabled.push(...drop.disabled)
+      if (!keep.copy && drop.copy) keep.copy = drop.copy
+      else if (drop.copy) {
+        drop.copy.busy = false
+        drop.copy.group.visible = false
+      }
+      this.damage.set(newId, keep)
+      return keep
+    }
+    this.damage.set(newId, d)
+    return d
+  }
+
+  /** Damage for a live prop, following classification flips by
+   *  proximity so a broken lamp re-registered as a signal is found
+   *  (and re-keyed) instead of being broken a second time. */
+  private damageFor(p: Prop): Damage | undefined {
+    const direct = this.damage.get(p.id)
+    if (direct) return direct
+    let best: Damage | undefined
+    let bestId = ''
+    let bestD = 0.65
+    for (const [id, d] of this.damage) {
+      if (!kindCompatible(d.kind, p.kind)) continue
+      const dist = Math.hypot(p.x - d.x, p.z - d.z)
+      if (dist < bestD) { bestD = dist; best = d; bestId = id }
+    }
+    if (best) {
+      this.rekeyDamage(bestId, p.id, best)
+      return this.damage.get(p.id)
+    }
+    return undefined
+  }
+
+  private restoreFixtures(d: Damage) {
+    for (const f of d.disabled) {
+      if (f.fixed) {
+        f.fixed[0] = f.x
+        f.fixed[1] = f.z
+        f.fixed[2] = f.radius
+      }
+      if (f.body) {
+        f.body.x = f.x
+        f.body.z = f.z
+        f.body.halfWidth = f.halfWidth
+        f.body.halfLength = f.halfLength
+      }
+    }
+    d.disabled = []
+    // Restored fixtures were invisible to the registry while parked far
+    // away; force a rebuild so the repaired prop is breakable again.
+    this.lastCenter = ''
+    this.lastFixed = undefined
   }
 
   private near(x: number, z: number): Prop[] {
@@ -492,29 +912,44 @@ export class Breakables {
 
   private refreshDiscard() {
     this.ensureMaterial()
+    // Nearest damaged props win the finite discard slots (broken before
+    // bent): with >MAX_ACTIVE damaged, far originals may reappear, but
+    // never the one in front of the player. Uses the damage snapshot,
+    // so a prop dropped by registry cap/classification still hides.
+    const eligible = [...this.damage.values()]
+      .filter((d) => d.broken || d.damage >= 0.2)
+      .sort((a, b) => {
+        if (a.broken !== b.broken) return a.broken ? -1 : 1
+        const da = (a.x - this.centerX) ** 2 + (a.z - this.centerZ) ** 2
+        const db = (b.x - this.centerX) ** 2 + (b.z - this.centerZ) ** 2
+        return da - db
+      })
     let slot = 0
-    for (const d of this.damage.values()) {
-      // Scrape-only damage (< bend) keeps the original drawn as-is.
-      if (!d.prop || slot >= MAX_ACTIVE || (!d.broken && d.damage < 0.2)) continue
-      const p = d.prop
-      // Bent props hide too: the leaning copy replaces the straight one.
-      this.segA.value[slot].set(p.x, p.y, p.z, p.discardRadius)
-      this.segB.value[slot].set(p.topX, p.topY, p.topZ, 0)
+    for (const d of eligible) {
+      if (slot >= MAX_ACTIVE) break
+      this.segA.value[slot].set(d.x, d.y, d.z, d.discardRadius)
+      this.segB.value[slot].set(d.topX, d.topY, d.topZ, 0)
       slot++
     }
     for (; slot < MAX_ACTIVE; slot++) this.segA.value[slot].set(0, -9999, 0, 0)
   }
 
   private applyMaterial() {
-    if (!this.propsMaterial) return
+    const material = this.propsMaterial
+    if (!material) return
     // Tile swaps bring fresh packet meshes on the original material;
-    // re-point props packets (non-instanced, original material) at the
-    // discard clone. Pavement/parked cars keep their own materials.
-    for (const child of this.avenue.root.children) {
+    // re-point every root mesh on the original material at the discard
+    // clone, INCLUDING InstancedMeshes (the 5 parked-car templates):
+    // the physical vertex shader already handles USE_INSTANCING /
+    // USE_INSTANCING_COLOR and exposes world-space P, so the discard
+    // capsule works unchanged and instancing is preserved. Skipping
+    // instanced meshes left originals standing in the repro. Pavement
+    // keeps its own material and is untouched.
+    this.avenue.root.traverse((child) => {
       const mesh = child as T.Mesh
-      if (mesh.isMesh && !(mesh as T.InstancedMesh).isInstancedMesh && mesh.material === this.avenue.material)
-        mesh.material = this.propsMaterial
-    }
+      if (mesh.isMesh && mesh.material === this.avenue.material)
+        mesh.material = material
+    })
   }
 
   // --- copies -------------------------------------------------------------
@@ -522,13 +957,24 @@ export class Breakables {
     let copy = this.copies.find((c) => !c.busy && c.kind === kind)
     if (!copy) {
       if (this.copies.length >= MAX_ACTIVE) {
-        // Recycle the oldest settled copy (its prop repairs early).
-        copy = this.copies.find((c) => c.busy)
-        if (!copy) return undefined
+        // Recycle the FARTHEST busy copy. Its damage state, hidden
+        // original and disabled hitbox all persist — only the fallen
+        // visual is lent out (update() re-creates it when near again).
+        // Repairing here used to resurrect standing props early.
+        let farthest: Copy | undefined
+        let farthestD = -1
+        for (const c of this.copies) {
+          if (!c.busy) continue
+          const dist =
+            (c.group.position.x - this.centerX) ** 2 +
+            (c.group.position.z - this.centerZ) ** 2
+          if (dist > farthestD) { farthestD = dist; farthest = c }
+        }
+        if (!farthest) return undefined
         for (const d of this.damage.values())
-          if (d.copy === copy) { this.repair(d); break }
-        copy = { group: copy.group, inner: copy.inner, kind, busy: false }
-        this.copies[this.copies.indexOf(this.copies.find((c) => c.group === copy!.group)!)] = copy
+          if (d.copy === farthest) d.copy = undefined
+        copy = { group: farthest.group, inner: farthest.inner, kind, busy: false }
+        this.copies[this.copies.indexOf(farthest)] = copy
       } else {
         copy = { group: new T.Group(), inner: new T.Group(), kind, busy: false }
         this.copies.push(copy)
@@ -553,27 +999,25 @@ export class Breakables {
   }
 
   private poseCopy(d: Damage) {
-    const p = d.prop
     const copy = d.copy
-    if (!p || !copy) return
+    if (!copy) return
     const elapsed = this.clock - d.at
     const state = d.broken
-      ? fallStateAt(p.kind, elapsed)
-      : { angle: bendAngle(p.kind, d.damage), settled: true }
-    const spec = BREAKABLE_SPECS[p.kind]
+      ? fallStateAt(d.kind, elapsed)
+      : { angle: bendAngle(d.kind, d.damage), settled: true }
+    const spec = BREAKABLE_SPECS[d.kind]
     // Launch kinds also translate away from the impact as they fall.
     const travel = d.broken && spec.fall === 'launch'
-      ? debrisParams(p.kind, d.ratio, p.seed).travel * Math.min(1, elapsed / 0.6)
+      ? debrisParams(d.kind, d.ratio, d.seed).travel * Math.min(1, elapsed / 0.6)
       : 0
     const fx = Math.sin(d.fallYaw)
     const fz = -Math.cos(d.fallYaw)
-    copy.group.position.set(p.x + fx * travel, p.y, p.z + fz * travel)
+    copy.group.position.set(d.x + fx * travel, d.y, d.z + fz * travel)
     const axis = new T.Vector3(fz, 0, -fx)
     copy.group.quaternion.setFromAxisAngle(axis, state.angle)
     // Inner heading: lamp/signal arm along +X in furniture space; bench
     // length along X mapped to the body yaw.
-    copy.inner.rotation.y =
-      p.kind === 'bench' ? p.heading - Math.PI / 2 : -p.heading
+    copy.inner.rotation.y = -d.heading
     copy.inner.position.y = spec.fall === 'launch' && d.broken
       ? Math.sin(Math.min(1, elapsed / 0.6) * Math.PI) * 0.35
       : 0
@@ -606,14 +1050,31 @@ export class Breakables {
    */
   impact(x: number, z: number, yaw: number, speed: number, plane: boolean, altitude = 0): number {
     if (!this.avenue.ready || Math.abs(speed) < 1.2) return 1
+    this.centerX = x
+    this.centerZ = z
+    // A tile swap can land between dynamic ticks: rebuild (which sweeps
+    // broken fixtures out of the fresh collision lists) before testing
+    // impact, so physics never meets a resurrected hitbox.
+    if (this.lastFixed !== this.avenue.fixed) {
+      this.lastFixed = this.avenue.fixed
+      this.lastCenter = `${Math.round(x / 68)}:${Math.round(z / 68)}`
+      this.rebuild(x, z)
+      this.applyMaterial()
+    }
     const hull = carBody(x, z, yaw)
     let retention = 1
     for (const p of this.near(x, z)) {
       const spec = BREAKABLE_SPECS[p.kind]
       if (plane && altitude > spec.height + 1) continue
-      const reach = p.kind === 'bench' ? 1.05 : spec.radius + 0.12
-      if (!touches(hull, p.x, p.z, reach)) continue
-      const existing = this.damage.get(p.id)
+      // Impact reach is the claimed fixture footprint, not the spec
+      // centre radius: a shelter body (halfLength 1.76) or kiosk
+      // circle (r=2.45) stops the car long before its centre comes
+      // within spec.radius+0.12, so those props never triggered.
+      const footprintHit =
+        p.fixedList.some((f) => Math.abs(f[0]) < DISABLED_OFFSET / 2 && touches(hull, f[0], f[1], f[2] + 0.12)) ||
+        p.bodyList.some((b) => Math.abs(b.x) < DISABLED_OFFSET / 2 && overlaps(hull, b, 0.12))
+      if (!footprintHit && !touches(hull, p.x, p.z, spec.radius + 0.12)) continue
+      const existing = this.damageFor(p)
       if (existing?.broken) continue
       // Ground calls per physics substep; one approach = one hit.
       if (existing && this.clock - existing.lastHit < 0.6) continue
@@ -630,7 +1091,14 @@ export class Breakables {
       const d: Damage = existing ?? {
         damage: 0, broken: false, at: this.clock, fallYaw: yaw, ratio: hit.ratio,
         arcUntil: 0, arcNext: 0, lastHit: -Infinity,
+        kind: p.kind, x: p.x, y: p.y, z: p.z, heading: p.heading,
+        topX: p.topX, topY: p.topY, topZ: p.topZ,
+        discardRadius: p.discardRadius, seed: p.seed, disabled: [],
       }
+      // Keep the snapshot aligned with the live prop being hit.
+      d.kind = p.kind; d.x = p.x; d.y = p.y; d.z = p.z; d.heading = p.heading
+      d.topX = p.topX; d.topY = p.topY; d.topZ = p.topZ
+      d.discardRadius = p.discardRadius; d.seed = p.seed
       d.lastHit = this.clock
       d.damage = applied.damage
       d.prop = p
@@ -641,7 +1109,7 @@ export class Breakables {
         d.broken = true
         d.at = this.clock
         this.brokenTotal++
-        if (p.fixed) p.fixed[2] = 0.0001
+        this.disableAt(d)
         if (!d.copy) d.copy = this.copyFor(p.kind)
         const sparks = sparkParams(p.kind, hit.ratio, p.seed)
         if (sparks.count)
@@ -674,7 +1142,7 @@ export class Breakables {
   }
 
   private repair(d: Damage) {
-    if (d.prop?.fixed) d.prop.fixed[2] = d.prop.fixedRadius
+    this.restoreFixtures(d)
     if (d.copy) {
       d.copy.busy = false
       d.copy.group.visible = false
@@ -687,6 +1155,8 @@ export class Breakables {
   /** Advance animations/particles/repairs. Returns true while anything moves. */
   update(dt: number, cx: number, cz: number): boolean {
     this.clock += dt
+    this.centerX = cx
+    this.centerZ = cz
     const centerKey = `${Math.round(cx / 68)}:${Math.round(cz / 68)}`
     if (this.avenue.ready && (this.lastFixed !== this.avenue.fixed || centerKey !== this.lastCenter)) {
       this.lastFixed = this.avenue.fixed
@@ -694,30 +1164,30 @@ export class Breakables {
       this.rebuild(cx, cz)
     }
     this.applyMaterial()
+    this.refreshDiscard()
     let active = false
     for (const d of [...this.damage.values()]) {
-      const p = d.prop
-      const spec = p ? BREAKABLE_SPECS[p.kind] : undefined
+      const spec = BREAKABLE_SPECS[d.kind]
       const age = this.clock - d.at
-      const far = p ? Math.hypot(p.x - cx, p.z - cz) > 420 : true
-      const repairAfter = d.broken ? (spec?.repairSeconds ?? 150) : 120
-      if (age > repairAfter || (far && age > 45)) {
+      // Repair only on the spec timer. The old far-and-45s early repair
+      // resurrected standing props when the player drove away and back.
+      const repairAfter = d.broken ? spec.repairSeconds : 120
+      if (age > repairAfter) {
         this.repair(d)
         continue
       }
-      if (!p) continue
-      if (!d.copy && (d.broken || d.damage >= 0.2) && Math.hypot(p.x - cx, p.z - cz) < REGISTRY_RANGE)
-        d.copy = this.copyFor(p.kind)
+      if (!d.copy && (d.broken || d.damage >= 0.2) && Math.hypot(d.x - cx, d.z - cz) < REGISTRY_RANGE)
+        d.copy = this.copyFor(d.kind)
       this.poseCopy(d)
-      if (d.broken && !fallStateAt(p.kind, age).settled) active = true
+      if (d.broken && !fallStateAt(d.kind, age).settled) active = true
       // Downed electrical pole keeps arcing intermittently.
       if (d.broken && this.clock < d.arcUntil && this.clock >= d.arcNext) {
         d.arcNext = this.clock + 0.35 + seededUnit(this.sparkSeed, 9) * 0.9
         const t = Math.min(1, age / 2)
         this.burst(
-          p.x + Math.sin(d.fallYaw) * spec!.height * 0.8 * t,
-          p.y + 0.4,
-          p.z - Math.cos(d.fallYaw) * spec!.height * 0.8 * t,
+          d.x + Math.sin(d.fallYaw) * spec.height * 0.8 * t,
+          d.y + 0.4,
+          d.z - Math.cos(d.fallYaw) * spec.height * 0.8 * t,
           14, 3.4, 0.45, d.fallYaw, true,
         )
         active = true

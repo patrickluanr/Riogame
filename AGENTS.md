@@ -3,16 +3,38 @@
 Guidance for AI agents and new contributors. User-facing behaviour, controls,
 the public `window.rio` API and data provenance already live in
 [README.md](README.md) and [DATA.md](DATA.md) — link to them, do not duplicate
-them here. Deeper references: [docs/architecture.md](docs/architecture.md),
+them here. Deeper references: [docs/agent-playbook.md](docs/agent-playbook.md)
+(task recipes), [docs/architecture.md](docs/architecture.md),
 [docs/shaders.md](docs/shaders.md), [docs/data-pipeline.md](docs/data-pipeline.md),
 [docs/testing-deployment.md](docs/testing-deployment.md).
+
+## Start here (agent task routing)
+
+Read this file, then only the rows you need. Do not re-derive architecture
+from scratch; the pitfalls section below lists traps that already bit us.
+
+| If the task is about… | Edit first | Also check | Verify with |
+| --- | --- | --- | --- |
+| Pedestrian behaviour/crossings/groups | `src/pedestrians.ts` | `src/walkGraph.ts` (signal/gap helpers), `src/attractors.ts`, `src/barks.ts`, `src/world.ts` wiring | `npm test`, browser probe |
+| Traffic yielding/queues/signals | `src/traffic.ts` | `src/ground.ts` stimuli, `src/pedestrians.ts` obstacles | `npm test`, controls |
+| Breakable poles/props, hitboxes | `src/breakables.ts`, `src/breakableMath.ts` | `src/furniture.ts`, `src/utilities.ts`, `src/streetscape.ts`, `src/avenue.ts` collision (`fixed`/`bodies`) | `npm test` (breakables suite), browser drive-into-prop |
+| Settings/save/pause UI | `src/settings.ts`, `src/ui.ts` | `src/world.ts` consumers, `src/audio.ts` mute | `npm test` (settings suite), browser pause probe |
+| Audio/barks/horn | `src/audio.ts`, `src/barks.ts` | `src/flight.ts` (shared singleton), `src/ground.ts` horn | `npm test` (barks suite) |
+| Flight model/crash/landing | `src/flight.ts` | `src/ground.ts`, `src/audio.ts`, controls flight suite | controls |
+| Driving/walking/camera | `src/ground.ts`, `src/navigation.ts` | `src/collision.ts`, `src/vehicle.ts` | controls |
+| Streets/sidewalks/props geometry | `src/streetscape.ts`, `src/paving.ts`, `src/furniture.ts` | `src/surface.ts`, `src/roads.ts`, paving worker | `npm test`, districts, browser |
+| Buildings/terrain streaming | `src/city.ts`, workers | `src/data.ts`, docs/data-pipeline.md | `npm test`, districts |
+| Shading/sky/water/grade | `src/shaders.ts`, `src/physical.ts` | docs/shaders.md uniform registry | browser screenshots |
+| Performance/frame cost | `src/perf.ts`, `src/world.ts`, `src/resolution.ts`, `src/fsr.ts` | `?perf` overlay; SwiftShader is never perf evidence | build sizes, real device |
+| Deployment/base path/cache | `src/data.ts`, `src/main.ts` | docs/testing-deployment.md | `npm run build:pages`, basepath suite |
+| Public API | `src/game.ts` | README API section | `npm test`, browser console |
 
 ## What this is
 
 A browser driving/walking sandbox of geographically registered Rio de Janeiro:
 Three.js + WebGL 2, strict TypeScript, Vite, no backend and no remote tile
 service. Terrain, ~2.28M surveyed building roof polygons, streets, names,
-materials and fonts are bundled under `public/` (~230 MB) and streamed by tile.
+materials and fonts are bundled under `public/` (~251 MB) and streamed by tile.
 Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
 
 ## Commands (Node 24, npm; run from repo root)
@@ -26,7 +48,7 @@ Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
 | `npm run build` | `tsc --noEmit` + `vite build` → `dist/` (base `/`) |
 | `npm run build:pages` | Same, with base `/Riogame/` for GitHub Pages |
 | `npm run preview` | Serve `dist/` on `0.0.0.0:3000` |
-| `node --experimental-transform-types tests/controls.js` | Vehicle/flight-control / LOD / storefront simulation (not in `npm test`; run in CI and deploy) |
+| `node --experimental-transform-types tests/controls.js` | Vehicle/flight-control / LOD / storefront simulation (not in `npm test`; run in CI, **not** in the Pages deploy workflow) |
 | `python tests/game.py` etc. | Playwright browser suites against preview on port 3000; set `CHROME` if Chromium is not `/usr/bin/chromium` |
 
 Browser suites: `tests/game.py`, `tests/mobile_controls.py`, `tests/weather.py`,
@@ -54,11 +76,13 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   scalar at the player, scenario agents are not site-placed yet),
   `src/barks.ts` (PT-BR/EN barks), `src/settings.ts` (settings/save spine;
   language drives barks, reduced-motion/camera-shake drive flight shake,
-  traffic-density has a consumer but no UI slider yet),
+  traffic-density slider in pause),
   `src/walkGraph.ts` (sidewalk graph; only its signal/gap
   helpers are live, A* routing is not wired into agents yet),
   `src/breakables.ts` (breakable street props: poles/posts/hydrants/
-  benches/bins/bollards knocked over by impacts, sparks, repair respawn),
+  benches/bins/bollards/shelters/planters/mailboxes/bike racks/gym bars/
+  phone booths/kiosks knocked over by impacts, sparks, repair respawn;
+  cone/fence/newspaper-box kinds exist in math but have no placed data),
   `src/breakableMath.ts` (pure impact thresholds, topple curve, spark/
   debris parameters), `src/roof.ts` (hip-roof decisions).
 - Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
@@ -131,6 +155,71 @@ Every module, one line each: docs/architecture.md.
 - **Swap atomically:** the current street neighbourhood stays live until the
   replacement geometry + collision data are ready (`src/avenue.ts`).
 
+## Common pitfalls (each of these already caused a real bug)
+
+- **Shared uniforms:** replacing a `{value}` entry instead of mutating
+  `.value` silently disconnects every material that spread the object.
+  Why it exists: one World-owned object drives sky, water, facades, street
+  and effects in lockstep (time, weather, fog) with zero per-frame wiring.
+- **Decimetre records:** building/roof data is integer decimetres, scaled
+  ×0.1 only at draw. "Fixing" data or a consumer to metres makes buildings
+  10× too big or invisible. Same family: `nodeKey` is decimetre-rounded.
+- **Station units:** road stations exist in strip-local and path-global
+  forms (`station + hit.offset - s.offset` vs `offset + local`).
+  `Strip.crossings` are strip-local; walker stations are path-global.
+  Comparing them directly made most mapped crossings never trigger, and
+  clamping out-of-range neighbouring-strip crossings creates phantom
+  crossings — drop out-of-range entries, never clamp. Convert explicitly
+  at the boundary and name variables `localStation`/`globalStation`.
+- **Signal phase:** pedestrians cross a road during that road's vehicle
+  red. Use `pedSignal`/`gapAcceptable` from `src/walkGraph.ts`; do not
+  reimplement phase math (the first live version was inverted).
+- **Tile/neighbourhood swap:** street geometry, collision (`fixed`
+  circles, `bodies`), props and registries are rebuilt on swap. Anything
+  keyed by object identity dies at swap; key persistent state by
+  kind + decimetre position and re-apply after swap. The old
+  neighbourhood stays live until the replacement is ready — never clear
+  first. Breakables are the worked example: originals are baked into
+  merged packet meshes (not instanced), hidden by a shader discard
+  capsule, and collision is removed by parking every `fixed` circle/body at the
+  footprint far away (offset +1,000,000 m, radius/half-extents zeroed;
+  zeroing alone still collides as a point in `touches()`/`open()`),
+  restored verbatim on repair, with an authoritative re-disable sweep
+  after each tile swap;
+  a broken prop must lose BOTH its visual and its hitbox, across swaps
+  and until repair.
+- **Determinism vs wall clock:** refresh/spawn budgets must be slice
+  counts, not `performance.now()` budgets, or different devices admit
+  different agents. Stimulus timestamps are session timing, not world
+  content — keep that boundary.
+- **Settings single source of truth:** mute/volumes/language live in the
+  settings store; the M key routes through it. A second toggle path
+  desyncs checkbox, engine and persistence.
+- **Audio singleton:** flight and ground share one `sharedAudio` engine.
+  Constructing a second `FlightAudio` double-toggles mute and splits buses.
+- **Approval batching (shipping):** finish and verify everything locally
+  first, then GitHub writes back-to-back in grouped `push_files` batches
+  (~55 KB JSON each; larger payloads hit argument limits), binaries via
+  one web upload per folder, one approval each for branch/PR/merge.
+  Never per-file commits. Merge only on explicit user approval —
+  implementation approval is not merge approval. The GitHub App cannot
+  write workflow files; disclose that instead of promising CI changes.
+
+## Working in a swarm (multi-agent changes)
+
+- One owner per file per wave; disjoint slices only. Shared files
+  (`src/world.ts`, `src/ui.ts`, docs) get a single integrator after the
+  slices land, not concurrent editors.
+- Pure modules first (math/parsers with Node tests), wiring second,
+  adversarial re-analysis third, fix wave fourth. The re-analysis wave
+  is not optional on large changes: it caught the crossing-unit,
+  signal-inversion, yield-corridor and shader-uniform bugs.
+- Every slice reports: files touched, API added, verification run,
+  unverified remainder. "Tests pass" without naming the suite is not a
+  report. Browser claims need screenshots/telemetry, not vibes.
+- Do not push, open PRs or merge from a slice; the coordinator owns
+  outward steps and the approval batching above.
+
 ## Deployment contract
 
 - Serve `dist/` over HTTPS at the base it was built for: domain root by
@@ -174,17 +263,29 @@ Every module, one line each: docs/architecture.md.
 
 ## Verification recipe (tiered; cheapest first)
 
-1. `npm test` — docs check + types + Node suites (geometry, tiles, rings…).
-2. `node --experimental-transform-types tests/controls.js` — controls/LOD.
-3. `npm run build && npm run preview`, then the Playwright suites above
-   (SwiftShader; set `CHROME` if needed).
-4. Real device for GPU perf/thermals/touch — automation cannot prove these.
+1. `npm run check:docs` — after any docs/module change (seconds).
+2. `npm test` — docs check + types + Node suites (geometry, tiles, rings,
+   pedestrians-adjacent pure modules, breakables, settings, barks…).
+   Note: live wiring (world/ui/pedestrian behaviour) has no Node coverage;
+   green `npm test` does not prove behaviour.
+3. `node --experimental-transform-types tests/controls.js` — controls/LOD/
+   flight. Add `tests/districts.js` for streaming/street changes.
+4. `npm run build:pages`, serve `dist/` under `/Riogame/`, then Playwright
+   with manual-frame stepping (`tests/frames.py` pattern): step
+   `update(1/30)` deterministically instead of waiting on SwiftShader
+   wall-clock; assert telemetry (`window.rio.pedestrians`,
+   `window.rio.breakables`, `window.rio.settings`) and zero console
+   errors; screenshot the actual subject, not just the HUD.
+5. Real device for GPU perf/thermals/touch/audio — automation cannot
+   prove these; say so in the report instead of implying coverage.
 
 ## Docs maintenance
 
 When you change a module's role, a uniform, a record layout, a command or a
 deployment requirement, update the matching doc in the same change:
-architecture (module table must list every `src/*.ts` exactly once),
+architecture (module table should list every `src/*.ts` exactly once;
+  `check:docs` enforces presence/no-stale via a Set, so duplicates are
+  a review catch, not a checker failure),
 shaders (uniform registry/attributes), data-pipeline (layouts/rebuild order),
 testing-deployment (suites/checklist), and this file for invariants/commands.
 Mark anything you could not verify as unverified instead of guessing.

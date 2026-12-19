@@ -598,6 +598,7 @@ export type PedContext = {
  * read values during the current tick, not retain entries across updates.
  * `seed` is the stable integer identity also used for bark selection.
  */
+export type PedAgeClass = 'child' | 'adult' | 'elderly'
 export interface PedestrianObstacleView {
   x: number
   z: number
@@ -609,6 +610,7 @@ export interface PedestrianObstacleView {
   id: number
   seed: number
   archetype: BarkArchetype
+  ageClass: PedAgeClass
   state: PedState
   temperament: number
 }
@@ -760,6 +762,9 @@ export class Pedestrians {
     states: {} as Partial<Record<PedState, number>>,
     ticks: 0,
   }
+  private ageClass(w: Walker): PedAgeClass {
+    return w.age < -0.5 ? 'child' : w.age > 0.5 ? 'elderly' : 'adult'
+  }
   private archetype(w: Walker): BarkArchetype {
     const s = w.seg ?? w.path[0]
     // Children are never vendors/joggers/commuters for bark purposes.
@@ -785,6 +790,7 @@ export class Pedestrians {
     out.id = w.id
     out.seed = w.id
     out.archetype = this.archetype(w)
+    out.ageClass = this.ageClass(w)
     out.state = w.state
     out.temperament = bound((w.social - 0.5) * 1.2 + (w.bold - 0.5) * 0.5, -1, 1)
     return out
@@ -808,6 +814,7 @@ export class Pedestrians {
         id: 0,
         seed: 0,
         archetype: 'generic',
+        ageClass: 'adult',
         state: 'walk',
         temperament: 0,
       })
@@ -815,12 +822,22 @@ export class Pedestrians {
     for (let i = 0; i < count; i++) this.fillObstacle(this.obstaclePool[i], this.agents[i])
     return this.obstaclePool
   }
-  /** Nearest live agent within `maxDistance`, as a snapshot safe to retain. */
-  nearest(x: number, z: number, maxDistance = Infinity): NearestPedestrian | undefined {
+  /**
+   * Nearest live agent within `maxDistance`, as a snapshot safe to retain.
+   * `excludeChildren` skips child agents entirely (insult targeting must
+   * never land on a child; adults and elderly remain eligible).
+   */
+  nearest(
+    x: number,
+    z: number,
+    maxDistance = Infinity,
+    options?: { excludeChildren?: boolean },
+  ): NearestPedestrian | undefined {
     if (!this.enabled) return undefined
     let best: Walker | undefined
     let bestDistance = maxDistance
     for (const w of this.agents) {
+      if (options?.excludeChildren && this.ageClass(w) === 'child') continue
       const distance = Math.hypot(w.x - x, w.z - z)
       if (distance <= bestDistance) {
         best = w
@@ -841,6 +858,7 @@ export class Pedestrians {
           id: 0,
           seed: 0,
           archetype: 'generic',
+          ageClass: 'adult',
           state: 'walk',
           temperament: 0,
         },

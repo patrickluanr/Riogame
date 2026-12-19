@@ -1,7 +1,9 @@
 // Pure breakable-prop math: impact thresholds, topple animation curves and
 // spark/debris parameters for street furniture the player can knock over
 // (electrical poles, lamp/signal/sign posts, hydrants, benches, bins,
-// bollards). Zero imports and no unseeded randomness, so the renderer in
+// bollards, shelters, planters, cones, mailboxes, bike racks, fences,
+// kiosks, gym bars, phone booths and newspaper boxes). Zero imports and
+// no unseeded randomness, so the renderer in
 // breakables.ts, Node tests and any worker all agree on the same numbers:
 // the same impact always breaks (or spares) the same prop the same way.
 //
@@ -17,6 +19,16 @@ export type BreakableKind =
   | 'bench'
   | 'trashBin'
   | 'bollard'
+  | 'busShelter'
+  | 'planter'
+  | 'trafficCone'
+  | 'mailbox'
+  | 'bikeRack'
+  | 'fence'
+  | 'kiosk'
+  | 'gymBar'
+  | 'phoneBooth'
+  | 'newspaperBox'
 
 export const BREAKABLE_KINDS: readonly BreakableKind[] = [
   'electricPole',
@@ -27,6 +39,16 @@ export const BREAKABLE_KINDS: readonly BreakableKind[] = [
   'bench',
   'trashBin',
   'bollard',
+  'busShelter',
+  'planter',
+  'trafficCone',
+  'mailbox',
+  'bikeRack',
+  'fence',
+  'kiosk',
+  'gymBar',
+  'phoneBooth',
+  'newspaperBox',
 ]
 
 /** How a broken prop ends up: tall things topple, small things crumple in
@@ -100,6 +122,70 @@ export const BREAKABLE_SPECS: Record<BreakableKind, BreakableSpec> = {
     height: 0.9, radius: 0.11, breakSpeed: 6.0, bendSpeed: 3.5,
     mass: 35, electrified: false, fall: 'crumple', restAngle: 1.35,
     repairSeconds: 120,
+  },
+  // Larger street structures: wide footprints (radius is the collision
+  // circle around the base centre, so the integrator should register
+  // these from their body/box data, not a single pole circle). Shelters
+  // and kiosks are lit/wired, so a break pops sparks but never arcs like
+  // a downed electrical pole. They crumple rather than topple as one
+  // rigid body: glass/panel structures fold at the impact corner.
+  busShelter: {
+    height: 2.5, radius: 1.2, breakSpeed: 7.0, bendSpeed: 4.0,
+    mass: 320, electrified: true, fall: 'crumple', restAngle: 1.05,
+    repairSeconds: 180,
+  },
+  planter: {
+    height: 0.6, radius: 0.45, breakSpeed: 3.5, bendSpeed: 2.0,
+    mass: 90, electrified: false, fall: 'crumple', restAngle: 0.7,
+    repairSeconds: 90,
+  },
+  // A cone is meant to be clipped: it launches at a nudge and is back
+  // (replaced) quickly. Lightest and weakest prop in the set.
+  trafficCone: {
+    height: 0.75, radius: 0.18, breakSpeed: 1.2, bendSpeed: 0.7,
+    mass: 3, electrified: false, fall: 'launch', restAngle: 1.52,
+    repairSeconds: 45,
+  },
+  mailbox: {
+    height: 1.1, radius: 0.3, breakSpeed: 4.5, bendSpeed: 2.6,
+    mass: 40, electrified: false, fall: 'crumple', restAngle: 1.2,
+    repairSeconds: 120,
+  },
+  bikeRack: {
+    height: 0.8, radius: 0.6, breakSpeed: 5.0, bendSpeed: 3.0,
+    mass: 35, electrified: false, fall: 'crumple', restAngle: 0.95,
+    repairSeconds: 120,
+  },
+  // One fence panel/segment, not a whole fence run: the integrator
+  // should register per segment so a hit opens a gap, not a street.
+  fence: {
+    height: 1.2, radius: 0.8, breakSpeed: 4.0, bendSpeed: 2.4,
+    mass: 60, electrified: false, fall: 'crumple', restAngle: 1.1,
+    repairSeconds: 120,
+  },
+  kiosk: {
+    height: 2.6, radius: 1.1, breakSpeed: 8.0, bendSpeed: 5.0,
+    mass: 600, electrified: true, fall: 'crumple', restAngle: 0.95,
+    repairSeconds: 240,
+  },
+  // Outdoor gym bar frame (espacos fitness equipment): a rigid frame
+  // that topples as one piece once its feet tear out.
+  gymBar: {
+    height: 2.4, radius: 0.7, breakSpeed: 6.5, bendSpeed: 3.8,
+    mass: 80, electrified: false, fall: 'topple', restAngle: 1.48,
+    repairSeconds: 150,
+  },
+  // Orelhão phone booth: fibreglass hood on a post, topples whole.
+  // Phone line is low-voltage, so no sparks.
+  phoneBooth: {
+    height: 2.2, radius: 0.35, breakSpeed: 5.5, bendSpeed: 3.2,
+    mass: 70, electrified: false, fall: 'topple', restAngle: 1.5,
+    repairSeconds: 150,
+  },
+  newspaperBox: {
+    height: 1.0, radius: 0.35, breakSpeed: 3.8, bendSpeed: 2.2,
+    mass: 45, electrified: false, fall: 'launch', restAngle: 1.45,
+    repairSeconds: 90,
   },
 }
 

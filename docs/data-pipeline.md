@@ -14,14 +14,54 @@ working copy.
 | Path | Kind | Produced by |
 | --- | --- | --- |
 | `src/`, `index.html`, `scripts/`, `tests/` | Source — edit freely | — |
-| `public/data/**` (~207 MB) | **Generated — never hand-edit** | `scripts/*.py`, `scripts/roadClearance.mjs` |
-| `public/materials/**` (~23 MB) | **Generated — never hand-edit** | `scripts/materials.py` (CC0 Poly Haven); two ImageGen shop atlases are committed artwork |
+| `public/data/**` (~216 MB) | **Generated — never hand-edit** | `scripts/*.py`, `scripts/roadClearance.mjs` |
+| `public/materials/**` (~35 MB incl. `.ktx2` twins) | **Generated — never hand-edit** | `scripts/materials.py` (CC0 Poly Haven); two ImageGen shop atlases are committed artwork |
 | `public/anton.ttf`, `opening.jpg`, `mark.svg`, `calcada.svg` | Committed assets | Manual (font OFL notice alongside) |
 | `dist/` | Build output | `npm run build` |
 
 Runtime code treats `public/data` as read-only and address-stable: renaming
 a layer or changing a layout is a breaking change across `src/data.ts`,
 workers and tests.
+
+## Agent decision table: may I edit this?
+
+| You want to… | Do this | Never do this |
+| --- | --- | --- |
+| Change how a layer is *interpreted* at runtime | Edit the consumer in `src/` (and its tests); keep the on-disk layout stable | Patch tile bytes to match new code |
+| Fix wrong/missing map content | Regenerate the layer with its `scripts/` producer, then rerun coupled layers (below) and the full test tiers | Hand-edit a `.bin`/`.webp`/JSON tile, even "just one value" — offsets, sort order and counts elsewhere assume producer output |
+| Add a new data layer | Producer script + consumer + layout row in this file + tile-count/index handling + tests, in one change | Drop files into `public/data/` with no producer; the next regeneration silently deletes or desyncs them |
+| Replace a material texture | Replace the source, re-run `node scripts/encodeKtx2.mjs` for its `.ktx2` twin (flip is baked in), keep the filename stable | Ship a stale `.ktx2` beside a new original (visual bug), or rename textures casually (`src/physical.ts` references names) |
+| Shrink the repo / clean up | Ask first; the snapshot is the product | Delete "unused-looking" tiles — index JSONs, workers and tests treat the snapshot as complete; only populated tiles exist |
+| Debug a data-looking bug | Read producer + consumer, check counts/order/winding with the Node suites, probe in browser | Assume the data is wrong before ruling out consumer, streaming radius and cache (service worker + `?v=` stamp) |
+
+## Provenance in one paragraph
+
+Terrain/buildings come from IPP (Instituto Pereira Passos) survey data
+(CC BY 4.0; buildings 2013, terrain 2019), streets/places/shops from
+OpenStreetMap (ODbL — derived files under `public/data` carry the same
+terms), imagery/DEM context from Copernicus Sentinel (2024 imagery),
+materials from Poly Haven (CC0) plus committed generated shop atlases.
+Full notices, per-layer sources and reuse terms: [DATA.md](../DATA.md).
+Attribution (pause-menu footer + DATA.md) must survive every
+regeneration and redistribution; do not strip notices to save bytes.
+
+## Regeneration safety checklist
+
+1. Work in a separate copy/worktree; keep the packaged snapshot intact
+   until the new one passes tests — it is the only known-good dataset.
+2. Expect several GB of scratch under `../scratch/data`, the Python
+   packages in `scripts/requirements.txt`, and ImageMagick. Upstream
+   archive URLs/extracts may have moved; respect download limits/terms.
+3. Follow the rebuild order below exactly; later steps consume earlier
+   outputs (supplemental layers key off route ids, clearance offsets
+   reference unmodified survey words, canopy reads DTM + roads + imagery).
+4. After regenerating: `npm test`, controls, districts, a browser probe
+   in at least two neighbourhoods, and a diff summary of tile counts.
+   Snapshot count checks in tests may need *deliberate* updating when
+   switching datasets — update them in the same change and say why.
+5. Ship data and code that interprets it together; the `?v=` version
+   stamp (content hash via `asset()` in `src/data.ts`) prevents returning
+   visitors mixing new code with cached old tiles — do not bypass it.
 
 ## Tile scheme
 
