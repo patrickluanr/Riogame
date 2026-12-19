@@ -653,6 +653,7 @@ type Walker = Place & {
   crossTo: number
   crossFrom: number
   crossStation: number
+  crossBlockedFor: number
   prevX: number
   prevZ: number
   push: number
@@ -1334,6 +1335,7 @@ export class Pedestrians {
       crossTo: side,
       crossFrom: side,
       crossStation: station,
+      crossBlockedFor: 0,
       prevX: p.x,
       prevZ: p.z,
       push: 0,
@@ -1825,6 +1827,7 @@ export class Pedestrians {
           if (this.crossAllowed(w)) {
             w.state = 'cross'
             w.timer = 0
+            w.crossBlockedFor = 0
           } else if (w.timer > 45) {
             // Give up and walk on rather than wait forever; never force a
             // cross into traffic.
@@ -1835,100 +1838,9 @@ export class Pedestrians {
           }
           break
         }
-        case 'cross': {
-          w.timer += dt
-          const speed = w.speed * (1.25 + w.hurry * 0.35)
-          w.velocity = Math.min(speed, w.velocity + dt * 3.4)
-          if (w.corner) {
-            // Corner traverse toward the connecting sidewalk point.
-            const dx = w.corner.x - w.x,
-              dz = w.corner.z - w.z
-            const dist = Math.hypot(dx, dz)
-            const step = w.velocity * dt
-            if (dist <= Math.max(step, 0.25) || w.timer > 25) {
-              const c = w.corner
-              w.corner = undefined
-              const p = this.site(c.path, c.station, c.side)
-              // Adopt even when site() still refuses the junction point:
-              // the walker is physically there, and staying on the old
-              // path would loop it back into the same blocked corner.
-              w.path = c.path
-              w.station = c.station
-              w.sign = c.sign
-              w.side = c.side
-              w.sideTarget = c.side
-              if (p) Object.assign(w, p)
-              else {
-                w.x = c.x
-                w.z = c.z
-                w.seg = c.path.find(
-                  (v) => c.station >= v.offset && c.station <= v.offset + v.length,
-                )
-                const ground = this.avenue.locate(w.x, w.z, false).ground
-                if (Number.isFinite(ground) && ground >= 0.2) w.y = ground
-                if (w.seg) w.heading = along(w.seg)
-              }
-              w.state = 'walk'
-              w.timer = 15 + w.social * 30
-            } else {
-              w.x += (dx / dist) * step
-              w.z += (dz / dist) * step
-              const ground = this.avenue.locate(w.x, w.z, false).ground
-              if (ground >= 0.2) w.y = ground
-              w.phase = (w.phase + step / (w.height * 1.14)) % 1
-              const yaw = Math.atan2(dx, -dz)
-              w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
-            }
-            break
-          }
-          const dir = Math.sign(w.crossTo - w.side) || 1
-          const step = dir * w.velocity * dt
-          const nextSide =
-            Math.abs(w.crossTo - w.side) <= Math.abs(step) ? w.crossTo : w.side + step
-          let p = this.crossSite(w, w.crossStation, nextSide)
-          if (!p) {
-            // Blocked mid-carriageway (fixture/parked footprint): sidestep
-            // along the road, retreat to the nearer kerb if still stuck,
-            // and as a last resort step directly so the agent can never
-            // wedge in the road yielding traffic forever.
-            for (const shift of [0.7, -0.7, 1.4, -1.4]) {
-              p = this.crossSite(w, w.crossStation + shift, nextSide)
-              if (p) {
-                w.crossStation += shift
-                break
-              }
-            }
-          }
-          if (p) {
-            w.side = nextSide
-            w.sideTarget = nextSide
-            w.station = w.crossStation
-            w.phase = (w.phase + Math.abs(step) / (w.height * 1.14)) % 1
-            Object.assign(w, p)
-            const yaw = w.heading + (dir > 0 ? Math.PI / 2 : -Math.PI / 2)
-            w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
-          } else if (w.timer > 2.5 && w.crossTo !== w.crossFrom) {
-            const progress = Math.abs(w.side - w.crossFrom)
-            const remaining = Math.abs(w.crossTo - w.side)
-            if (progress < remaining) w.crossTo = w.crossFrom
-            else if (w.timer > 8) {
-              const seg = w.seg ?? w.path[0]
-              if (seg) {
-                const [nx, nz] = lanePoint(seg, w.crossStation - seg.offset, nextSide)
-                w.x = nx
-                w.z = nz
-                w.side = nextSide
-                w.station = w.crossStation
-              }
-            }
-          }
-          if (w.side === w.crossTo) {
-            w.state = 'walk'
-            w.timer = 15 + w.social * 30
-            w.decided = Math.round(w.station)
-          }
+        case 'cross':
+          this.advanceCrossing(w, dt)
           break
-        }
         case 'dodge':
         case 'flee': {
           w.timer -= dt
@@ -1979,6 +1891,109 @@ export class Pedestrians {
     }
     this.separate(dt, x, z)
   }
+  private advanceCrossing(w: Walker, dt: number) {
+    w.timer += dt
+    const speed = w.speed * (1.25 + w.hurry * 0.35)
+    w.velocity = Math.min(speed, w.velocity + dt * 3.4)
+    if (w.corner) {
+      // Corner traverse toward the connecting sidewalk point.
+      const dx = w.corner.x - w.x,
+        dz = w.corner.z - w.z
+      const dist = Math.hypot(dx, dz)
+      const step = w.velocity * dt
+      if (dist <= Math.max(step, 0.25)) {
+        const c = w.corner
+        w.corner = undefined
+        const p = this.site(c.path, c.station, c.side)
+        // Adopt even when site() still refuses the junction point:
+        // the walker is physically there, and staying on the old
+        // path would loop it back into the same blocked corner.
+        w.path = c.path
+        w.station = c.station
+        w.sign = c.sign
+        w.side = c.side
+        w.sideTarget = c.side
+        if (p) Object.assign(w, p)
+        else {
+          w.x = c.x
+          w.z = c.z
+          w.seg = c.path.find(
+            (v) => c.station >= v.offset && c.station <= v.offset + v.length,
+          )
+          const ground = this.avenue.locate(w.x, w.z, false).ground
+          if (Number.isFinite(ground) && ground >= 0.2) w.y = ground
+          if (w.seg) w.heading = along(w.seg)
+        }
+        w.state = 'walk'
+        w.timer = 15 + w.social * 30
+      } else {
+        w.x += (dx / dist) * step
+        w.z += (dz / dist) * step
+        const ground = this.avenue.locate(w.x, w.z, false).ground
+        if (ground >= 0.2) w.y = ground
+        w.phase = (w.phase + step / (w.height * 1.14)) % 1
+        const yaw = Math.atan2(dx, -dz)
+        w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
+      }
+      return
+    }
+    const dir = Math.sign(w.crossTo - w.side) || 1
+    const step = dir * w.velocity * dt
+    const nextSide =
+      Math.abs(w.crossTo - w.side) <= Math.abs(step) ? w.crossTo : w.side + step
+    let p = this.crossSite(w, w.crossStation, nextSide)
+    if (!p) {
+      // Try a small detour along the road before giving up this line.
+      for (const shift of [0.7, -0.7, 1.4, -1.4]) {
+        p = this.crossSite(w, w.crossStation + shift, nextSide)
+        if (p) {
+          w.crossStation += shift
+          break
+        }
+      }
+    }
+    if (p) {
+      w.crossBlockedFor = 0
+      w.side = nextSide
+      w.sideTarget = nextSide
+      w.station = w.crossStation
+      w.phase = (w.phase + Math.abs(step) / (w.height * 1.14)) % 1
+      Object.assign(w, p)
+      const yaw = w.heading + (dir > 0 ? Math.PI / 2 : -Math.PI / 2)
+      w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * dt * 7
+    } else {
+      w.crossBlockedFor += dt
+      if (
+        w.crossBlockedFor > 2.5 &&
+        w.crossTo !== w.crossFrom &&
+        Math.abs(w.side - w.crossFrom) < Math.abs(w.crossTo - w.side)
+      ) {
+        w.crossTo = w.crossFrom
+      }
+      if (w.crossBlockedFor > 8) {
+        // A retreat can also become obstructed. Recover only to a
+        // verified sidewalk, never to an unchecked carriageway point.
+        for (const shift of [0, 0.7, -0.7, 1.4, -1.4, 2.8, -2.8]) {
+          const station = w.crossStation + shift
+          const place = this.site(w.path, station, w.crossTo)
+          if (!place || Math.abs(place.y - w.y) > 1.2) continue
+          Object.assign(w, place)
+          w.station = w.crossStation = station
+          w.side = w.sideTarget = w.crossTo
+          w.sideVel = w.velocity = 0
+          // A recovery jump is not a velocity for traffic prediction.
+          w.prevX = w.x
+          w.prevZ = w.z
+          break
+        }
+      }
+    }
+    if (w.side === w.crossTo) {
+      w.state = 'walk'
+      w.timer = 15 + w.social * 30
+      w.decided = Math.round(w.station)
+    }
+  }
   // Hard separation: soft steering alone lets bodies overlap on narrow
   // pavements. Push overlapping pairs (and the player) apart to a minimum
   // centre distance, resolving through station/side so the next site()
@@ -1987,6 +2002,9 @@ export class Pedestrians {
     const radius = (w: Walker) =>
       0.32 * bound(w.build, 0.85, 1.15) * bound(w.height / 0.95, 0.7, 1.05)
     const shove = (w: Walker, pushX: number, pushZ: number) => {
+      // A corner traverse is in world coordinates. Projecting it through
+      // the old strip here would snap the pedestrian back to its origin.
+      if (w.state === 'cross' && w.corner) return
       const seg = w.seg ?? w.path[0]
       if (!seg) return
       const alongPush = pushX * seg.dx + pushZ * seg.dz
@@ -2015,26 +2033,26 @@ export class Pedestrians {
           const b = this.agents[j]
           if (Math.abs(a.y - b.y) > 1.2) continue
           const minDist = (radius(a) + radius(b)) * (a.group === b.group ? 0.82 : 1)
-          let dx = b.x - a.x,
+          const dx = b.x - a.x,
             dz = b.z - a.z
-          let dist = Math.hypot(dx, dz)
+          const dist = Math.hypot(dx, dz)
           if (dist >= minDist) continue
-          if (dist < 0.001) {
-            // Coincident spawns: separate along a's heading deterministically.
-            dx = Math.sin(a.yaw)
-            dz = -Math.cos(a.yaw)
-            dist = 1
-          }
-          const overlap = (minDist - Math.min(dist, minDist)) / 2
-          const ux = dx / dist,
-            uz = dz / dist
-          const weight = (w: Walker) =>
-            w.state === 'walk' || w.state === 'dodge' || w.state === 'flee' || w.state === 'cross'
+          // Keep the real overlap even when the direction is degenerate.
+          const ux = dist < 0.001 ? Math.sin(a.yaw) : dx / dist
+          const uz = dist < 0.001 ? -Math.cos(a.yaw) : dz / dist
+          const weight = (w: Walker) => {
+            if (w.state === 'cross' && w.corner) return 0
+            return w.state === 'walk' || w.state === 'dodge' || w.state === 'flee' || w.state === 'cross'
               ? 1
               : 0.3
-          const total = weight(a) + weight(b)
-          shove(a, -ux * overlap * 2 * (weight(a) / total), -uz * overlap * 2 * (weight(a) / total))
-          shove(b, ux * overlap * 2 * (weight(b) / total), uz * overlap * 2 * (weight(b) / total))
+          }
+          const wa = weight(a),
+            wb = weight(b)
+          const total = wa + wb
+          if (total === 0) continue
+          const overlap = (minDist - dist) / total
+          if (wa) shove(a, -ux * overlap * wa, -uz * overlap * wa)
+          if (wb) shove(b, ux * overlap * wb, uz * overlap * wb)
         }
         // Player: on foot a body radius, in a slow car the hull flank.
         const minPlayer = this.ctx.driving ? 1.35 : 0.62
@@ -2184,14 +2202,16 @@ export class Pedestrians {
     const ds = w.velocity * dt
     let nextStation = w.station + ds * w.sign
     let nextSide = bound(w.side + dSide, lo, hi)
-    let next = this.site(w.path, nextStation, nextSide, w.seg)
-    if (!next || Math.abs(next.y - w.y) > 0.24) {
-      // Try lateral-only, then longitudinal-only; never reverse on conflict.
-      next = this.site(w.path, w.station, nextSide, w.seg)
+    const reachable = (p: Place | undefined) =>
+      p && Math.abs(p.y - w.y) <= 0.24 ? p : undefined
+    let next = reachable(this.site(w.path, nextStation, nextSide, w.seg))
+    if (!next) {
+      // The same step-height limit applies to both fallback directions.
+      next = reachable(this.site(w.path, w.station, nextSide, w.seg))
       if (next) nextStation = w.station
       else {
         nextSide = w.side
-        next = this.site(w.path, nextStation, nextSide, w.seg)
+        next = reachable(this.site(w.path, nextStation, nextSide, w.seg))
       }
     }
     if (!next) {
