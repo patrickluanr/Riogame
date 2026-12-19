@@ -686,7 +686,14 @@ function writeColor(attribute: T.InstancedBufferAttribute, index: number, hex: n
 const poseA: Pose = { hip: 0, shin: 0, toe: 0 },
   poseB: Pose = { hip: 0, shin: 0, toe: 0 }
 // attrs follows the `dynamic` order: legs, motion, then the four colours.
-function stamp(mesh: T.InstancedMesh, attrs: T.InstancedBufferAttribute[], w: Walker) {
+// Colours/traits (attrs 2..6) never change for a walker, so they are only
+// rewritten when a different walker lands in the slot; returns true then.
+function stamp(
+  mesh: T.InstancedMesh,
+  attrs: T.InstancedBufferAttribute[],
+  w: Walker,
+  staticCache: (Walker | undefined)[],
+) {
   const i = mesh.count++
   rot.setFromAxisAngle(up, -w.yaw)
   model.compose(point.set(w.x, w.y + 0.007, w.z), rot, size.set(w.height * w.build, w.height, w.height))
@@ -707,13 +714,32 @@ function stamp(mesh: T.InstancedMesh, attrs: T.InstancedBufferAttribute[], w: Wa
     a.toe - sit * 0.2,
     b.toe - sit * 0.2,
   )
+  attrs[7].setXYZW(i, sit, w.poseMode, w.headYaw, w.lean)
+  if (staticCache[i] === w) return false
+  staticCache[i] = w
   writeColor(attrs[2], i, w.palette[0])
   writeColor(attrs[3], i, w.palette[1])
   writeColor(attrs[4], i, w.palette[2])
   writeColor(attrs[5], i, w.palette[3])
   attrs[6].setXYZW(i, w.seed, w.age, w.morph, w.context)
-  attrs[7].setXYZW(i, sit, w.poseMode, w.headYaw, w.lean)
+  return true
 }
+function invalidate(attr: T.InstancedBufferAttribute, first: number, count: number) {
+  if (count <= 0) return
+  const prev = attr.updateRanges[0]
+  let a = first * attr.itemSize
+  let b = (first + count) * attr.itemSize
+  if (prev) {
+    a = Math.min(a, prev.start)
+    b = Math.max(b, prev.start + prev.count)
+    attr.clearUpdateRanges()
+  }
+  attr.addUpdateRange(a, b - a)
+  attr.needsUpdate = true
+}
+const AMBIENT_STATES: PedState[] = ['idle', 'chat', 'sit', 'vendor', 'watch', 'startle']
+const REROLL_CHILD: PedState[] = ['idle', 'chat', 'sit', 'chat']
+const REROLL_ADULT: PedState[] = ['idle', 'chat', 'sit', 'vendor']
 const dynamic = [
   'legs',
   'motion',
@@ -730,6 +756,18 @@ export class Pedestrians {
   enabled = true
   private styles: T.InstancedMesh[] = []
   private styleAttrs: T.InstancedBufferAttribute[][] = []
+  private styleStatic: (Walker | undefined)[][] = []
+  private hash = new Map<number, Walker[]>()
+  private cellPool: Walker[][] = []
+  private neighbourBuf: Walker[] = []
+  private groups = new Map<number, Walker[]>()
+  private leaders = new Map<number, Walker>()
+  private stampTick = -1
+  private stampX = NaN
+  private stampZ = NaN
+  private stampAgents: Walker[] | undefined
+  private stampCount = -1
+  private stampDirty = true
   private contacts: T.InstancedMesh
   private agents: Walker[] = []
   private obstaclePool: PedestrianObstacleView[] = []
@@ -884,6 +922,7 @@ export class Pedestrians {
         attrs.push(attribute)
       }
       this.styleAttrs.push(attrs)
+      this.styleStatic.push(new Array(capacity))
       const mesh = new T.InstancedMesh(geometry, material, capacity)
       mesh.count = 0
       mesh.frustumCulled = false
@@ -1008,6 +1047,7 @@ export class Pedestrians {
     return pedestrianCap(density, rain, hour)
   }
   private refresh(x: number, z: number) {
+    this.stampDirty = true
     // Finish any pending pool first: replacing the queue would discard the
     // admit slice and starve spawning while driving between refreshes.
     this.drainRefresh(Infinity)
@@ -1062,6 +1102,7 @@ export class Pedestrians {
     this.drainRefresh(rolling ? 4 : Infinity)
   }
   private drainRefresh(slices: number) {
+    this.stampDirty = true
     for (let i = 0; i < slices && this.refreshQueue.length; i++) this.refreshQueue.shift()!()
   }
   private admit(
@@ -1590,6 +1631,7 @@ export class Pedestrians {
     return this.stampAll(x, z)
   }
   private stimulus(sx: number, sz: number, radius: number, kind: 'startle' | 'flee') {
+    this.stampDirty = true
     if (!Number.isFinite(sx) || !Number.isFinite(sz) || !Number.isFinite(radius)) return
     for (const w of this.agents) {
       if (!near(w.x, w.z, sx, sz, radius)) continue
@@ -1609,16 +1651,27 @@ export class Pedestrians {
   }
   private tick(dt: number, x: number, z: number) {
     this.tickCount++
-    // Spatial hash, 2 m cells, rebuilt per tick.
-    const hash = new Map<number, Walker[]>()
+    // Spatial hash, 2 m cells, rebuilt per tick. Map/cell/neighbour
+    // buffers are pooled across ticks: at 30 Hz the fresh Map + per-agent
+    // arrays were pure GC churn for at most `capacity` agents.
+    const hash = this.hash
+    for (const cell of hash.values()) {
+      cell.length = 0
+      this.cellPool.push(cell)
+    }
+    hash.clear()
     for (const w of this.agents) {
       const k = Math.floor(w.x / 2) + 100000 * Math.floor(w.z / 2)
-      const cell = hash.get(k)
-      if (cell) cell.push(w)
-      else hash.set(k, [w])
+      let cell = hash.get(k)
+      if (!cell) {
+        cell = this.cellPool.pop() ?? []
+        hash.set(k, cell)
+      }
+      cell.push(w)
     }
     const neighbours = (w: Walker): Walker[] => {
-      const out: Walker[] = []
+      const out = this.neighbourBuf
+      out.length = 0
       const cx = Math.floor(w.x / 2),
         cz = Math.floor(w.z / 2)
       for (let i = cx - 1; i <= cx + 1; i++)
@@ -1630,23 +1683,33 @@ export class Pedestrians {
     }
     // Group cohesion: members follow the leader's ambient state and pace
     // instead of rerolling independently and dissolving within a minute.
-    const groups = new Map<number, Walker[]>()
+    const groups = this.groups
+    for (const mates of groups.values()) {
+      mates.length = 0
+      this.cellPool.push(mates)
+    }
+    groups.clear()
+    this.leaders.clear()
     for (const w of this.agents) {
-      const mates = groups.get(w.group)
-      if (mates) mates.push(w)
-      else groups.set(w.group, [w])
+      let mates = groups.get(w.group)
+      if (!mates) {
+        mates = this.cellPool.pop() ?? []
+        groups.set(w.group, mates)
+      }
+      mates.push(w)
+      const leader = this.leaders.get(w.group)
+      if (!leader || w.groupOff < leader.groupOff) this.leaders.set(w.group, w)
     }
     const leaderOf = (w: Walker) => {
       const mates = groups.get(w.group)
       if (!mates || mates.length < 2) return undefined
-      return mates.reduce((a, b) => (b.groupOff < a.groupOff ? b : a))
+      return this.leaders.get(w.group)
     }
     for (const w of this.agents) {
       const leader = leaderOf(w)
       if (!leader || leader === w) continue
       if (Math.hypot(leader.x - w.x, leader.z - w.z) > 30) continue
-      const ambient: PedState[] = ['idle', 'chat', 'sit', 'vendor', 'watch', 'startle']
-      if (ambient.includes(leader.state) && w.state === 'walk') {
+      if (AMBIENT_STATES.includes(leader.state) && w.state === 'walk') {
         // Vendor/sit are solo scenarios; companions chat/idle alongside.
         w.state =
           leader.state === 'vendor' || leader.state === 'sit'
@@ -1732,8 +1795,7 @@ export class Pedestrians {
             // walkers within half a minute of spawn.
             const roll = rng(w.id ^ Math.imul(++w.rerolls, 2654435761))()
             if (roll < 0.35 && w.state !== 'watch') {
-              const states: PedState[] =
-                w.age < -0.5 ? ['idle', 'chat', 'sit', 'chat'] : ['idle', 'chat', 'sit', 'vendor']
+              const states = w.age < -0.5 ? REROLL_CHILD : REROLL_ADULT
               w.state = states[Math.floor(roll * 11.4) % 4]
               w.poseMode = w.state === 'vendor' || w.state === 'chat' ? 3 : roll < 0.18 ? 1 : 0
               w.timer = 6 + roll * 60
@@ -2177,19 +2239,45 @@ export class Pedestrians {
     w.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt * 7.7))
   }
   private stampAll(x: number, z: number): boolean {
+    // Gate on tick: between 30 Hz ticks with an unmoved player and no
+    // spawn/stimulus change, the stamped buffers are already correct —
+    // re-stamping only re-uploaded ~57 buffers for an identical frame.
+    if (
+      !this.stampDirty &&
+      this.stampTick === this.tickCount &&
+      this.stampX === x &&
+      this.stampZ === z &&
+      this.stampAgents === this.agents &&
+      this.stampCount === this.agents.length
+    )
+      return this.contacts.visible
+    this.stampDirty = false
+    this.stampTick = this.tickCount
+    this.stampX = x
+    this.stampZ = z
+    this.stampAgents = this.agents
+    this.stampCount = this.agents.length
     for (const m of this.styles) m.count = 0
     this.contacts.count = 0
     const states: Partial<Record<PedState, number>> = {}
+    const staticFirst = new Array<number>(this.styles.length).fill(Infinity)
+    const staticLast = new Array<number>(this.styles.length).fill(-1)
     let visible = 0
     for (const w of this.agents) {
       states[w.state] = (states[w.state] ?? 0) + 1
-      const distance = Math.hypot(w.x - x, w.z - z)
-      if (distance > 132) continue
+      const dx = w.x - x
+      const dz = w.z - z
+      const d2 = dx * dx + dz * dz
+      if (d2 > 132 * 132) continue
       // LOD hysteresis: near <28 m, far >36 m, sticky between.
-      if (distance < 28) w.lodFar = false
-      else if (distance > 36) w.lodFar = true
+      if (d2 < 28 * 28) w.lodFar = false
+      else if (d2 > 36 * 36) w.lodFar = true
       const styleIndex = w.style + (w.lodFar ? 4 : 0)
-      stamp(this.styles[styleIndex], this.styleAttrs[styleIndex], w)
+      const slot = this.styles[styleIndex].count
+      if (stamp(this.styles[styleIndex], this.styleAttrs[styleIndex], w, this.styleStatic[styleIndex])) {
+        if (slot < staticFirst[styleIndex]) staticFirst[styleIndex] = slot
+        if (slot > staticLast[styleIndex]) staticLast[styleIndex] = slot
+      }
       model.compose(point.set(w.x, w.y + 0.024, w.z), rot, size.set(0.77, 1, 1.03))
       this.contacts.setMatrixAt(this.contacts.count++, model)
       visible++
@@ -2197,17 +2285,25 @@ export class Pedestrians {
     for (let k = 0; k < this.styles.length; k++) {
       const mesh = this.styles[k]
       mesh.visible = mesh.count > 0
-      if (mesh.visible) {
-        mesh.instanceMatrix.needsUpdate = true
-        for (const attribute of this.styleAttrs[k]) attribute.needsUpdate = true
-      }
+      if (!mesh.visible) continue
+      // Upload only the populated prefix, and static colour/trait
+      // attributes only where a different walker took the slot.
+      invalidate(mesh.instanceMatrix, 0, mesh.count)
+      const attrs = this.styleAttrs[k]
+      invalidate(attrs[0], 0, mesh.count)
+      invalidate(attrs[1], 0, mesh.count)
+      invalidate(attrs[7], 0, mesh.count)
+      if (staticLast[k] >= 0)
+        for (let a = 2; a <= 6; a++)
+          invalidate(attrs[a], staticFirst[k], staticLast[k] - staticFirst[k] + 1)
     }
     this.contacts.visible = this.contacts.count > 0
-    this.contacts.instanceMatrix.needsUpdate = true
+    if (this.contacts.visible) invalidate(this.contacts.instanceMatrix, 0, this.contacts.count)
     this.telemetry.count = this.agents.length
     this.telemetry.visible = visible
     this.telemetry.states = states
     this.telemetry.ticks = this.tickCount
     return this.contacts.visible
   }
+
 }

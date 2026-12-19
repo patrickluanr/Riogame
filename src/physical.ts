@@ -83,6 +83,7 @@ uniform float wetPlane;
 uniform float clock;
 ${showroom}
 float stripe(float dist,float radius,float aa){return 1.-smoothstep(max(0.,radius-aa),radius+aa,abs(dist));}
+float pow8(float x){x*=x;x*=x;return x*x;}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
   float k=tag.x;
@@ -125,7 +126,7 @@ void main(){
         // Sun-bleached warm asphalt: keep the texture's own RGB instead of
         // discarding it for a blue-tinted grey, which read as navy tarmac.
         col=textureColor*vec3(1.03,1.,.94)*(.80+.28*(texture2D(noiseTex,P.xz*.037).g-.5))
-           *(1.-.149*pow(abs(cos(lane*6.28)),8.));
+           *(1.-.149*pow8(abs(cos(lane*6.28))));
         float repair=smoothstep(.7,.83,tar.g)*smoothstep(.29,.73,tar.b);
         col*=1.-.235*repair;
         float joint=abs(fract(st.y*.045+.17*tar.r+.018*tar.b)-.5);
@@ -533,7 +534,7 @@ void main(){
   vec3 result=lit(col,norm,shadow)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
-    float grazing=pow(max(0.,1.-abs(dot(dir,norm))),2.);
+    float grazing=max(0.,1.-abs(dot(dir,norm)));grazing*=grazing;
     vec3 skyValue=skySample(ref);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
@@ -544,14 +545,14 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
-    result+=pow(max(dot(ref,sunDir),0.),24.)*(1.-weather.x)*day*vec3(.33,.279,.214);
+    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*vec3(.33,.279,.214);
   }
   #else
   if(norm.y>.4){
     vec2 roadUV=P.xz;
-    vec3 lux=radialLight(P);
     float wet=weather.y;
     float dusk=afterDark();
+    vec3 lux=(wet>.01||dusk>.001)?radialLight(P):vec3(0.);
     result+=dusk*lampColor(lux)*.147;
     if(wet>.01){
       vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
@@ -591,7 +592,7 @@ void main(){
     float alpha=roughness*roughness;
     float denom=ndh*ndh*(alpha*alpha-1.)+1.;
     float distribution=alpha*alpha/max(.000001,3.14159*denom*denom);
-    float fresnel=.054+.946*pow(clamp(1.-dot(-dir,halfVec),0.,1.),5.);
+    float fresnel=clamp(1.-dot(-dir,halfVec),0.,1.);float fresnel2=fresnel*fresnel;fresnel=.054+.946*fresnel*fresnel2*fresnel2;
     float lobe=fresnel*distribution*ndl/(.27+ndv);
     result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.887,.723)*lobe/(1.+lobe);
   }

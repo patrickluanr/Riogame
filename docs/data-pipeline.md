@@ -32,7 +32,7 @@ workers and tests.
 | Add a new data layer | Producer script + consumer + layout row in this file + tile-count/index handling + tests, in one change | Drop files into `public/data/` with no producer; the next regeneration silently deletes or desyncs them |
 | Replace a material texture | Replace the source, re-run `node scripts/encodeKtx2.mjs` for its `.ktx2` twin (flip is baked in), keep the filename stable | Ship a stale `.ktx2` beside a new original (visual bug), or rename textures casually (`src/physical.ts` references names) |
 | Shrink the repo / clean up | Ask first; the snapshot is the product | Delete "unused-looking" tiles — index JSONs, workers and tests treat the snapshot as complete; only populated tiles exist |
-| Debug a data-looking bug | Read producer + consumer, check counts/order/winding with the Node suites, probe in browser | Assume the data is wrong before ruling out consumer, streaming radius and cache (service worker + `?v=` stamp) |
+| Debug a data-looking bug | Read producer + consumer, check counts/order/winding with the Node suites, probe in browser | Assume the data is wrong before ruling out consumer, streaming radius and caches (in-memory body LRU + service worker + `?v=` stamp) |
 
 ## Provenance in one paragraph
 
@@ -62,6 +62,9 @@ regeneration and redistribution; do not strip notices to save bytes.
 5. Ship data and code that interprets it together; the `?v=` version
    stamp (content hash via `asset()` in `src/data.ts`) prevents returning
    visitors mixing new code with cached old tiles — do not bypass it.
+   Runtime reads also pass through a bounded in-memory cache in
+   `src/data.ts` (in-flight de-duplication, 24 MiB LRU, 4 MiB/item;
+   failures uncached) in front of the service-worker cache.
 
 ## Tile scheme
 

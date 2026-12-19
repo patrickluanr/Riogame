@@ -122,10 +122,14 @@ check both sides.
   (traffic/vehicle/marina) to match the authored palette — follow the local
   convention of the file you touch; do not bulk-convert.
 - Renderer: canvas `antialias: false`, `preserveDrawingBuffer: false`
-  (`src/world.ts`). The scene renders into a retained MSAA target
-  (`src/fsr.ts`) presented with FSR 1 EASU+RCAS upscale (`?fsr=0`
-  disables); the retained target's colour+depth is what water-only frames
-  redraw over. Do not re-enable preserve/MSAA on the canvas. No
+  (`src/world.ts`). The scene renders at fixed 1× into a retained MSAA
+  target (`src/fsr.ts`) presented with a 1:1 blit (render/output ratios
+  are always equal under the current policy, so FSR EASU+RCAS does not
+  run); the retained target's colour+depth is what water-only frames
+  redraw over. Do not re-enable preserve/MSAA on the canvas. Shader
+  perf edits must preserve the maths: integer powers are written as
+  multiplications and light/cloud terms are gated only where they
+  cannot contribute. No
   `toneMapping`/`outputColorSpace` overrides — leave defaults untouched.
 
 ## Mask channel packing

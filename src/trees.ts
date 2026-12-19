@@ -486,6 +486,8 @@ function crown(seed: number, lod: boolean) {
   return finish(b)
 }
 export type Tree = [number, number, number, number, boolean, number?]
+const CHOICES_HIGH = [9, 0, 6, 8, 1, 7, 106, 9, 3, 8, 2, 6, 105, 0, 9, 7, 3, 13, 12, 11, 13, 10, 9]
+const CHOICES_LOW = [0, 1, 6, 3, 2, 105, 0, 2, 3, 4, 8, 5, 2, 6, 0, 7, 8, 106, 9, 7, 0, 10, 11, 12, 10, 11, 12]
 export class Nursery {
   cache = new Map<number, T.BufferGeometry>()
   mat: T.ShaderMaterial
@@ -508,17 +510,22 @@ export class Nursery {
     const batches = new Map<number, Tree[]>()
     for (const tree of list) {
       const [px, y, pz, , p] = tree
-      const distance = Math.hypot(px - x, pz - z)
-      if (distance > (p ? 310 : 166)) continue
+      const dx = px - x
+      const dz = pz - z
+      const d2 = dx * dx + dz * dz
+      const range = p ? 310 : 166
+      if (d2 > range * range) continue
       const seed = Math.abs(Math.imul(Math.round(px * 10), 173827) ^ Math.imul(Math.round(pz * 10), 518427))
-      const choices =
-        y > 38
-          ? [9, 0, 6, 8, 1, 7, 106, 9, 3, 8, 2, 6, 105, 0, 9, 7, 3, 13, 12, 11, 13, 10, 9]
-          : [0, 1, 6, 3, 2, 105, 0, 2, 3, 4, 8, 5, 2, 6, 0, 7, 8, 106, 9, 7, 0, 10, 11, 12, 10, 11, 12]
+      const choices = y > 38 ? CHOICES_HIGH : CHOICES_LOW
       const style = tree[5] ?? (p ? 100 + (seed % 6) : choices[seed % choices.length])
-      const key = (distance > (p ? 72 : 67) ? 256 : 0) + style
-      if (!batches.has(key)) batches.set(key, [])
-      batches.get(key)!.push(tree)
+      const lodRange = p ? 72 : 67
+      const key = (d2 > lodRange * lodRange ? 256 : 0) + style
+      let batch = batches.get(key)
+      if (!batch) {
+        batch = []
+        batches.set(key, batch)
+      }
+      batch.push(tree)
     }
     const matrix = new T.Matrix4(),
       scale = new T.Vector3(),
@@ -628,7 +635,7 @@ export class Forest {
       const c = this.city.cells.get(id)!
       if (c.distance > 3450 || !c.visible) {
         this.group.remove(m)
-        m.children.forEach((obj) => (obj as T.Mesh).geometry.dispose())
+        for (const obj of m.children) (obj as T.Mesh).geometry.dispose()
         this.chunks.delete(id)
         this.mask.delete(id)
       } else {
@@ -639,7 +646,8 @@ export class Forest {
           const box = geo.boundingBox!
           const dx = Math.max(0, box.min.x - cx, cx - box.max.x)
           const dz = Math.max(0, box.min.z - cz, cz - box.max.z)
-          geo.instanceCount = dx * dx + dz * dz < 615 * 615 ? geo.attributes.crown.count : obj.userData.coarse
+          const count = dx * dx + dz * dz < 615 * 615 ? geo.attributes.crown.count : obj.userData.coarse
+          if (geo.instanceCount !== count) geo.instanceCount = count
         }
       }
     }
@@ -709,8 +717,11 @@ export class Forest {
         if (y < 0.6) continue
         const h = 2.8 + height * 3.6
         const key = Math.floor(col / 50) + 4 * Math.floor(row / 50)
-        if (!batches.has(key)) batches.set(key, { coarse: [], fine: [], bounds: new T.Box3() })
-        const batch = batches.get(key)!
+        let batch = batches.get(key)
+        if (!batch) {
+          batch = { coarse: [], fine: [], bounds: new T.Box3() }
+          batches.set(key, batch)
+        }
         const extra = !!(col % 2 || row % 2)
         ;(extra ? batch.fine : batch.coarse).push(x, y + h * 0.5, z, extra ? -h : h)
         batch.bounds.expandByPoint(center.set(x, y + h * 0.5, z))
@@ -719,7 +730,10 @@ export class Forest {
       for (const { coarse, fine, bounds } of batches.values()) {
         const g = new T.InstancedBufferGeometry()
         g.setAttribute('position', this.geo.attributes.position.clone())
-        g.setAttribute('crown', new T.InstancedBufferAttribute(new Float32Array(coarse.concat(fine)), 4))
+        const crown = new Float32Array(coarse.length + fine.length)
+        crown.set(coarse)
+        crown.set(fine, coarse.length)
+        g.setAttribute('crown', new T.InstancedBufferAttribute(crown, 4))
         g.boundingBox = bounds.expandByScalar(10.5)
         g.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
         g.instanceCount = g.attributes.crown.count
@@ -729,7 +743,7 @@ export class Forest {
         group.add(mesh)
       }
       if (!c.visible || c.distance > 3450) {
-        group.children.forEach((obj) => (obj as T.Mesh).geometry.dispose())
+        for (const obj of group.children) (obj as T.Mesh).geometry.dispose()
         this.mask.delete(id)
         return
       }

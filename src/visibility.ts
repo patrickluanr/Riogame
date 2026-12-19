@@ -34,8 +34,9 @@ export class Visibility {
           az = v[j + 1] - z,
           bx = v[i] - x,
           bz = v[i + 1] - z
-        const range = Math.max(Math.hypot(ax, az), Math.hypot(bx, bz))
-        if (range > 110 || range < 1 || ax * bz - az * bx >= -0.01) continue
+        const range2 = Math.max(ax * ax + az * az, bx * bx + bz * bz)
+        if (range2 > 12100 || range2 < 1 || ax * bz - az * bx >= -0.01) continue
+        const range = Math.sqrt(range2)
         const a = Math.atan2(az, ax) * unit
         const end = relative(Math.atan2(bz, bx) * unit, a)
         if (a - end > n * 0.47) continue
@@ -58,8 +59,10 @@ export class Visibility {
       x1 = box.max.x - x,
       z0 = box.min.z - z,
       z1 = box.max.z - z
-    const near = Math.hypot(Math.max(0, x0, -x1), Math.max(0, z0, -z1))
-    if (near < 122) return false
+    const nearX = Math.max(0, x0, -x1),
+      nearZ = Math.max(0, z0, -z1)
+    if (nearX * nearX + nearZ * nearZ < 14884) return false
+    const near = Math.hypot(nearX, nearZ)
     const center = Math.atan2(z0 + z1, x0 + x1) * unit
     const a = relative(Math.atan2(z0, x0) * unit, center),
       b = relative(Math.atan2(z1, x0) * unit, center)

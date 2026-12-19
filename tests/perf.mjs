@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FrameStats, GpuTimer, parsePerfParams, pickLongTaskEntryType } from '../src/perf.ts'
+import { RenderResolution } from '../src/resolution.ts'
 
 test('parsePerfParams: flags, ratio clamping and dead-flag removal', () => {
   assert.deepEqual(parsePerfParams(''), {
@@ -147,4 +148,44 @@ test('GpuTimer dispose rejects new queries (context-loss safety)', () => {
   assert.equal(timer.begin('main'), false)
   timer.poll() // no throw, no harvest from a dead context
   assert.deepEqual(timer.results(), {})
+})
+
+
+test('RenderResolution defaults to fixed 1x render and output', () => {
+  const resolution = new RenderResolution()
+  // A54-class CSS viewport at high DPR, touch, and a huge desktop all
+  // stay at one render/output pixel per CSS pixel.
+  for (const [dpr, touch, software, w, h] of [
+    [2.625, true, false, 412, 915],
+    [3, true, false, 412, 915],
+    [2, false, false, 3840, 2160],
+    [2, true, true, 412, 915],
+  ]) {
+    resolution.configure(dpr, touch, software, w, h)
+    resolution.rebudget(w * 2, h * 2)
+    assert.equal(resolution.ratio, 1)
+    assert.equal(resolution.output, 1)
+  }
+  // Slow/fast frame cadence can never trigger dynamic scaling.
+  for (let i = 0; i < 1000; i++) assert.equal(resolution.sample(i * 33, true), false)
+  for (let i = 0; i < 1000; i++) assert.equal(resolution.sample(i * 8, true), false)
+  assert.equal(resolution.ratio, 1)
+  assert.equal(resolution.output, 1)
+})
+
+test('RenderResolution override is explicit and keeps render/output equal', () => {
+  for (const fixed of [0.5, 0.75, 1.25, 2]) {
+    const resolution = new RenderResolution(fixed)
+    resolution.configure(3, true, false, 412, 915)
+    assert.equal(resolution.ratio, fixed)
+    assert.equal(resolution.output, fixed)
+    assert.equal(resolution.sample(1000, true), false)
+  }
+  // Invalid overrides fall back to the 1x default, never DPR.
+  for (const fixed of [undefined, Number.NaN, 0, 0.49, 2.01]) {
+    const resolution = new RenderResolution(fixed)
+    resolution.configure(3, true, false, 412, 915)
+    assert.equal(resolution.ratio, 1)
+    assert.equal(resolution.output, 1)
+  }
 })

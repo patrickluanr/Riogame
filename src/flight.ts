@@ -215,6 +215,15 @@ export class Flight {
   private smokeData: { life: number; vx: number; vy: number; vz: number }[] = []
   private smokeCursor = 0
   private emitAcc = 0
+  private smokeAlive = 0
+  private smokeDirty = true
+  private smokeColorDirty = true
+  private camDesired = new T.Vector3()
+  // Scratch surface probe result (surface() ran 2-3x per substep and
+  // allocated a result object each time).
+  private surfY = 0
+  private surfTerrain = 0
+  private surfRoad = false
   get nose() {
     return this.view === 'nose'
   }
@@ -263,6 +272,8 @@ export class Flight {
     this.turning = false
     this.shake = 0
     for (const d of this.smokeData) d.life = 0
+    this.smokeAlive = 0
+    this.smokeDirty = this.smokeColorDirty = true
     g.pos.set(x, Math.max(570, g.p.city.ground(x, z) + 390), z)
     g.yaw = -1.15
     g.speed = 58
@@ -282,29 +293,41 @@ export class Flight {
   hideSmoke() {
     if (this.smoke) this.smoke.visible = false
     for (const d of this.smokeData) d.life = 0
+    this.smokeAlive = 0
+    this.smokeDirty = this.smokeColorDirty = true
   }
   private surface(g: Ground, x: number, z: number) {
     const terrain = g.p.city.ground(x, z)
     let y = terrain,
       road = false
     const a = g.avenue
-    if (a.ready && Math.hypot(a.center.x - x, a.center.y - z) < 320) {
-      const loc = a.locate(x, z, true, g.pos.y)
-      if (loc.off <= 1.5 && loc.ground > 0) {
-        y = Math.max(y, loc.ground)
-        road = loc.off <= 0
+    if (a.ready) {
+      const dx = a.center.x - x,
+        dz = a.center.y - z
+      if (dx * dx + dz * dz < 102400) {
+        const loc = a.locate(x, z, true, g.pos.y)
+        if (loc.off <= 1.5 && loc.ground > 0) {
+          y = Math.max(y, loc.ground)
+          road = loc.off <= 0
+        }
       }
     }
-    return { y, terrain, road }
+    this.surfY = y
+    this.surfTerrain = terrain
+    this.surfRoad = road
   }
   private buildingHit(g: Ground, x: number, y: number, z: number) {
     const a = g.avenue
-    if (!a.ready || Math.hypot(a.center.x - x, a.center.y - z) > 320) return false
+    if (!a.ready) return false
+    const dx = a.center.x - x,
+      dz = a.center.y - z
+    if (dx * dx + dz * dz > 102400) return false
     const f = a.buildingAt(x, z, 0.6, undefined, y)
     return !!f && y < f.y + f.h && y > f.y - 2
   }
   private emit(g: Ground, count: number, fire: boolean, spread = 3) {
     if (!this.smoke) return
+    this.smokeDirty = this.smokeColorDirty = true
     const pos = this.smoke.geometry.attributes.position as T.BufferAttribute
     const col = this.smoke.geometry.attributes.color as T.BufferAttribute
     for (let i = 0; i < count; i++) {
@@ -325,28 +348,48 @@ export class Flight {
         const grey = 0.16 + r1 * 0.2
         col.setXYZ(k, grey, grey, grey)
       }
-      this.smokeData[k] = {
-        life: fire ? 0.7 + r1 * 0.8 : 3 + r1 * 4,
-        vx: (r1 - 0.5) * 4,
-        vy: fire ? 5 + r2 * 5 : 3 + r2 * 3,
-        vz: (r2 - 0.5) * 4,
-      }
+      const d = this.smokeData[k]
+      if (d.life <= 0) this.smokeAlive++
+      d.life = fire ? 0.7 + r1 * 0.8 : 3 + r1 * 4
+      d.vx = (r1 - 0.5) * 4
+      d.vy = fire ? 5 + r2 * 5 : 3 + r2 * 3
+      d.vz = (r2 - 0.5) * 4
     }
   }
   private updateSmoke(dt: number) {
     if (!this.smoke) return
+    // Nothing alive and buffers already uploaded: skip the 220-particle
+    // loop and both GPU buffer re-uploads entirely (the common case in
+    // clean flight). Colour only changes on emit.
+    if (!this.smokeAlive && !this.smokeDirty && !this.smokeColorDirty) return
     const pos = this.smoke.geometry.attributes.position as T.BufferAttribute
+    let moved = this.smokeDirty
     for (let k = 0; k < this.smokeData.length; k++) {
       const d = this.smokeData[k]
       if (d.life <= 0) {
-        pos.setY(k, -100)
+        if (pos.getY(k) !== -100) {
+          pos.setY(k, -100)
+          moved = true
+        }
         continue
       }
       d.life -= dt
+      if (d.life <= 0) {
+        this.smokeAlive--
+        // Park the just-died particle now: once alive hits 0 with the
+        // dirty flags clear, updateSmoke early-returns, so a particle
+        // left at its last position would freeze on screen forever.
+        pos.setY(k, -100)
+        moved = true
+        continue
+      }
       pos.setXYZ(k, pos.getX(k) + d.vx * dt, pos.getY(k) + d.vy * dt, pos.getZ(k) + d.vz * dt)
+      moved = true
     }
-    pos.needsUpdate = true
-    ;(this.smoke.geometry.attributes.color as T.BufferAttribute).needsUpdate = true
+    if (moved) pos.needsUpdate = true
+    if (this.smokeColorDirty)
+      (this.smoke.geometry.attributes.color as T.BufferAttribute).needsUpdate = true
+    this.smokeDirty = this.smokeColorDirty = false
   }
   private crash(g: Ground, reason: string, severity: number) {
     if (this.state === 'crashed') return
@@ -373,10 +416,16 @@ export class Flight {
     this.time += dt
     const steps = Math.max(1, Math.min(12, Math.ceil(dt * 120)))
     const h = dt / steps
+    // Per-substep smoothing factors depend only on h: compute once.
+    const pitchK = 1 - Math.exp(-h * 6),
+      rollK = 1 - Math.exp(-h * 5),
+      settleK = 1 - Math.exp(-h * 2.5),
+      restK = 1 - Math.exp(-h * 3),
+      slideK = Math.exp(-2.2 * h)
     for (let step = 0; step < steps; step++) {
       const v = g.speed
-      const surf = this.surface(g, pos.x, pos.z)
-      this.agl = pos.y - 1.28 - surf.y
+      this.surface(g, pos.x, pos.z)
+      this.agl = pos.y - 1.28 - this.surfY
       if (this.state === 'air') {
         this.throttle = clamp(this.throttle + power * h * 0.55, 0, 1)
         const margin = Math.min(40000 - Math.abs(pos.x), 24000 - Math.abs(pos.z))
@@ -393,12 +442,12 @@ export class Flight {
         const authority = clamp((v - 18) / 22, 0.25, 1) * (1 - 0.55 * this.stall)
         const groundEffect = this.agl < 12 ? 1.15 : 1
         this.pitchRate +=
-          (pitchIn * 0.55 * authority - this.pitchRate) * (1 - Math.exp(-h * 6))
+          (pitchIn * 0.55 * authority - this.pitchRate) * pitchK
         if (!pitchIn && Math.abs(this.bank) < 1.2 && Math.abs(this.pitch) < 1.2)
           this.pitchRate += wrap(this.climb - this.pitch) * h * 0.35
         if (this.stall > 0 && Math.abs(this.bank) < 1.2) this.pitchRate -= this.stall * 0.9 * h
         this.pitch = wrap(this.pitch + this.pitchRate * h)
-        this.rollRate += (roll * 1.9 - this.rollRate) * (1 - Math.exp(-h * 5))
+        this.rollRate += (roll * 1.9 - this.rollRate) * rollK
         if (!roll) this.bank -= Math.sin(this.bank) * h * 1.1
         this.bank = wrap(this.bank + this.rollRate * h)
         const liftAuth = clamp(v / 45, 0.35, 1) * (1 - 0.75 * this.stall) * groundEffect
@@ -453,12 +502,15 @@ export class Flight {
             if (this.health <= 0) this.crash(g, 'building', 0.8)
           }
         }
-        const contact = this.surface(g, pos.x, pos.z)
-        this.agl = pos.y - 1.28 - contact.y
+        this.surface(g, pos.x, pos.z)
+        const contactY = this.surfY,
+          contactTerrain = this.surfTerrain,
+          contactRoad = this.surfRoad
+        this.agl = pos.y - 1.28 - contactY
         if (this.state === 'air' && this.agl <= 0) {
           const sink = -this.vspeed
-          const water = contact.terrain <= 0.02 && !contact.road
-          pos.y = contact.y + 1.28
+          const water = contactTerrain <= 0.02 && !contactRoad
+          pos.y = contactY + 1.28
           if (water) {
             this.crash(g, 'water', sink <= 3 && g.speed <= 42 && Math.abs(this.bank) < 0.2 ? 0.3 : 1.1)
           } else if (
@@ -491,34 +543,32 @@ export class Flight {
         }
       } else if (this.state === 'ground') {
         this.throttle = clamp(this.throttle + power * h * 0.55, 0, 1)
-        const surf2 = this.surface(g, pos.x, pos.z)
-        if (surf2.y < pos.y - 3.3 && g.speed > 8) {
+        this.surface(g, pos.x, pos.z)
+        const surfY = this.surfY,
+          surfRoad = this.surfRoad
+        if (surfY < pos.y - 3.3 && g.speed > 8) {
           this.state = 'air'
           this.climb = -0.05
         } else {
-          pos.y = surf2.y + 1.28
+          pos.y = surfY + 1.28
           this.agl = 0
           this.vspeed = 0
-          this.pitch += (0.02 - this.pitch) * (1 - Math.exp(-h * 6))
+          this.pitch += (0.02 - this.pitch) * pitchK
           this.bank -= Math.sin(this.bank) * h * 4
-          const friction = surf2.road ? 0.35 : 1.6
+          const friction = surfRoad ? 0.35 : 1.6
           const accel =
             7.5 * this.throttle * (1 - v / 160) -
             0.0004 * v * v -
             friction -
-            (brake ? (surf2.road ? 4.5 : 2.5) : 0)
+            (brake ? (surfRoad ? 4.5 : 2.5) : 0)
           g.speed = clamp(v + accel * h, 0, 108)
           if (g.speed < 0.4 && this.throttle < 0.05) g.speed = 0
           const steer = rollIn + rudder
           g.yaw = wrap(g.yaw + steer * clamp(g.speed / 12, 0, 1) * 0.55 * h)
           pos.x = clamp(pos.x + Math.sin(g.yaw) * g.speed * h, -39980, 39980)
           pos.z = clamp(pos.z - Math.cos(g.yaw) * g.speed * h, -23980, 23980)
-          const ahead = this.surface(
-            g,
-            pos.x + Math.sin(g.yaw) * 3.6,
-            pos.z - Math.cos(g.yaw) * 3.6,
-          )
-          if (ahead.y > pos.y - 0.4 && g.speed > 6) this.crash(g, 'terrain', 0.9)
+          this.surface(g, pos.x + Math.sin(g.yaw) * 3.6, pos.z - Math.cos(g.yaw) * 3.6)
+          if (this.surfY > pos.y - 0.4 && g.speed > 6) this.crash(g, 'terrain', 0.9)
           if (this.buildingHit(g, pos.x + Math.sin(g.yaw) * 3.6, pos.y, pos.z - Math.cos(g.yaw) * 3.6))
             this.crash(g, g.speed > 12 ? 'building' : 'terrain', g.speed > 12 ? 1 : 0.7)
           if (g.speed > 28 && pitchIn > 0.35 && this.state === 'ground') {
@@ -530,16 +580,16 @@ export class Flight {
         }
       } else {
         // Crashed or ditched: slide, settle, controls dead.
-        g.speed *= Math.exp(-2.2 * h)
+        g.speed *= slideK
         if (g.speed < 0.3) g.speed = 0
         pos.x = clamp(pos.x + Math.sin(g.yaw) * g.speed * h, -39980, 39980)
         pos.z = clamp(pos.z - Math.cos(g.yaw) * g.speed * h, -23980, 23980)
-        const surf3 = this.surface(g, pos.x, pos.z)
-        const restY = this.state === 'ditched' ? 0.45 : surf3.y + 0.75
-        pos.y += (restY - pos.y) * (1 - Math.exp(-h * 3))
+        this.surface(g, pos.x, pos.z)
+        const restY = this.state === 'ditched' ? 0.45 : this.surfY + 0.75
+        pos.y += (restY - pos.y) * restK
         const restBank = this.state === 'ditched' ? 0.12 : (this.bank < 0 ? -1 : 1) * 1.05
-        this.bank += (restBank - this.bank) * (1 - Math.exp(-h * 2.5))
-        this.pitch += (-0.1 - this.pitch) * (1 - Math.exp(-h * 2.5))
+        this.bank += (restBank - this.bank) * settleK
+        this.pitch += (-0.1 - this.pitch) * settleK
         this.climb = 0
         this.vspeed = 0
         this.throttle = 0
@@ -606,7 +656,7 @@ export class Flight {
       const r =
         (this.state === 'crashed' ? Math.max(this.range, 24) : this.range) *
         Math.max(1, 0.93 / camera.aspect)
-      const desired = new T.Vector3(
+      const desired = this.camDesired.set(
         pos.x - Math.sin(yaw) * r * Math.cos(tilt),
         pos.y + r * Math.sin(tilt),
         pos.z + Math.cos(yaw) * r * Math.cos(tilt),
@@ -642,18 +692,20 @@ export class Flight {
         ? 50
         : 62 + clamp((g.speed - 31) / 60, 0, 1) * 14 + clamp(-this.vspeed / 25, 0, 1) * 6
     this.fov += (fovTarget - this.fov) * (dt === 0 ? 1 : 1 - Math.exp(-dt * 2.5))
-    camera.fov = this.fov
-    camera.near = 1
-    camera.updateProjectionMatrix()
+    // Guard on the camera's actual fov/near, not a cached copy: ground
+    // rewrites both on the same camera between flights.
+    if (Math.abs(this.fov - camera.fov) > 0.01 || camera.near !== 1) {
+      camera.fov = this.fov
+      camera.near = 1
+      camera.updateProjectionMatrix()
+    }
     camera.updateMatrixWorld()
-    Object.assign(p.view, {
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
-      distance: pos.y,
-      bearing: T.MathUtils.radToDeg(yaw),
-      tilt: T.MathUtils.radToDeg(tilt),
-    })
+    p.view.x = pos.x
+    p.view.y = pos.y
+    p.view.z = pos.z
+    p.view.distance = pos.y
+    p.view.bearing = yaw * (180 / Math.PI)
+    p.view.tilt = tilt * (180 / Math.PI)
     g.street =
       this.state === 'crashed'
         ? 'CRASHED — R recover · P road'

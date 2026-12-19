@@ -101,7 +101,14 @@ failures (network error, timeout, 5xx) retry twice with backoff; 4xx
 returns immediately so a missing tile degrades instead of hammering the
 host. Cached catalogue promises reset on reject, so one transient
 failure does not disable a subsystem for the session — the next caller
-retries. Production builds also register a runtime-caching service
+retries. In front of the network/service worker, `read()` (gzip bodies)
+and `fetchJson()` (raw text bodies) share in-flight de-duplication and a
+bounded in-memory LRU (24 MiB total, 4 MiB per item; raw and gzipped
+forms keyed separately). `read()` returns a private copy because
+consumers mutate their views in place; JSON is parsed per caller so no
+caller can mutate another's object graph; failures are never cached.
+`asset()` string resolution is likewise memoised, cleared at 1,024
+entries so minted paths cannot grow it without bound. Production builds also register a runtime-caching service
 worker (`public/sw.js`, from `src/main.ts` after load, scope = build
 base) so revisited tiles load from disk; registration is fire-and-forget
 and never blocks startup. Cache policy and the kill switch live in
@@ -124,7 +131,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards, bus shelters, planters, mailboxes, bike racks, gym bars, phone booths, kiosks; cone/fence/newspaper-box math kinds have no placed data yet): registry from collision/amenities/bodies, discard-capsule original hiding incl. instanced meshes, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
 | `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
 | `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
-| `data.ts` | Tile path helpers (`asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, fetch timeout/retry, elevation delta decode, building clearance filtering. |
+| `data.ts` | Tile path helpers (memoised `asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, in-flight de-duplication + 24 MiB body LRU, fetch timeout/retry, elevation delta decode, building clearance filtering. |
 | `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
 | `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
@@ -132,14 +139,14 @@ presence/no-stale, not duplicate-freedom — see above).
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
-| `fsr.ts` | FSR 1 spatial upscale pipeline: retained MSAA scene target, EASU upscale + RCAS sharpen present passes (`?fsr=0` disables). |
+| `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit and the EASU target is freed/not retained. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
-| `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. |
+| `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. Lazy chunk, loaded in parallel with world boot. |
 | `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement, horn/impact/near-miss stimulus bus, player-state snapshot for pedestrian reactions. |
 | `instances.ts` | Per-instance frustum/occlusion culling for instanced trees and parked cars, restored for other passes. |
 | `junctions.ts` | Junction corner fillets, curb offsets and corner construction from road strips. |
 | `lojas.ts` | Shop records: brand colours from names, storefront interior category selection. |
-| `main.ts` | Boot: construct World, expose `window.world`/`window.rio`, attach UI, fade loading card, register the service worker (production only). |
+| `main.ts` | Boot: start lazy `ui.ts`/`game.ts` imports in parallel with World construction/init, expose `window.world` immediately (`window.rio`/UI attach when chunks land), fade loading card, register the service worker (production only). |
 | `maracana.ts` | Modelled Maracanã stadium geometry and fitted pitch frame constants. |
 | `marina.ts` | Waterfront piers/breakwaters/boats/buoys from `marina.json`. |
 | `mesh.ts` | `Batch` geometry builder (position/tint/uv/fx) and `attach()` for packet draw ranges. |
@@ -148,14 +155,14 @@ presence/no-stale, not duplicate-freedom — see above).
 | `paving.ts` | Pavement builder: carriageway/sidewalk/curb/crossing geometry and terrain cut polygons. |
 | `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
 | `pedestrians.ts` | Animated instanced pedestrians: corridor steering, states, mapped crossings (signal/gap helpers from the walk graph module), groups/scenarios, trait/pose shader; publishes obstacle positions for traffic yielding. |
-| `perf.ts` | `?perf` instrumentation (lazy chunk): frame percentiles/hitches, long tasks, session log export, GPU timer queries, pass-disable flags. |
+| `perf.ts` | `?perf` instrumentation (lazy chunk, only with the flag): frame percentiles/hitches, long tasks, session log export incl. device details and first-vs-last-minute p95 thermal trend, GPU timer queries, pass-disable flags. |
 | `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry (KTX2/Basis variants with original-image fallback), sign/shop atlases. |
 | `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
 | `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |
 | `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
 | `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
 | `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
-| `resolution.ts` | Adaptive render-resolution controller driven by sustained frame cadence. |
+| `resolution.ts` | Fixed-1× resolution policy: render = output = 1 px/CSS px regardless of DPR/touch/size/cadence; explicit `?resolution=`/`?ratio=` override (0.5–2, `full` = 2) sets both equally, invalid values fall back to 1. |
 | `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
 | `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
 | `roof.ts` | Hip-roof eligibility/geometry decision for simple near-rectangular surveyed houses (decimetre integers). |
@@ -171,7 +178,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
 | `trees.ts` | Tree forms/LOD, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
-| `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. |
+| `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. Lazy chunk, loaded in parallel with world boot. |
 | `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
 | `visibility.ts` | Conservative angular wall-occlusion test for culling distant packets. |
@@ -195,12 +202,15 @@ World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
   scene target (`src/fsr.ts`, colour + depth kept between frames), which is
   then re-presented. The default framebuffer therefore needs neither MSAA
   nor `preserveDrawingBuffer` (both `false` in `src/world.ts`); MSAA lives
-  on the retained target, and presentation is FSR 1 EASU+RCAS upscale from
-  the dynamic render resolution (`?fsr=0` = bilinear blit, canvas tracks
-  the render ratio directly).
+  on the retained target, and presentation is a 1:1 blit to the canvas.
 - Paused with at least one frame drawn: the loop returns early.
-- Adaptive resolution samples sustained cadence and resizes the drawing
-  buffer (CSS/HUD size unchanged); a resize forces a full redraw.
+- Resolution is fixed 1× (one render and canvas pixel per CSS pixel);
+  DPR, touch, window area and frame cadence never change it, and a
+  DPR-only change with unchanged CSS size does not reallocate buffers.
+  The explicit `?resolution=<0.5–2>` override (`?ratio=` alias,
+  `?resolution=` wins, `full` = 2, invalid → 1) sets render and output
+  to the same ratio, so present stays a blit at every setting and FSR
+  EASU+RCAS never runs under the current policy.
 
 Auxiliary passes, each with its own camera/target and update policy:
 
@@ -210,7 +220,7 @@ Auxiliary passes, each with its own camera/target and update policy:
 | Water reflection | 768×448 (scaled) | ~650 ms coastal / 5.5 s inland, or on demand | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
 | Wet-road reflection | ≤640 px wide | Rain/clearing (`weather.y > 0.4`), ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
 | Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
-| Present | Canvas | Every presented frame | FSR 1 EASU upscale + RCAS sharpen from render to presentation resolution (`?fsr=0`: bilinear blit). HUD is DOM, always native resolution. |
+| Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. Sky time updates at 8 Hz (slower when slow) to drift clouds.
@@ -239,6 +249,24 @@ terrain precision, building band goals and street-mask loading are
 distance/altitude dependent; unload uses hysteresis (keep resident through
 small direction changes; evict only lower building bands first). Street
 masks load within 3.4 km (max 2 concurrent), colour tiles with fine terrain.
+
+Performance shape (output-preserving; no quality knobs): the frame and
+streaming paths favour removing redundant work over reducing content —
+pooled/scratch buffers instead of per-frame allocations (pedestrians,
+traffic, flight, ground, audio, UI, perf stats), spatial indexes instead
+of quadratic scans (breakables, paving), partial GPU uploads (populated
+prefixes; static pedestrian/traffic attributes only when a slot's
+occupant/style changes; no pedestrian re-stamp between 30 Hz ticks when
+nothing moved), cached gradients/geometries/static-pose queries,
+time-sliced GPU disposal on cell eviction, at most two concurrent
+colour-tile uploads, parallel cell fetches in the street worker, bulk
+reparenting on neighbourhood swap, integer-power shader terms as
+multiplications with light/cloud terms gated to contributing conditions,
+and suppressed no-op audio-parameter/DOM/resize writes. Boot splits
+lazy chunks (`ui.ts`, `game.ts` in parallel with world init; `perf.ts`
+only under `?perf`) off the entry chunk; the build targets ES2022
+without the modulepreload polyfill. None of this is a measured
+frame-rate claim — that needs a real-device `?perf` log.
 
 Failure degradation (by design — a missing layer must not blank the city):
 

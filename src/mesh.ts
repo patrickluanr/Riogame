@@ -58,9 +58,16 @@ export class Batch {
       idx = g.getIndex(),
       base = this.p.length / 3,
       tex = g.getAttribute('uv')
+    const r = (c >> 16) & 255,
+      g8 = (c >> 8) & 255,
+      b8 = c & 255
     for (let i = 0; i < pos.count; i++) {
       a.fromBufferAttribute(pos, i).applyMatrix4(mtx)
-      this.point(a.x, a.y, a.z, c, kind, tex.getX(i), tex.getY(i))
+      // Inlined point(): same arrays/order, no per-vertex call or re-split.
+      this.p.push(a.x, a.y, a.z)
+      this.rgb.push(r, g8, b8)
+      this.uv.push(tex.getX(i), tex.getY(i))
+      this.fx.push(kind, 0)
     }
     for (let i = 0; i < (idx?.count ?? pos.count); i++) this.ix.push(base + (idx?.getX(i) ?? i))
   }
@@ -127,6 +134,10 @@ export function attach(data: import('./packets').Packets, mat: T.Material, root:
     g.boundingBox = new T.Box3(new T.Vector3().fromArray(box), new T.Vector3().fromArray(box, 3))
     g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
     const mesh = new T.Mesh(g, mat)
+    // Packet geometry is baked in world space and never moves: skip the
+    // per-frame matrix compose/inverse Three would otherwise do per draw.
+    mesh.matrixAutoUpdate = false
+    mesh.updateMatrix()
     mesh.userData.bounds = g.boundingBox
     if (road) mesh.userData.pavement = true
     root.add(mesh)

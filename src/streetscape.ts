@@ -160,13 +160,19 @@ export class Streetscape extends StreetMap {
     const points: [number, number, number][] = []
     // retryable: reset-on-reject with negative-cache cooldown.
     const valid = await this.coverIds()
+    // Start every needed cell fetch before awaiting any: the cells
+    // were fetched strictly sequentially, so a cold neighbourhood
+    // paid one round trip per cell. Processing below stays in the
+    // original cell order, so point order is unchanged.
+    const jobs: { cell: CellRef; pixels: Promise<Uint8Array> }[] = []
     for (const cell of this.cells.values()) {
       if (Math.abs(cell.x + 1000 - x) > 1180 || Math.abs(cell.z + 1000 - z) > 1180 || !valid.has(cell.id))
         continue
-      let pixels = this.cover.get(cell.id)
-      if (pixels) {
+      const hit = this.cover.get(cell.id)
+      if (hit) {
         this.cover.delete(cell.id)
-        this.cover.set(cell.id, pixels)
+        this.cover.set(cell.id, hit)
+        jobs.push({ cell, pixels: Promise.resolve(hit) })
       } else {
         let pending = this.coverPending.get(cell.id)
         if (!pending) {
@@ -175,7 +181,12 @@ export class Streetscape extends StreetMap {
             .finally(() => this.coverPending.delete(cell.id))
           this.coverPending.set(cell.id, pending)
         }
-        pixels = await pending
+        jobs.push({ cell, pixels: pending })
+      }
+    }
+    for (const { cell, pixels: loading } of jobs) {
+      const pixels = await loading
+      if (!this.cover.has(cell.id)) {
         if (this.cover.size > 9) this.cover.delete(this.cover.keys().next().value!)
         this.cover.set(cell.id, pixels)
       }
@@ -229,9 +240,13 @@ export class Streetscape extends StreetMap {
       survey,
       shops,
       spaces,
-      obstacles: buildings.flatMap((list) =>
-        list.filter((f) => (f.x - x) ** 2 + (f.z - z) ** 2 < (f.radius + 353) ** 2),
-      ),
+      obstacles: (() => {
+        const out: Footprint[] = []
+        for (const list of buildings)
+          for (const f of list)
+            if ((f.x - x) ** 2 + (f.z - z) ** 2 < (f.radius + 353) ** 2) out.push(f)
+        return out
+      })(),
     }
   }
   build(
@@ -253,17 +268,17 @@ export class Streetscape extends StreetMap {
     const posts = new Map<Footprint, number>()
     let added = false
     for (const [u, v, name] of survey.nodes.near(x, z)) {
-      if (!name.startsWith('posto') || Math.hypot(x - u, z - v) > 254) continue
+      if (!name.startsWith('posto') || (x - u) ** 2 + (z - v) ** 2 > 254 ** 2) continue
       let best: Footprint | undefined
       for (const f of obstacles) {
-        if (f.radius > 8.6 || f.h < 4.9 || f.h > 11 || f.eave || Math.hypot(u - f.x, v - f.z) > 4.9) continue
+        if (f.radius > 8.6 || f.h < 4.9 || f.h > 11 || f.eave || (u - f.x) ** 2 + (v - f.z) ** 2 > 4.9 ** 2) continue
         if (!best || f.y + f.h > best.y + best.h) best = f
       }
       if (!best) {
         // Some Barra posts have OSM footprints and levels but no municipal
         // shell. Only fill an empty site. Do not stack either source.
         const record = survey.posts.find(
-          ([id, , ring]) => id === name && Math.hypot(ring[0] - u, ring[1] - v) < 24,
+          ([id, , ring]) => id === name && (ring[0] - u) ** 2 + (ring[1] - v) ** 2 < 24 ** 2,
         )
         if (!record) continue
         const [, levels, ring] = record
@@ -363,7 +378,7 @@ export class Streetscape extends StreetMap {
     const sites = spaces.nodes.near(x, z)
     // Keep the imperial palms in their surveyed rows at Jardim Botânico.
     for (const [px, pz, kind] of sites) {
-      if (kind !== 'imperial' || Math.hypot(x - px, z - pz) > 220 || !this.free(px, pz, 0.46)) continue
+      if (kind !== 'imperial' || (x - px) ** 2 + (z - pz) ** 2 > 220 ** 2 || !this.free(px, pz, 0.46)) continue
       const size = 0.93 + 0.15 * rng(Math.floor(px * 1537))()
       trees.push([px, ground(px, pz), pz, size, true, 107])
       this.register(px, pz, 0.39 * size)
@@ -371,7 +386,7 @@ export class Streetscape extends StreetMap {
     // Map fixtures have priority. Snap signal poles and bus shelters to the
     // correct side of the lane instead of placing them at the centerline.
     for (const [u, v, kind] of items) {
-      if (kind === 1 || Math.hypot(x - u, z - v) > 218) continue
+      if (kind === 1 || (x - u) ** 2 + (z - v) ** 2 > 218 ** 2) continue
       if (kind === 4) {
         if (this.free(u, v, 1.85)) streetTree(u, v, this.locate(u, v, false).ground, 0.81, false)
         continue
@@ -578,7 +593,7 @@ export class Streetscape extends StreetMap {
       }
     }
     for (const [u, v, k] of items) {
-      if ((k !== 1 && k !== 2) || Math.hypot(u - x, v - z) > 269) continue
+      if ((k !== 1 && k !== 2) || (u - x) ** 2 + (v - z) ** 2 > 269 ** 2) continue
       let dist = 6,
         axis: Strip | undefined,
         pos = 0
@@ -597,7 +612,7 @@ export class Streetscape extends StreetMap {
       if (!axis.road.one) post(list, pos, -1, k === 1 ? 5 : 6, k === 1 ? 12 : 22)
     }
     for (const [a, b, k] of survey.nodes.near(x, z)) {
-      if (Math.hypot(a - x, b - z) > 219 || !['lamp', 'bollard', 'post', 'cabinet'].includes(k)) continue
+      if ((a - x) ** 2 + (b - z) ** 2 > 219 ** 2 || !['lamp', 'bollard', 'post', 'cabinet'].includes(k)) continue
       const surface = this.locate(a, b, false)
       if (surface.ground < 0.18 || surface.nearest?.road.kind || surface.off < 0.23 || !this.free(a, b, 0.24))
         continue
@@ -635,7 +650,7 @@ export class Streetscape extends StreetMap {
         const first = Math.ceil((s.offset - offset) / step)
         for (let i = first; i * step + offset < s.offset + s.length; i++) {
           const d = i * step + offset - s.offset
-          if (Math.hypot(s.a + s.dx * d - x, s.b + s.dz * d - z) < 294) callback(d, i)
+          if ((s.a + s.dx * d - x) ** 2 + (s.b + s.dz * d - z) ** 2 < 294 ** 2) callback(d, i)
         }
       }
       if (r.kind < 0) {
@@ -684,7 +699,7 @@ export class Streetscape extends StreetMap {
             if (!walkWidth(s, side)) return
             const [px, pz] = at(s, d, side * (w + 0.58))
             if (!this.free(px, pz, 0.51, s) || !this.open(px, pz, 1.62) || crossing(px, pz, w + 4)) return
-            if (plates.some(([u, v, k]) => k === r.speedLimit && Math.hypot(u - px, v - pz) < 112)) return
+            if (plates.some(([u, v, k]) => k === r.speedLimit && (u - px) ** 2 + (v - pz) ** 2 < 112 ** 2)) return
             speedPlate(
               props,
               px,
@@ -729,7 +744,7 @@ export class Streetscape extends StreetMap {
             if ((r.noPark ?? 0) & (side > 0 ? 1 : 2) || !walkWidth(s, side) || r.tier === 0) return
             const dist = w + (beach ? 1.32 : sidewalk + 1.17)
             const [px, pz] = at(s, d, side * dist)
-            if (Math.hypot(x - px, z - pz) > 168 || crossing(px, pz, w + 5)) return
+            if ((x - px) ** 2 + (z - pz) ** 2 > 168 ** 2 || crossing(px, pz, w + 5)) return
             const direction = side === -1 && !r.one ? -1 : 1
             const canPark = [-1.45, 0, 1.45].every((t) => this.free(px + s.dx * t, pz + s.dz * t, 1.025, s))
             if (!canPark) return
@@ -755,7 +770,7 @@ export class Streetscape extends StreetMap {
           if (!walkWidth(s, side)) return
           const [px, pz] = at(s, d, side * (w + 0.63))
           if (
-            Math.hypot(px - x, pz - z) > 100 ||
+            (px - x) ** 2 + (pz - z) ** 2 > 100 ** 2 ||
             !this.free(px, pz, 0.59, s) ||
             !this.open(px, pz, 1.32) ||
             crossing(px, pz, w + 2)
@@ -794,7 +809,7 @@ export class Streetscape extends StreetMap {
         furnish(61, 17, (d, i) => {
           const [u, v] = at(s, d, -3.75)
           const h = ground(u, v)
-          if (h > 0.8 && this.free(u, v, 1.26, s) && Math.hypot(x - u, z - v) < 185) {
+          if (h > 0.8 && this.free(u, v, 1.26, s) && (x - u) ** 2 + (z - v) ** 2 < 185 ** 2) {
             carrinho(props, u, h, v, heading + Math.PI / 2, i % 2 === 0)
             this.registerBody(body(u, v, heading, 0.43, 0.79))
           }
@@ -815,7 +830,7 @@ export class Streetscape extends StreetMap {
           for (let j = 0; j < 3; j++) {
             const [px, pz] = at(s, d + gen() * 6, -13 - j * 7 - gen() * 5)
             const h = ground(px, pz)
-            if (h > 1.4 && Math.hypot(px - x, pz - z) < 170 && this.free(px, pz, 1.38)) {
+            if (h > 1.4 && (px - x) ** 2 + (pz - z) ** 2 < 170 ** 2 && this.free(px, pz, 1.38)) {
               parasol(props, px, h, pz, [0x1876b3, 0xeb472a, 0xf5a615, 0x3f975d][Math.floor(gen() * 4)])
               this.register(px, pz, 0.72)
             }
@@ -843,7 +858,9 @@ export class Streetscape extends StreetMap {
       names,
       signsKey: atlasKey(signs, signs.length),
       namesKey: atlasKey(
-        names.flatMap(([, , name, kind]) => [name, kind]),
+        (function* () {
+          for (const [, , name, kind] of names) yield* [name, kind]
+        })(),
         names.length,
       ),
       lights: this.lights,
@@ -898,7 +915,7 @@ export class Streetscape extends StreetMap {
         (slab || [5, 6, 7, 11].includes(f.profile ?? 0)) &&
         f.h < 18 &&
         seed % 13 < 7 &&
-        Math.hypot(f.x - cameraX, f.z - cameraZ) < 112
+        (f.x - cameraX) ** 2 + (f.z - cameraZ) ** 2 < 112 ** 2
       ) {
         // The central zone is reserved for tanks, racks or a laundry terrace.
         // Test the full mounting pad against courtyards and roof edges.

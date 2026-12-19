@@ -27,12 +27,12 @@ no network.
 | `tests/stream.mjs` | Viaduto Engenheiro Freyssinet deck heights stable across displaced terrain grids. |
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
-| `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
+| `tests/resolution.mjs` | Fixed-1× policy: default render/output = 1 across DPR/touch/size/cadence; explicit override sets both equally; invalid overrides fall back to 1. |
 | `tests/attractors.mjs` | Attractor registry, activity curves, density field. |
 | `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions, plus pure audio-parameter mappings (ambient levels, footsteps, horn, voice-cap planning). |
 | `tests/settings.mjs` | Settings/save parse, merge, migration, storage failure. |
 | `tests/walkGraph.mjs` | Sidewalk graph build, routing, crossing signal/gap logic. |
-| `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling. |
+| `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling, fixed-1× resolution defaults/override. |
 | `tests/basepath.mjs` | Subpath-hosting invariant: no root-absolute `/data/` or `/materials/` literals in `src/`; asset resolver + Pages build wiring. |
 | `tests/breakables.mjs` | Pure breakable-prop math (`src/breakableMath.ts`): specs, scrape/bend/break thresholds, graze immunity, prior-damage weakening, fall curve, spark/debris parameters. |
 | `tests/urban.mjs` | Contextual building tiles decode in height order (winding/holes/material IDs), parcel replacements, rotated-body collision, bridge profile breaks, sidewalk/control records, PARE traffic, instance-culling upload stability, pitched roofs. |
@@ -282,7 +282,7 @@ together, or leave both out. Do not simply delete `sw.js` from the
 deploy — a 404 on the update check leaves the old worker in control
 indefinitely.
 
-## Textures (KTX2), FSR upscale, perf params
+## Textures (KTX2), fixed-1× presentation, perf params
 
 Static textures (all of `public/materials/` plus `public/data/city.webp`
 and `surrounds.webp`) ship KTX2/Basis variants beside the originals,
@@ -303,23 +303,44 @@ WebP after 8 s so a hung transcoder cannot stall init). Re-run the script
 after replacing a source texture; a stale `.ktx2` is a visual bug, a
 missing one is only a memory regression.
 
-Presentation: the scene renders into a retained MSAA target at the
-dynamic render resolution and is upscaled to the canvas with FSR 1
-(EASU+RCAS, `src/fsr.ts`); `?fsr=0` disables the upscale (bilinear blit,
-canvas tracks render resolution). The retained target replaces
-`preserveDrawingBuffer` for water-only frames.
+Presentation: the scene renders into a retained MSAA target at fixed
+1× — one render and canvas pixel per CSS pixel, regardless of DPR,
+touch, window size or frame cadence; no dynamic scaling, no megapixel
+cap — and is presented with a 1:1 blit. The FSR 1 EASU+RCAS code
+(`src/fsr.ts`) remains, but render/output ratios are always equal under
+this policy, so no upscale/sharpening runs and the EASU target is not
+retained; `?fsr=0` is accepted and takes the same blit path. The
+retained target replaces `preserveDrawingBuffer` for water-only frames.
+A/B override: `?resolution=<0.5–2>` pins render and canvas to that
+ratio (`?ratio=` alias; `?resolution=` wins if both are present;
+`full` = 2×, not device DPR; invalid/out-of-range → 1×).
+
+Data/boot performance: `src/data.ts` de-duplicates in-flight
+`read()`/`fetchJson()` bodies and keeps a 24 MiB in-memory LRU
+(4 MiB/item; private copies out of `read()`, per-caller JSON parsing,
+failures uncached) in front of the service-worker cache above, and
+memoises `asset()` resolution (cleared at 1,024 entries). Boot lazy
+chunks: `src/ui.ts` and `src/game.ts` load in parallel with world
+construction/init and attach when ready (`window.rio` arrives with its
+chunk), `src/perf.ts` only under `?perf`; build target ES2022, no
+modulepreload polyfill. The wider perf pass is output-preserving work
+removal (pooling, spatial indexes, partial uploads, cached static
+queries, sliced disposal, bounded colour-tile load concurrency,
+parallel worker cell fetches, gated/multiplication shader terms,
+suppressed no-op writes) — see architecture.md. No measured
+frame-rate claim is made here; verify on a real device with `?perf`.
 
 Perf measurement: `?perf` lazy-loads `src/perf.ts` (frame percentiles/
 hitches, long tasks from a single entry type — `long-animation-frame`
 preferred over `longtask` so the same jank is not double-counted, no
 buffered backfill — 1 Hz session log with tap-to-copy JSON including
-world CPU buckets, scene render size and true render ratio, and GPU
+world CPU buckets, scene render size and true render ratio, device/
+connection details, a first-vs-last-minute p95 thermal trend, and GPU
 timer queries; draw counts in the overlay/export are last-pass
 (present) counts, not scene draws). Pass-disable A/B switches for
 measuring individual passes on a real device (they ride along with
-`?perf`): `?noShadow`, `?noMirror`, `?noWet`, and `?ratio=<0.5–2>`
-(or `?ratio=full`) to pin the render-resolution ratio — an alias of
-`?resolution=`, which wins if both are present. `?perf=0` disables.
+`?perf`): `?noShadow`, `?noMirror`, `?noWet`. Resolution A/B is the
+`?resolution=` override above (`?ratio=` alias). `?perf=0` disables.
 
 ## Performance constants (tune with evidence, not vibes)
 
@@ -332,7 +353,9 @@ measuring individual passes on a real device (they ride along with
 | Shadow map | 2048² (1536² narrow screens), radius 240–6600 m | World |
 | Reflection targets | water 768×448→≤900×650; wet ≤640 px wide | World |
 | Reflection cadence | water 650 ms coastal / 5.5 s inland; wet ~85 ms moving | World |
-| Render resolution | start 1.25× coarse-pointer, floor 0.75×, cap min(device, 2×, ~2.2 Mpx); FSR 1 upscale to presentation (`?fsr=0` off) | resolution controller / `src/fsr.ts` |
+| Render resolution | fixed 1× render + canvas per CSS pixel; override `?resolution=<0.5–2>`/`full`=2 (invalid → 1), render = output, 1:1 blit | `src/resolution.ts` / `src/fsr.ts` |
+| In-memory data cache | 24 MiB LRU, 4 MiB/item, in-flight de-duplication; `asset()` memo cleared at 1,024 entries | `src/data.ts` |
+| Colour-tile loads | max 2 concurrent (staggers texture uploads); GPU disposal drained in ~2 ms slices | `src/city.ts` |
 | Camera | fov 49 (62 portrait), near 1, far 145000 | World |
 | Cut-mask span / size | 798 m / 1024² | streetMask |
 | Signal cycle | 36 s, two phases | physical shader + World clock |

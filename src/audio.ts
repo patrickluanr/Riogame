@@ -17,7 +17,7 @@ export const engineGainFor = (throttle: number, flying: boolean) =>
   flying ? 0.05 + throttle * 0.16 : 0
 export const engineFilterFor = (throttle: number) => 400 + throttle * 1500
 export const windGainFor = (speed: number, active: boolean, crashed: boolean) =>
-  !active || crashed ? 0 : Math.min(0.22, (speed / 95) ** 2 * 0.22)
+  !active || crashed ? 0 : Math.min(0.22, ((speed / 95) * (speed / 95)) * 0.22)
 export const windFilterFor = (speed: number) => 400 + speed * 22
 export const hornGainFor = (stall: number, active: boolean, state: string) =>
   active && state === 'air' ? stall * 0.045 : 0
@@ -37,6 +37,8 @@ export interface AmbientEnv {
   /** Shop/commercial density 0..1; adds a low crowd murmur. */
   crowd?: number
 }
+
+const AMBIENT_NAMES = ['city', 'traffic', 'waves', 'rain', 'crowd'] as const
 
 export interface AmbientLevels {
   city: number
@@ -109,8 +111,10 @@ export function footstepParams(surface: FootSurface, speed: number): FootstepPar
   const base = FOOTSTEP_BASE[surface] ?? FOOTSTEP_BASE.unspecified
   const effort = clamp01(Math.abs(speed) / 3) // walk 1.4 m/s .. jog 3+
   return {
-    ...base,
+    duration: base.duration,
+    filterType: base.filterType,
     frequency: base.frequency * (0.9 + effort * 0.35),
+    q: base.q,
     gain: 0.05 + effort * 0.13,
   }
 }
@@ -158,6 +162,9 @@ export function passByParams(speed: number, distance: number): PassByParams {
   }
 }
 
+const CAR_HORN_FREQUENCIES: readonly number[] = [392, 494]
+const MOTO_HORN_FREQUENCIES: readonly number[] = [587]
+
 export interface HornParams {
   frequencies: readonly number[]
   gain: number
@@ -168,7 +175,7 @@ export function hornParams(kind: 'car' | 'moto', distance: number, duration = 0.
   const d = Math.max(1, distance)
   return {
     // Dual-tone car horn vs single higher moto buzzer.
-    frequencies: kind === 'car' ? [392, 494] : [587],
+    frequencies: kind === 'car' ? CAR_HORN_FREQUENCIES : MOTO_HORN_FREQUENCIES,
     gain: Math.min(0.22, (7 / d) ** 1.3 * 0.22),
     duration: Math.max(0.08, Math.min(1.2, duration)),
   }
@@ -253,6 +260,8 @@ export interface AudioVolumes {
 }
 
 type BusName = 'ambience' | 'sfx' | 'voice' | 'flight'
+const VOLUME_KEYS = ['master', 'ambience', 'sfx', 'voice', 'flight'] as const
+const BUS_NAMES = ['ambience', 'sfx', 'voice', 'flight'] as const
 
 interface Voice {
   startedAt: number
@@ -355,15 +364,23 @@ export class AudioEngine {
   }
 
   setVolumes(volumes: AudioVolumes) {
-    for (const key of Object.keys(volumes) as (keyof AudioVolumes)[]) {
+    // Slider drags fire this per input event via the settings store;
+    // only touch AudioParams whose value actually changed.
+    let masterChanged = false
+    for (const key of VOLUME_KEYS) {
       const value = volumes[key]
-      if (value !== undefined) this.volumes[key] = clamp01(value)
+      if (value === undefined) continue
+      const next = clamp01(value)
+      if (next === this.volumes[key]) continue
+      this.volumes[key] = next
+      if (key === 'master') masterChanged = true
+      else {
+        const node = this.buses[key]
+        if (node) this.applyGain(node.gain, next)
+      }
     }
-    if (this.master) this.applyGain(this.master.gain, this.muted ? 0 : this.volumes.master)
-    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const) {
-      const node = this.buses[bus]
-      if (node) this.applyGain(node.gain, this.volumes[bus])
-    }
+    if (masterChanged && this.master)
+      this.applyGain(this.master.gain, this.muted ? 0 : this.volumes.master)
   }
 
   setPaused(paused: boolean) {
@@ -407,7 +424,7 @@ export class AudioEngine {
     this.master = ctx.createGain()
     this.master.gain.value = this.muted ? 0 : this.volumes.master
     this.master.connect(comp)
-    for (const bus of ['ambience', 'sfx', 'voice', 'flight'] as const) {
+    for (const bus of BUS_NAMES) {
       const gain = ctx.createGain()
       gain.gain.value = this.volumes[bus]
       gain.connect(this.master)
@@ -432,12 +449,15 @@ export class AudioEngine {
   protected allocateVoice(stop: () => void, duration = 1, cleanup: () => void = () => {}): () => void {
     if (!this.ctx) return () => {}
     const now = this.ctx.currentTime
-    // Prune finished voices, disconnecting any whose onended was missed.
-    this.voices = this.voices.filter((v) => {
-      if (v.endsAt > now) return true
-      this.releaseVoice(v)
-      return false
-    })
+    // Prune finished voices in place, disconnecting any whose onended
+    // was missed. (filter() allocated a fresh array per one-shot.)
+    let kept = 0
+    for (let i = 0; i < this.voices.length; i++) {
+      const v = this.voices[i]
+      if (v.endsAt > now) this.voices[kept++] = v
+      else this.releaseVoice(v)
+    }
+    this.voices.length = kept
     const steal = planVoiceAt(this.voices, now)
     if (steal !== null && steal >= 0) {
       const victim = this.voices[steal]
@@ -518,13 +538,19 @@ export class AudioEngine {
     f.frequency.setValueAtTime(Math.max(40, from), t)
     f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + duration)
     const g = ctx.createGain()
-    g.gain.setValueAtTime(gain, t)
+    // A centred burst needs no StereoPanner node (one less node per
+    // one-shot), but the panner is equal-power: pan 0 sends 0.707 to
+    // each channel, while a direct mono feed sends 1.0 to each.
+    // Scale centred bursts by SQRT1_2 so loudness matches panned ones.
+    g.gain.setValueAtTime(pan ? gain : gain * Math.SQRT1_2, t)
     g.gain.exponentialRampToValueAtTime(0.001, t + duration)
-    const out = this.panner(pan)
+    const out = pan ? this.panner(pan) : undefined
     src.connect(f)
     f.connect(g)
-    g.connect(out)
-    out.connect(this.buses[bus])
+    if (out) {
+      g.connect(out)
+      out.connect(this.buses[bus])
+    } else g.connect(this.buses[bus])
     const offset = (((offsetSeed * 0.6180339887) % 1) + 1) % 1
     src.start(t, offset * 1.5)
     src.stop(t + duration + 0.05)
@@ -537,7 +563,7 @@ export class AudioEngine {
         }
       },
       duration + 0.05,
-      () => this.disconnectAll([src, f, g, out]),
+      () => this.disconnectAll(out ? [src, f, g, out] : [src, f, g]),
     )
   }
 }
@@ -550,6 +576,18 @@ export class FlightAudio extends AudioEngine {
   private windFilter?: BiquadFilterNode
   private hornGain?: GainNode
   private lastState = ''
+  // Last targets sent to continuous flight params. update() runs per
+  // frame; re-sending an unchanged setTargetAtTime only queues redundant
+  // automation events on the audio thread. Gain deadbands still let a
+  // final exact zero through, so a source never hums under the band.
+  private sent = {
+    fire: -1,
+    engineGain: -1,
+    engineFilter: -1,
+    windGain: -1,
+    windFilter: -1,
+    hornGain: -1,
+  }
   // Ambient bed continuous sources, one gain per layer.
   private bed: Partial<Record<keyof AmbientLevels, GainNode>> = {}
 
@@ -685,13 +723,24 @@ export class FlightAudio extends AudioEngine {
   }
 
   private bedLfo: Partial<Record<keyof AmbientLevels, { depth: GainNode; fraction: number }>> = {}
+  private bedLevels: AmbientLevels = { city: -1, traffic: -1, waves: -1, rain: -1, crowd: -1 }
 
   /** Drive the ambient bed; call ~4 Hz or on context change, not per frame. */
   updateAmbient(env: AmbientEnv) {
     if (!this.running) return
     const levels = ambientLevels(env)
     const t = this.ctx!.currentTime
-    for (const name of Object.keys(levels) as (keyof AmbientLevels)[]) {
+    for (const name of AMBIENT_NAMES) {
+      // Skip inaudible deltas: setTargetAtTime queues an automation
+      // event per call even when the target is unchanged. Exception:
+      // a final exact zero always goes out, or a layer last sent at
+      // e.g. 0.0004 would hum forever under the deadband.
+      if (
+        Math.abs(levels[name] - this.bedLevels[name]) < 0.0005 &&
+        !(levels[name] === 0 && this.bedLevels[name] !== 0)
+      )
+        continue
+      this.bedLevels[name] = levels[name]
       this.bed[name]?.gain.setTargetAtTime(levels[name], t, 0.8)
       const lfo = this.bedLfo[name]
       if (lfo) lfo.depth.gain.setTargetAtTime(levels[name] * lfo.fraction, t, 0.8)
@@ -772,17 +821,21 @@ export class FlightAudio extends AudioEngine {
     const ctx = this.ctx,
       t = ctx.currentTime
     const g = ctx.createGain()
+    // Centred (no panner node): SQRT1_2 to match equal-power pan 0.
+    const peak = pan ? p.gain : p.gain * Math.SQRT1_2
     g.gain.setValueAtTime(0.001, t)
-    g.gain.exponentialRampToValueAtTime(p.gain, t + 0.02)
-    g.gain.setValueAtTime(p.gain, t + Math.max(0.03, p.duration - 0.05))
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.02)
+    g.gain.setValueAtTime(peak, t + Math.max(0.03, p.duration - 0.05))
     g.gain.exponentialRampToValueAtTime(0.001, t + p.duration)
     const filter = ctx.createBiquadFilter()
     filter.type = 'lowpass'
     filter.frequency.value = kind === 'car' ? 2200 : 3200
-    const out = this.panner(pan)
+    const out = pan ? this.panner(pan) : undefined
     filter.connect(g)
-    g.connect(out)
-    out.connect(this.buses.sfx!)
+    if (out) {
+      g.connect(out)
+      out.connect(this.buses.sfx!)
+    } else g.connect(this.buses.sfx!)
     const oscs = p.frequencies.map((frequency) => {
       const o = ctx.createOscillator()
       o.type = 'sawtooth'
@@ -805,7 +858,7 @@ export class FlightAudio extends AudioEngine {
           }
       },
       p.duration + 0.05,
-      () => this.disconnectAll([...oscs, filter, g, out]),
+      () => this.disconnectAll(out ? [...oscs, filter, g, out] : [...oscs, filter, g]),
     )
     for (const o of oscs) o.onended = release
   }
@@ -825,18 +878,22 @@ export class FlightAudio extends AudioEngine {
     formant.Q.value = 1.4
     const g = ctx.createGain()
     g.gain.value = 0
-    const out = this.panner(pan)
+    const out = pan ? this.panner(pan) : undefined
     osc.connect(formant)
     formant.connect(g)
-    g.connect(out)
-    out.connect(this.buses.voice!)
+    if (out) {
+      g.connect(out)
+      out.connect(this.buses.voice!)
+    } else g.connect(this.buses.voice!)
+    // Centred (no panner node): SQRT1_2 to match equal-power pan 0.
+    const peak = pan ? p.gain : p.gain * Math.SQRT1_2
     const step = p.duration / p.syllables
     for (let i = 0; i < p.syllables; i++) {
       const at = t + i * step
       const pitch = p.baseFrequency * (1 + (p.contour - 1) * (i / Math.max(1, p.syllables - 1)))
       osc.frequency.setValueAtTime(pitch, at)
       g.gain.setValueAtTime(0.001, at)
-      g.gain.exponentialRampToValueAtTime(p.gain, at + step * 0.35)
+      g.gain.exponentialRampToValueAtTime(peak, at + step * 0.35)
       g.gain.exponentialRampToValueAtTime(0.001, at + step * 0.95)
     }
     osc.start(t)
@@ -850,7 +907,7 @@ export class FlightAudio extends AudioEngine {
         }
       },
       p.duration + 0.05,
-      () => this.disconnectAll([osc, formant, g, out]),
+      () => this.disconnectAll(out ? [osc, formant, g, out] : [osc, formant, g]),
     )
   }
 
@@ -886,19 +943,23 @@ export class FlightAudio extends AudioEngine {
     filter.frequency.value = 2400
     filter.Q.value = 0.9
     const g = ctx.createGain()
+    // Centred (no panner node): SQRT1_2 to match equal-power pan 0.
+    const peak = pan ? 0.055 : 0.055 * Math.SQRT1_2
     // Gated pulses: arc strikes, drops, restrikes.
     g.gain.setValueAtTime(0.001, t)
     for (let i = 0; i < 4; i++) {
       const at = t + i * 0.11
-      g.gain.exponentialRampToValueAtTime(0.055, at + 0.015)
+      g.gain.exponentialRampToValueAtTime(peak, at + 0.015)
       g.gain.exponentialRampToValueAtTime(0.004, at + 0.09)
     }
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.5)
-    const out = this.panner(pan)
+    const out = pan ? this.panner(pan) : undefined
     osc.connect(filter)
     filter.connect(g)
-    g.connect(out)
-    out.connect(this.buses.sfx!)
+    if (out) {
+      g.connect(out)
+      out.connect(this.buses.sfx!)
+    } else g.connect(this.buses.sfx!)
     osc.start(t)
     osc.stop(t + 0.55)
     osc.onended = this.allocateVoice(
@@ -910,7 +971,7 @@ export class FlightAudio extends AudioEngine {
         }
       },
       0.55,
-      () => this.disconnectAll([osc, filter, g, out]),
+      () => this.disconnectAll(out ? [osc, filter, g, out] : [osc, filter, g]),
     )
     this.noiseBurst('sfx', 0.4, 'highpass', 5000, 7000, 0.03, 0.8, pan, seed + 23)
   }
@@ -921,6 +982,9 @@ export class FlightAudio extends AudioEngine {
   // the integrator drives it via updateAmbient().
   silence() {
     this.lastState = ''
+    // Gains are forced to 0 below; forget cached targets so the next
+    // flying update() re-sends them instead of assuming they stuck.
+    this.sent.engineGain = this.sent.windGain = this.sent.hornGain = -1
     if (!this.ctx) return
     const t = this.ctx.currentTime
     this.engineGain?.gain.setTargetAtTime(0, t, 0.03)
@@ -945,13 +1009,39 @@ export class FlightAudio extends AudioEngine {
     const flying = active && state !== 'crashed' && state !== 'ditched'
     const rpm = engineRpm(throttle, flying)
     const fire = firingFrequency(rpm)
-    for (const { osc, mult } of this.osc)
-      osc.frequency.setTargetAtTime(mult ? Math.max(20, fire * mult) : Math.max(5, fire), t, tc)
-    this.engineGain?.gain.setTargetAtTime(engineGainFor(throttle, flying), t, tc)
-    this.engineFilter?.frequency.setTargetAtTime(engineFilterFor(throttle), t, tc)
-    this.windGain?.gain.setTargetAtTime(windGainFor(speed, active, state === 'crashed'), t, tc)
-    this.windFilter?.frequency.setTargetAtTime(windFilterFor(speed), t, tc)
-    this.hornGain?.gain.setTargetAtTime(hornGainFor(stall, active, state), t, 0.03)
+    const sent = this.sent
+    if (Math.abs(fire - sent.fire) > 0.25) {
+      sent.fire = fire
+      for (let i = 0; i < this.osc.length; i++) {
+        const { osc, mult } = this.osc[i]
+        osc.frequency.setTargetAtTime(mult ? Math.max(20, fire * mult) : Math.max(5, fire), t, tc)
+      }
+    }
+    const engineGain = engineGainFor(throttle, flying)
+    if (Math.abs(engineGain - sent.engineGain) > 0.001 || (engineGain === 0 && sent.engineGain !== 0)) {
+      sent.engineGain = engineGain
+      this.engineGain?.gain.setTargetAtTime(engineGain, t, tc)
+    }
+    const engineFilter = engineFilterFor(throttle)
+    if (Math.abs(engineFilter - sent.engineFilter) > 2) {
+      sent.engineFilter = engineFilter
+      this.engineFilter?.frequency.setTargetAtTime(engineFilter, t, tc)
+    }
+    const windGain = windGainFor(speed, active, state === 'crashed')
+    if (Math.abs(windGain - sent.windGain) > 0.001 || (windGain === 0 && sent.windGain !== 0)) {
+      sent.windGain = windGain
+      this.windGain?.gain.setTargetAtTime(windGain, t, tc)
+    }
+    const windFilter = windFilterFor(speed)
+    if (Math.abs(windFilter - sent.windFilter) > 2) {
+      sent.windFilter = windFilter
+      this.windFilter?.frequency.setTargetAtTime(windFilter, t, tc)
+    }
+    const hornGain = hornGainFor(stall, active, state)
+    if (Math.abs(hornGain - sent.hornGain) > 0.001 || (hornGain === 0 && sent.hornGain !== 0)) {
+      sent.hornGain = hornGain
+      this.hornGain?.gain.setTargetAtTime(hornGain, t, 0.03)
+    }
     if (state !== this.lastState) {
       if (state === 'crashed') this.burst(0.9, 3800, 110, 0.55)
       else if (state === 'ditched') this.burst(1.2, 1400, 350, 0.3, 'bandpass')

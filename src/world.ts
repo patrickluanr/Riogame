@@ -267,7 +267,13 @@ export class World {
       renderBuffer: [this.fsr.sceneTarget.width, this.fsr.sceneTarget.height],
       renderRatio: this.resolution.ratio,
       outputRatio: this.resolution.output,
-      fsrEnabled: this.fsr.enabled,
+      // Truthful present mode: at the fixed 1x (render == output) the
+      // present pass is a plain blit, not FSR, whatever the pipeline's
+      // enabled flag says. Mirror present()'s upscale threshold.
+      fsrEnabled:
+        this.fsr.enabled &&
+        (this.renderer.domElement.width > this.fsr.sceneTarget.width * 1.02 ||
+          this.renderer.domElement.height > this.fsr.sceneTarget.height * 1.02),
       // renderer.info describes the last (present) pass, not the scene.
       lastPassDrawCalls: this.renderer.info.render.calls,
       lastPassTriangles: this.renderer.info.render.triangles,
@@ -313,11 +319,10 @@ export class World {
     this.perfCounts = {}
   }
   private deviceRatio = 0
-  private fullFrame = false
-  // Scene renders into this pipeline's MSAA target at the dynamic render
-  // resolution and is presented to the canvas with FSR 1 EASU+RCAS
-  // (?fsr=0 disables the upscale, leaving a bilinear blit). The retained
-  // target replaces preserveDrawingBuffer for water-only frames.
+  // Scene renders into this pipeline's MSAA target at fixed 1x CSS
+  // resolution (unless ?resolution= overrides it) and is presented to
+  // the canvas with a 1:1 blit. The retained target replaces
+  // preserveDrawingBuffer for water-only frames.
   private fsr: FsrPipeline
   constructor(el: HTMLCanvasElement) {
     // Display-referred custom shaders throughout: no tone mapping, output
@@ -417,10 +422,17 @@ export class World {
     void this.loadAttractors()
     const params = new URLSearchParams(location.search)
     // ?ratio= is the perf A/B spelling of ?resolution= (same fixed
-    // render-ratio override); ?resolution= wins if both are present.
-    const fixed = params.get('resolution') ?? params.get('ratio')
-    const ratio = fixed === 'full' ? 2 : Number(fixed)
-    this.resolution = new RenderResolution(ratio >= 0.5 && ratio <= 2 ? ratio : undefined)
+    // render-ratio override); a valid ?resolution= wins, an invalid
+    // one (banana, empty, out of range) falls back to ?ratio= instead
+    // of silently pinning 1x, and no valid override means fixed 1x.
+    const parseRatio = (raw: string | null) => {
+      if (raw === 'full') return 2
+      const value = raw === null || raw.trim() === '' ? NaN : Number(raw)
+      return value >= 0.5 && value <= 2 ? value : undefined
+    }
+    this.resolution = new RenderResolution(
+      parseRatio(params.get('resolution')) ?? parseRatio(params.get('ratio')),
+    )
     const climate = params.get('weather'),
       time = params.get('time')
     if (climate && Object.hasOwn(climates, climate)) this.setWeather(climate as Weather)
@@ -541,8 +553,13 @@ export class World {
     const w = el.clientWidth || innerWidth,
       h = el.clientHeight || innerHeight
     if (!w || !h) return
-    if (!force && w === this.viewWidth && h === this.viewHeight && window.devicePixelRatio === this.deviceRatio)
+    // DPR is not an input to fixed-1x rendering. A DPR-only change
+    // (browser zoom, moving between displays) must not reallocate the
+    // canvas/scene targets or force a redraw when CSS size is unchanged.
+    if (!force && w === this.viewWidth && h === this.viewHeight) {
+      this.deviceRatio = window.devicePixelRatio
       return
+    }
     this.viewWidth = w
     this.viewHeight = h
     const fov = w / h < 0.86 ? 62 : 49,
@@ -552,21 +569,10 @@ export class World {
       this.camera.aspect = aspect
       this.camera.updateProjectionMatrix()
     }
-    if (this.deviceRatio !== window.devicePixelRatio) {
-      this.deviceRatio = window.devicePixelRatio
-      this.resolution.configure(
-        this.deviceRatio,
-        matchMedia('(pointer: coarse)').matches,
-        this.slow,
-        w,
-        h,
-      )
-    } else {
-      // Window size feeds the megapixel cap; re-budget without losing
-      // the ratio the dynamic sampler converged to.
-      this.resolution.rebudget(w, h)
-    }
-    this.resolution.reset()
+    this.deviceRatio = window.devicePixelRatio
+    // Retained API call documents the boundary; fixed 1x ignores DPR,
+    // touch, software rendering, and CSS area by design.
+    this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow, w, h)
     this.resizeMainBuffer()
     const wetScale = Math.min(1, 640 / Math.max(w, h))
     const wetW = Math.round(w * wetScale),
@@ -579,15 +585,18 @@ export class World {
       this.mirror.setSize(mirrorW, mirrorH)
     this.dirty = this.redraw = true
   }
+  private mainBufferKey = ''
   private resizeMainBuffer() {
-    // Canvas backing store is presentation resolution; the scene target
-    // is the dynamic render resolution the FSR passes upscale from.
-    // With FSR disabled the canvas tracks the render ratio directly
-    // (the pre-FSR behaviour, plus a bilinear blit from the target).
+    // Render and output ratios are identical (1 by default), so scene
+    // target and canvas have the same pixel size and present is a blit.
+    // Guard the whole operation: setDrawingBufferSize can clear/realloc
+    // the default framebuffer even when called with unchanged values.
     const w = this.viewWidth || innerWidth,
       h = this.viewHeight || innerHeight
-    const outputRatio = this.fsr.enabled ? this.resolution.output : this.resolution.ratio
-    this.renderer.setDrawingBufferSize(w, h, outputRatio)
+    const key = `${w}x${h}@${this.resolution.ratio}`
+    if (key === this.mainBufferKey) return
+    this.mainBufferKey = key
+    this.renderer.setDrawingBufferSize(w, h, this.resolution.output)
     const renderWidth = Math.max(2, Math.round(w * this.resolution.ratio)),
       renderHeight = Math.max(2, Math.round(h * this.resolution.ratio))
     this.fsr.resize(
@@ -988,7 +997,6 @@ export class World {
     if (this.pilot.paused && this.frames) {
       this.pilot.ground.setHorn(false)
       this.stimuli.length = 0
-      this.fullFrame = false
       this.resolution.reset()
       // Drop partial perf accumulators so the first post-pause average
       // is not skewed by pilot marks gathered while paused.
@@ -1223,15 +1231,6 @@ export class World {
       this.uniforms.wetPlane.value = -1000
     }
     if (now * 0.001 - this.uniforms.skySeconds.value > (this.slow ? 0.6 : 0.125)) this.redraw = true
-    const full = change || this.redraw
-    const continuous = full && this.fullFrame && !document.hidden
-    if (this.resolution.sample(now, continuous)) {
-      this.resizeMainBuffer()
-      // Resizing clears the retained scene target. Redraw the city and
-      // depth together before the water-only path can reuse them.
-      this.redraw = true
-    }
-    this.fullFrame = full && !document.hidden
     if (change || this.redraw || now - this.lastFrame > (this.slow ? 400 : 32)) {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001
