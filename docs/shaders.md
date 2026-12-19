@@ -121,8 +121,11 @@ check both sides.
 - A few CPU-side instance colours use `setHex(..., LinearSRGBColorSpace)`
   (traffic/vehicle/marina) to match the authored palette — follow the local
   convention of the file you touch; do not bulk-convert.
-- Renderer: MSAA (`antialias: true`), `preserveDrawingBuffer: true`
-  (render-on-demand water-only frames reuse colour+depth). No
+- Renderer: canvas `antialias: false`, `preserveDrawingBuffer: false`
+  (`src/world.ts`). The scene renders into a retained MSAA target
+  (`src/fsr.ts`) presented with FSR 1 EASU+RCAS upscale (`?fsr=0`
+  disables); the retained target's colour+depth is what water-only frames
+  redraw over. Do not re-enable preserve/MSAA on the canvas. No
   `toneMapping`/`outputColorSpace` overrides — leave defaults untouched.
 
 ## Mask channel packing
@@ -153,6 +156,7 @@ swap casually.
 | `fx` | vec2 | `Batch` kind/tag → material selection in physical/foliage shaders (kind = surface class, tag = variant/seed data; glass quads pack aperture via `showroom.ts: aperture()`). |
 | `metrics`, `axis` | vec3, vec2 | Building worker → `vertex` under `BUILDINGS`: decimetre dims/type unpacked to `dim`, flat `direction`, `variant`. Details geometry supplies zeroed `axis`. |
 | `bindPart`, `complexion`, `topColor`, `pantsColor`, `hairColor`, `legs`, `motion` | vec2/vec3×4/vec4×2 | Pedestrian instancing → skinned vertex shader. |
+| `traits`, `pose` | vec4×2 | Pedestrian instancing → vertex/fragment: traits = seed, age (−1 child … 1 elderly), body morph, clothing context; pose = sit blend, activity mode, head yaw, forward lean. Morphs/stoop/head-scale are pure functions of `traits`. |
 | `temperature` | float | Lamp points (warm/cool) in environment shader. |
 | Instanced attributes | — | Trees/parked cars/pedestrians use `InstancedMesh` matrices + instance colour; culling packs visible subsets (see architecture). |
 
@@ -175,6 +179,29 @@ width × 32, height × 64 and a stable finish byte. The material tag holds the
 business category. The shader can swap in alternate artwork for categories
 0–15 independently of fixture orientation. All four atlases use top-left
 row-major order with inset UVs to avoid mip bleed.
+
+## Breakables discard injection
+
+Street props are merged Batch packets, not instances, so a broken prop's
+original cannot be scaled to zero. `src/breakables.ts` clones the props
+material and injects a capsule discard into its fragment shader: fragments
+inside any active capsule (`brokenSegA[i]`/`brokenSegB[i]` vec4 uniform
+arrays, segment endpoints + radius) are discarded, leaving a stump while a
+pooled replica mesh animates the fall. Rules learned the hard way:
+
+- The uniform **declarations** must be injected with the discard code,
+  before `void main(){`. Shipping the loop without declarations failed
+  compilation and made every prop packet vanish after the first damage,
+  while telemetry still reported hiding as active.
+- Guard the injection shape (world-space `P` varying present, no existing
+  `brokenSegA`) and record `materialFailed` honestly; telemetry
+  `hideOriginals` is true only with a live material.
+- The shadow pass uses an override material, so a fallen prop may still
+  cast a standing shadow until the street tile rebuilds. Known limit,
+  documented in README.
+- Verify in browser after the first break: zero shader console errors and
+  neighbouring props still rendering. See
+  [agent-playbook.md](agent-playbook.md).
 
 ## Defines
 

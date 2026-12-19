@@ -2,6 +2,44 @@
 
 A browser-based street driving and walking game set in geographically registered Rio de Janeiro. The scene uses Three.js and WebGL 2. Terrain tiles, building geometry, map layers, names, materials and fonts are bundled in the project. Running the app uses no remote tile service, API token or account.
 
+## AI-agent quickstart (read this first)
+
+You are in a Three.js/WebGL 2 browser game of geographically registered
+Rio de Janeiro. No backend, no remote tiles, no API tokens: terrain,
+~2.28M building polygons, streets, names, materials and fonts are bundled
+under `public/` (~251 MB) and streamed by 2 km tile. Entry point is
+`index.html` → `src/main.ts`; the public integration API is `window.rio`
+(`src/game.ts`); the frame loop/renderer is `src/world.ts`.
+
+Reading order for a new agent (10 minutes, in this order):
+
+1. [AGENTS.md](AGENTS.md) — commands, repo map, coordinates, invariants
+   that break the game silently, deployment contract. **Mandatory.**
+2. This README — controls, `window.rio` API, data layout, limits.
+3. [docs/architecture.md](docs/architecture.md) — every `src/*.ts` module
+   in one line, frame loop, streaming. Find your module here before editing.
+4. Topic docs as needed: [docs/shaders.md](docs/shaders.md) (GLSL, colour
+   pipeline, uniforms), [docs/data-pipeline.md](docs/data-pipeline.md)
+   (generated assets — never hand-edit `public/data/**` or
+   `public/materials/**`), [docs/testing-deployment.md](docs/testing-deployment.md)
+   (test tiers, browser probes, hosting/Pages/service worker),
+   [DATA.md](DATA.md) (provenance and licences).
+
+Rules that save you a broken build:
+
+- Node 24 exactly (`package.json` engines `24.x`, `.nvmrc`); run every
+  command from the repo root. `npm ci`, never `npm install`, unless you are
+  deliberately changing dependencies.
+- Determinism: no `Math.random` for world content (zero uses in `src/`);
+  seeded RNG/hash only, so streamed rebuilds are identical.
+- Strict TypeScript, no `any`; `tsc --noEmit` must stay clean.
+- Runtime asset URLs go through `asset()`/`read()`/`fetchJson()` in
+  `src/data.ts` (base-path + version stamp); never hard-code `/data/…`.
+- Verify in tiers, cheapest first (table below), and say plainly what you
+  could not verify — SwiftShader browser checks are interaction/geometry
+  evidence, never frame-rate or thermal evidence. Real-device behaviour
+  needs a real phone.
+
 ## Start the app
 
 Use Node.js 24 and npm. Run these commands in the directory containing package.json.
@@ -11,6 +49,24 @@ npm ci
 npm test
 npm run dev
 ```
+
+| Command | What it does | Expected result / typical duration* |
+| --- | --- | --- |
+| `npm ci` | Install exact deps from the lockfile | Clean install, no audit fix prompts needed; ~10–60 s with warm cache |
+| `npm run check:docs` | Docs links/paths/module-table/npm-script consistency (`scripts/checkDocs.mjs`) | `check:docs OK (8 docs, …)` in under a second; failures print `file:line: message` |
+| `npm test` | `check:docs` + `tsc --noEmit` (strict, no `any`) + Node suites `tests/*.mjs` | All suites pass (`fail 0`); ~30 s–2 min depending on machine — the geometry/data suites read the packaged snapshot |
+| `node --experimental-transform-types tests/controls.js` | Vehicle/flight controls, tree LODs, storefront simulation (not in `npm test`) | Pass line, no assertion output; ~1 min |
+| `node --experimental-transform-types tests/districts.js` | Streams 16 neighbourhoods, mesh/spawn/road checks (not in `npm test`, not in CI) | Pass line; ~2–3 min |
+| `npm run dev` | Vite dev server on `0.0.0.0:3000` | Serves the game; first street load streams tiles, then Avenida Atlântica |
+| `npm run build` | Type-check + Vite build to `dist/` (base `/`) | `✓ built in …`; `dist/` ~251 MB, mostly bundled data |
+| `npm run build:pages` | Same, base `/Riogame/` for GitHub Pages | `dist/index.html` references `/Riogame/assets/…` |
+| `npm run preview` | Serve `dist/` on `0.0.0.0:3000` | Production build locally; service worker registers (dev never does) |
+
+\* Durations are order-of-magnitude on a desktop/CI-class machine; a slow
+or throttled CPU multiplies them. A command that hangs far beyond these
+with no output is a bug to investigate, not a wait to endure — except
+`npm ci` on a cold cache and the Playwright suites under SwiftShader,
+where first-frame streaming legitimately takes tens of seconds.
 
 Open [the game](http://localhost:3000) to drive or [start on foot](http://localhost:3000/#walk). For a production build, stop the development server and run the following commands.
 
@@ -69,6 +125,8 @@ const stop = map.tick((dt) => {
 - `map.lanes(x, z, referenceHeight)` returns the local road ID, name, station along its way, bearing, one-way flag, lane width, closest lane index and an array of lane centers. Each center has X, Y, Z and a direction. Values of 1 and −1 indicate travel along or against the mapped way. A zero means the split is unresolved or the lane can be shared. The optional height helps select the correct deck. Outside loaded road surfaces the result is null. Lane widths, offsets and direction splits are geometric estimates.
 - `map.setTime(hours)` accepts a decimal hour from 5 to 20. `map.setWeather(name)` uses the four weather names listed above. Both update the renderer and the clock.
 - `map.tick(fn)` runs a simulation callback each frame and returns an unsubscribe function. The game should reuse this loop to avoid conflicting WebGL renders. Keep persistent entities in their own scene group. The road and building groups are streamed and replaced.
+- `map.pedestrians` returns pedestrian telemetry (count, visible, per-state counts, ticks) plus the greet/insult reputation counter. `map.breakables` returns breakable-prop telemetry (registered/broken/bent counts and totals, whether original-prop hiding is active). `map.settings` returns a frozen copy of the current settings — mutate settings through the pause UI, not this object.
+- For browser probes and screenshots, do not drive the raw animation loop under software rendering: use the manual-frame helper `tests/frames.py` and the recipes in [docs/testing-deployment.md](docs/testing-deployment.md). Wait for `map.player.loaded` (and non-zero pedestrian/breakable telemetry where relevant) before asserting anything about the streamed neighbourhood.
 
 ## Rendering and data layout
 
@@ -98,7 +156,7 @@ The paving worker fits court equipment to mapped footprints and keeps nearby pro
 
 ## Verification and limits
 
-`npm test` checks documentation consistency (`npm run check:docs`), type-checks the project (`tsc --noEmit`, strict, no `any`), then runs the Node suites in `tests/*.mjs`: it validates every processed building ring and checks road geometry, duplicate crossing coverage, parallel lanes, grade alignment, curve endpoints, curb transitions, direction changes, red lights, draw ranges, waterfront clearances and map files, plus hardening checks (asset-path/version-stamp idempotence, coordinate round-trip, NaN-coordinate rejection, collision edge cases, stubbed-fetch failure paths including a hung connection, and source invariants such as no `Math.random` and no shared-uniform entry replacement). A streaming regression test compares the same Viaduto Engenheiro Freyssinet deck samples across two displaced terrain grids. Run `node --experimental-transform-types tests/controls.js` to simulate vehicle controls and exercise both levels of detail for all 22 tree forms and the storefront materials. Run `node --experimental-transform-types tests/districts.js` to stream 12 neighborhoods, validate mesh indices, test spawn clearance and check for road centerlines inside buildings. Browser tests use Playwright for Python and a local Chromium executable. Set CHROME if it is outside /usr/bin/chromium. Run these against the preview server on port 3000.
+`npm test` checks documentation consistency (`npm run check:docs`), type-checks the project (`tsc --noEmit`, strict, no `any`), then runs the Node suites in `tests/*.mjs`: it validates every processed building ring and checks road geometry, duplicate crossing coverage, parallel lanes, grade alignment, curve endpoints, curb transitions, direction changes, red lights, draw ranges, waterfront clearances and map files, plus hardening checks (asset-path/version-stamp idempotence, coordinate round-trip, NaN-coordinate rejection, collision edge cases, stubbed-fetch failure paths including a hung connection, and source invariants such as no `Math.random` and no shared-uniform entry replacement). A streaming regression test compares the same Viaduto Engenheiro Freyssinet deck samples across two displaced terrain grids. Run `node --experimental-transform-types tests/controls.js` to simulate vehicle controls and exercise both levels of detail for the tree forms (18 original forms in the distant-geometry reference set; controls samples 22 style ids) and the storefront materials. Run `node --experimental-transform-types tests/districts.js` to stream 16 neighborhoods, validate mesh indices, test spawn clearance and check for road centerlines inside buildings. Browser tests use Playwright for Python and a local Chromium executable. Set CHROME if it is outside /usr/bin/chromium. Run these against the preview server on port 3000.
 
 ```sh
 python -m pip install playwright
@@ -132,6 +190,21 @@ python scripts/bridgeLayers.py ../scratch/data/rio.osm.pbf
 python scripts/decks.py
 node scripts/roadClearance.mjs
 ```
+
+## Troubleshooting (symptom → likely cause → fix)
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| Blank page / 404s for `assets/…` under a subpath | Build base does not match the hosting path | Rebuild with the right base (`npm run build:pages` for `/Riogame/`, `RIO_BASE_PATH=/x/` otherwise); never hand-edit asset URLs |
+| Tiles fail to decode, gzip/DecompressionStream errors | Host/CDN added `Content-Encoding: gzip` to already-gzipped `.bin` payloads (double-gzip) | Serve `.bin` byte-intact, disable on-the-fly compression for them |
+| Old tiles mixed with new code after a deploy | Cached data from a previous deploy | Data URLs carry a `?v=` version stamp via `asset()`; hard-reload, and check no hard-coded `/data/…` literal bypassed it (`tests/basepath.mjs`) |
+| Service worker serves a stale shell forever | Worker from an earlier deploy still controlling the scope | Network-first shell should update on next load; if wedged, use the kill-switch procedure in [docs/testing-deployment.md](docs/testing-deployment.md) — deploy no-op `sw.js` **and** remove registration together |
+| `check:docs` fails after a docs edit | Broken link/anchor, backticked path that does not exist, module missing from the architecture table or AGENTS repo map, or an `npm run …` name not in `package.json` | Read the `file:line:` diagnostic; it names the exact problem. New `src/*.ts` modules must be added to both module lists in the same change |
+| Type errors about extensionless imports in a new Node test | Node cannot resolve `./data`-style imports from `.ts` files unaided | Import `tests/bootstrap.mjs` first in the suite, like the existing suites do |
+| Browser probe hangs / screenshots time out headless | SwiftShader software rendering queuing redraws; first-frame streaming is slow | Use `tests/frames.py` manual frames, wait for `window.rio.player.loaded`, step simulation explicitly — recipes in [docs/testing-deployment.md](docs/testing-deployment.md) |
+| Game runs but streets/props pop or collision is missing | Neighbourhood still streaming, or queries outside the loaded bubble | Wait for `player.loaded`; surface/blocked queries return null beyond ~230 m of the loaded street centre — null means "unavailable", not "empty" |
+| Textures look vertically mirrored | A `.ktx2` was encoded without the baked vertical flip | Re-encode with `node scripts/encodeKtx2.mjs` (it flips); do not "fix" UVs in shaders |
+| Pedestrians/breakables telemetry reads zero in a probe | Dynamic tick has not run yet, or density setting is 0 | Step frames/simulation first; check pause-menu density settings (persisted in localStorage) |
 
 ## Contributors and AI agents
 

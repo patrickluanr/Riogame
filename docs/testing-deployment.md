@@ -17,7 +17,7 @@ no network.
 | Suite | Covers |
 | --- | --- |
 | `tests/utilities.mjs` | Footways, signs, PARE interpolation, wire clearance, stair heights, rail gauges and shared pylons. |
-| `tests/districts.js` | **Not** in `npm test` but run in CI and deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry and spawns. |
+| `tests/districts.js` | **Not** in `npm test` and **not** in CI/deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry and spawns. Run it manually for streaming/street changes. |
 | `tests/hardening.mjs` | Asset-resolver idempotence/data-version wiring, coordinate round-trip + NaN guard, collision edge cases, stubbed-fetch failure paths (404/retry/timeout/corrupt gzip), no-`Math.random`/no-`any` grep invariants. |
 | `tests/tiles.mjs` | All published map cells/materials present; building ring lengths, winding, descending height; waterfront roads/fixtures; marina clearances. |
 | `tests/paving.mjs` | Crossing planarity/no duplicate overdraw, parallel lanes, grade sharing road↔physics, curve endpoints, junction corners, zebra phantoms, traffic splits/signals, lane lookup = rendered road, instance culling restore, worker packet partitioning. |
@@ -29,11 +29,14 @@ no network.
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
 | `tests/resolution.mjs` | Adaptive resolution start/scale behaviour, fixed/software modes. |
 | `tests/attractors.mjs` | Attractor registry, activity curves, density field. |
-| `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions. |
+| `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions, plus pure audio-parameter mappings (ambient levels, footsteps, horn, voice-cap planning). |
 | `tests/settings.mjs` | Settings/save parse, merge, migration, storage failure. |
 | `tests/walkGraph.mjs` | Sidewalk graph build, routing, crossing signal/gap logic. |
 | `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling. |
-| `tests/controls.js` | **Not** in `npm test`: `node --experimental-transform-types tests/controls.js` — vehicle controls, both tree LODs (22 forms), storefront materials. |
+| `tests/basepath.mjs` | Subpath-hosting invariant: no root-absolute `/data/` or `/materials/` literals in `src/`; asset resolver + Pages build wiring. |
+| `tests/breakables.mjs` | Pure breakable-prop math (`src/breakableMath.ts`): specs, scrape/bend/break thresholds, graze immunity, prior-damage weakening, fall curve, spark/debris parameters. |
+| `tests/urban.mjs` | Contextual building tiles decode in height order (winding/holes/material IDs), parcel replacements, rotated-body collision, bridge profile breaks, sidewalk/control records, PARE traffic, instance-culling upload stability, pitched roofs. |
+| `tests/controls.js` | **Not** in `npm test` but run in CI: `node --experimental-transform-types tests/controls.js` — vehicle/flight controls, both tree LODs (18 original forms; 22 style ids sampled), storefront materials. |
 
 Playwright suites (Python; `pip install playwright`; run against preview
 server on port 3000; screenshots in `/tmp/rio-check`):
@@ -52,10 +55,13 @@ Cheapest first; stop when the change is covered, escalate for rendering,
 streaming or input changes:
 
 1. `npm test` — always. Docs check + types + geometry/data invariants.
-2. `node --experimental-transform-types tests/controls.js` and
-   `node --experimental-transform-types tests/districts.js` — controls,
-   vehicle/flight, streaming, tree/storefront changes. CI and the Pages
-   deploy both run these simulations plus dist/JS-chunk budget assertions.
+2. `node --experimental-transform-types tests/controls.js` — controls,
+   vehicle/flight, tree/storefront changes. CI runs this; the Pages
+   deploy workflow does **not** (it runs `check:docs`, `npm test`, the
+   Pages-base build and output sanity checks only — no controls, no
+   districts, no size budgets). Add
+   `node --experimental-transform-types tests/districts.js` manually for
+   streaming/street-geometry changes; nothing automated runs it.
 3. `npm run build && npm run preview` + Playwright suites — UI, entry
    points, weather/night passes, touch. Needs Chromium (below).
 4. Real device (phone GPU) — frame rate, thermals, touch feel, DPR
@@ -64,6 +70,97 @@ streaming or input changes:
 
 Data regeneration additionally requires the snapshot/count checks to pass
 or be deliberately updated (see data-pipeline.md).
+
+## Commands: expected output and duration
+
+Order-of-magnitude on a desktop/CI-class machine; throttled CPUs multiply
+these. Treat a silent hang far beyond the range as a bug, not a wait
+(except cold-cache `npm ci` and SwiftShader first-frame streaming).
+
+| Command | Success looks like | Typical duration |
+| --- | --- | --- |
+| `npm run check:docs` | `check:docs OK (8 docs, N links, N backticked paths, N npm mentions)`; failures are `file:line: message`, exit 1 | <1 s |
+| `npm test` | check:docs OK, silent `tsc`, node:test summary with `fail 0` (126 tests at last count) | ~30 s–2 min |
+| `node --experimental-transform-types tests/controls.js` | Pass output, no assertion traces | ~1 min |
+| `node --experimental-transform-types tests/districts.js` | Pass output per district | ~2–3 min |
+| `npm run build` / `npm run build:pages` | `✓ built in …`, `dist/` ~251 MB | seconds–1 min (type-check dominates) |
+| Playwright suite (`python tests/game.py` etc.) | Assertions pass, screenshots in `/tmp/rio-check` | minutes under SwiftShader; first frame alone can take tens of seconds |
+
+CI (`.github/workflows/ci.yml`, PRs + pushes to `main`): `npm ci`,
+`check:docs`, `npm test`, controls, root build + sanity checks, Pages
+build + base-path grep. Deploy (`.github/workflows/deploy-pages.yml`,
+pushes to `main`): `npm ci`, `check:docs`, `npm test`, Pages-base build,
+artifact upload, deploy. Neither runs districts or the Playwright suites;
+browser CI is deliberately not a job yet (see the comment block in
+`ci.yml` for what enabling it requires).
+
+## Browser probe recipes (agents: copy these patterns)
+
+Serve the production build the way it will be hosted, then probe state —
+not pixels — first. Screenshots are for structure; telemetry is truth.
+
+```sh
+npm run build:pages
+# Serve dist UNDER the /Riogame/ subpath (vite preview serves at root,
+# so it 404s the Pages-base assets — do not use it for build:pages):
+mkdir -p /tmp/rio-serve && ln -sfn "$PWD/dist" /tmp/rio-serve/Riogame
+python3 -m http.server 3000 --directory /tmp/rio-serve
+# then open http://127.0.0.1:3000/Riogame/
+# (root hosting instead: npm run build && npm run preview)
+python -m pip install playwright   # once; set CHROME if Chromium is not /usr/bin/chromium
+python tests/game.py         # or mobile_controls.py / weather.py / browser.py
+```
+
+Manual-frame pattern (the one that works under SwiftShader): import
+`manual_frames` from `tests/frames.py` **before** `page.goto`. It stops
+the animation loop after the first complete frame and exposes
+`window.renderRio()` to draw exactly one more frame on demand. Without
+it, software rendering queues redraws and probes/screenshots time out or
+read stale state. Then, in page context:
+
+```js
+// Wait for streaming before asserting anything:
+await page.wait_for_function("window.rio && window.rio.player.loaded")
+// Teleport / change mode (latitude first), then re-wait for loaded:
+await page.evaluate("window.rio.enter('walk', -22.9068, -43.1729)")
+// Read telemetry instead of guessing from screenshots:
+await page.evaluate("({peds: window.rio.pedestrians, props: window.rio.breakables, player: window.rio.player})")
+// Draw one frame after a state change, then screenshot:
+await page.evaluate("window.renderRio()")
+```
+
+Probe rules learned the hard way:
+
+- Pedestrian/breakable telemetry reads zero until the dynamic tick runs;
+  step simulation/frames before concluding a system is broken. Density
+  settings persist in localStorage — a previous probe's density 0 will
+  greet the next one.
+- Stimuli (horn/crash/near-miss) expire after ~1.5 s of wall-clock time;
+  a manual-frame probe that renders with a future timestamp can silently
+  drop them. Keep probe clocks consistent.
+- `window.rio.surface/blocked` return null outside ~230 m of the loaded
+  street centre: null means data unavailable, not "nothing there".
+- Collect console/page errors explicitly and report the count; one
+  shader-compile error can blank a whole prop class while the game
+  otherwise "works".
+- SwiftShader timings, frame rates and screenshot shading are **not**
+  performance or visual-quality evidence. Say so; real-device checks
+  remain a human/phone step.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `check:docs` exit 1 | Broken link/anchor, nonexistent backticked path, module missing from architecture table/AGENTS repo map, unknown `npm run …` name | Follow the `file:line:` diagnostic literally; add new modules to both lists in the same change |
+| Node test cannot resolve `./data` from a `.ts` import | Extensionless imports need the resolve hook | Import `tests/bootstrap.mjs` before dynamically importing `src/` modules |
+| Playwright probe hangs on goto/screenshot | SwiftShader redraw queue; first-frame streaming | `manual_frames(page)` before goto; wait for `rio.player.loaded`; one `renderRio()` per screenshot |
+| Telemetry zero / crowd missing in probe | Dynamic tick not stepped, or persisted density 0 | Step frames; clear/reset settings in pause or localStorage |
+| All street props vanish after first damage | Shader compile error in the prop-discard material (check console) | Fix the GLSL; telemetry `hideOriginals`/`materialFailed` should report it honestly |
+| 404s under `/Riogame/` but fine at root | Wrong build base | `npm run build:pages`; runtime URLs only via `asset()` in `src/data.ts` |
+| `.bin` decode failures in production only | Host added `Content-Encoding: gzip` (double-gzip) | Serve `.bin` byte-intact; disable compression for them |
+| Stale shell/data after deploy | Service-worker cache or bypassed version stamp | Hard-reload; check for hard-coded asset literals; kill switch below if wedged |
+| Deploy job fails, build succeeds | Pages source not set to GitHub Actions | Settings → Pages → Build and deployment → Source: GitHub Actions (one-time) |
+| Workflow file push rejected (403) | Integration lacks the workflows permission | Commit `.github/workflows/*` manually via the web UI or grant the permission |
 
 ## Browser setup and SwiftShader limits
 

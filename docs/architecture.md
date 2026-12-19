@@ -1,10 +1,59 @@
 # Architecture
 
-How Riogame is put together. Start with [AGENTS.md](../AGENTS.md) for commands
+How Riogame is put together. Start with [AGENTS.md](../AGENTS.md) for commands, [agent-playbook.md](agent-playbook.md) for task recipes,
 and invariants; user/API docs are in [README.md](../README.md), data provenance
 in [DATA.md](../DATA.md), GLSL in [shaders.md](shaders.md), offline generation
 in [data-pipeline.md](data-pipeline.md), tests/hosting in
 [testing-deployment.md](testing-deployment.md).
+
+## How to use this document (agents)
+
+- Task routing ("where do I edit for X") lives in AGENTS.md § Start here;
+  step-by-step recipes live in [agent-playbook.md](agent-playbook.md).
+- This file answers "how does it fit together": dependency direction,
+  frame loop, streaming, and the wiring of the agent-facing subsystems
+  below. The module table is the complete inventory — every `src/*.ts`
+  exactly once by convention; `npm run check:docs` enforces that every
+  module is named and none are stale (Set-based, so a duplicate row
+  passes the checker — keep exactly-once by review). When you add a module,
+  add its row here and its name to the AGENTS.md repo map in the same
+  change, or the checker fails.
+- Pitfalls that look like architecture (station units, tile swap,
+  shared uniforms, decimetre records) are catalogued in AGENTS.md
+  § Common pitfalls with the bug each one caused. Read that before
+  touching crossings, collision, props or materials.
+
+## Agent-facing subsystems (pedestrians, breakables, settings)
+
+- **Pedestrians:** `src/pedestrians.ts` owns simulation + instanced
+  rendering; `src/world.ts` feeds it context each dynamic tick (hour,
+  rain, weekend, density, player state, horn/crash/near-miss stimuli)
+  and publishes its obstacle list to `src/traffic.ts` for yielding.
+  Crossing decisions use `pedSignal`/`gapAcceptable` from
+  `src/walkGraph.ts` (the graph/A* itself is built and tested but not
+  yet driving agents — do not claim routing exists). Density comes from
+  settings × an `src/attractors.ts` scalar sampled at the player;
+  scenario states are proportion-assigned at spawn, not site-placed.
+  Barks (`src/barks.ts`) are targeted at the nearest pedestrian from
+  `src/world.ts`; language comes from settings (PT-BR default).
+- **Breakables:** props are baked into merged packet meshes by the
+  street layer, so there is no instance to hide. `src/breakables.ts`
+  registers nearby props from avenue collision data (`fixed` circles
+  whose radius fingerprints the kind, plus `bodies`), hides a broken
+  original with a fragment-shader discard capsule on a cloned props
+  material, removes collision by parking every fixture at the footprint far away
+  (radius 0 still collides as a point), applies the discard material
+  to instanced root meshes too, and plays
+  a pooled falling copy. Thresholds/curves are pure in
+  `src/breakableMath.ts`. Broken/bent state is keyed by kind +
+  decimetre position and re-applied across neighbourhood swaps until
+  repair; a fix that only handles the visual or only the hitbox, or
+  that dies at tile swap, is incomplete.
+- **Settings/save:** `src/settings.ts` is the single source of truth
+  (versioned envelope, injectable storage); `src/ui.ts` renders the
+  pause controls, `src/world.ts` applies consumers, the M key routes
+  through the store. Newer-version stored data is never overwritten.
+  `window.rio.settings` returns a frozen copy.
 
 ## Dependency flow
 
@@ -16,8 +65,14 @@ index.html ──► main ──► World ──┬─► City ─────�
                                 │                          (streets, facades,
                                 │                           props, collision)
                                 ├─► Forest / Pedestrians / StreetLight / rain
+                                ├─► Breakables (registry from Avenue
+                                │    collision; discard material on props)
+                                ├─► Settings store ─► density/volumes/mute/
+                                │    language/reduced-motion consumers
                                 └─► shared uniforms ─► every ShaderMaterial
 ui ──► World/Pilot/Ground          game (window.rio) ──► World
+pedestrians ──► obstacles ──► traffic (yield)   ground ──► stimuli ──► world
+walkGraph/attractors/barks/breakableMath/settings: pure, Node-tested
 data (gzip fetch) ◄── workers + City + Roads + Streetscape + UI
 roads/surface/junctions/decks/roadbed: pure geometry, shared by main thread,
 paving worker and Node tests (no DOM/Three.js dependency in the math core)
@@ -54,23 +109,21 @@ and never blocks startup. Cache policy and the kill switch live in
 
 ## Module table
 
-Every TypeScript module under `src/`, exactly once.
+Every TypeScript module under `src/`, exactly once (checker enforces
+presence/no-stale, not duplicate-freedom — see above).
 
 | Module | Role |
 | --- | --- |
 | `aerials.ts` | Builds roof-mounted dishes, TV antennas and flag meshes. |
-| `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |
-| `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
-| `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
-| `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `attractors.ts` | Pure pedestrian attractor registry + activity/density field from shops/facilities/courts/controls; live use is one density scalar sampled at the player scaling pedestrian spawn density — scenario agents are not yet placed at attractor sites. |
+| `audio.ts` | Synthesized shared audio: flight engine/wind/stall plus ambient bed, footsteps, player horn, traffic pass-bys, bark mumbles; no audio assets. |
 | `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
-| `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
-| `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
 | `barks.ts` | Deterministic PT-BR/EN pedestrian bark pools + greet/insult reactions (language from settings). |
-| `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards): impact registration, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
+| `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `breakableMath.ts` | Pure breakable-prop math: per-kind specs, scrape/bend/break impact thresholds with prior-damage weakening, fall direction/duration/state curve, seeded spark/debris parameters. |
+| `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards, bus shelters, planters, mailboxes, bike racks, gym bars, phone booths, kiosks; cone/fence/newspaper-box math kinds have no placed data yet): registry from collision/amenities/bodies, discard-capsule original hiding incl. instanced meshes, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
 | `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
+| `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
 | `data.ts` | Tile path helpers (`asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, fetch timeout/retry, elevation delta decode, building clearance filtering. |
 | `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
 | `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
@@ -78,7 +131,6 @@ Every TypeScript module under `src/`, exactly once.
 | `environment.ts` | Weather presets (`climates`), street-light pool texture + lamp points, rain particles. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
-| `audio.ts` | Synthesized shared audio: flight engine/wind/stall plus ambient bed, footsteps, player horn, traffic pass-bys, bark mumbles; no audio assets. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `fsr.ts` | FSR 1 spatial upscale pipeline: retained MSAA scene target, EASU upscale + RCAS sharpen present passes (`?fsr=0` disables). |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
@@ -99,13 +151,15 @@ Every TypeScript module under `src/`, exactly once.
 | `perf.ts` | `?perf` instrumentation (lazy chunk): frame percentiles/hitches, long tasks, session log export, GPU timer queries, pass-disable flags. |
 | `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry (KTX2/Basis variants with original-image fallback), sign/shop atlases. |
 | `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
+| `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |
+| `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
 | `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
 | `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
 | `resolution.ts` | Adaptive render-resolution controller driven by sustained frame cadence. |
 | `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
 | `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
 | `roof.ts` | Hip-roof eligibility/geometry decision for simple near-rectangular surveyed houses (decimetre integers). |
-| `settings.ts` | Versioned settings/save persistence spine (pure parse/merge, injectable storage). Live consumers: pedestrian density, volumes, mute, bark subtitles + language, reduced-motion + camera-shake (flight shake), traffic density (no UI slider yet), save/continue. |
+| `settings.ts` | Versioned settings/save persistence spine (pure parse/merge, injectable storage). Live consumers: pedestrian density, volumes, mute, bark subtitles + language, reduced-motion + camera-shake (flight shake), traffic density (pause-menu slider), save/continue. |
 | `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
 | `showroom.ts` | Shared ray-box intersection, storefront interior GLSL, aperture packing and Ipanema walk start. |
 | `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
@@ -114,9 +168,11 @@ Every TypeScript module under `src/`, exactly once.
 | `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, collision footprints. |
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |
+| `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
 | `trees.ts` | Tree forms/LOD, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
 | `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. |
+| `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
 | `visibility.ts` | Conservative angular wall-occlusion test for culling distant packets. |
 | `walkGraph.ts` | Pure sidewalk graph: nodes/edges, A* routing, destination weighting, crossing signal/gap logic. Only the signal-phase (`pedSignal`) and gap-acceptance (`gapAcceptable`) helpers are wired into live pedestrians; graph construction/routing is not yet used by agents. |
