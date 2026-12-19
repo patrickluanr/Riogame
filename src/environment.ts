@@ -29,14 +29,50 @@ export class StreetLight {
     z: number
     stage: number
     index: number
-    pos: number[]
-    temp: number[]
+    pos: Float32Array
+    temp: Float32Array
   }
+  // Cached radial gradients, painted via a translated/scaled transform
+  // per item. Creating a CanvasGradient + 4 colour stops per lamp,
+  // window and fixture (thousands per tile repaint) was the bulk of the
+  // paint-slice cost; the rasterised result is the same gradient.
+  private lampWarm: CanvasGradient
+  private lampCool: CanvasGradient
+  private windowCold: CanvasGradient
+  private windowWarm: CanvasGradient
+  private contactGradients = new Map<number, CanvasGradient>()
   constructor(uniforms: Record<string, T.IUniform>) {
     this.canvas.width = this.canvas.height = 1024
     this.ctx = this.canvas.getContext('2d')!
     this.staging.width = this.staging.height = 1024
     this.stagingCtx = this.staging.getContext('2d')!
+    const gradient = (inner: number, outer: number, stops: [number, string][]) => {
+      const grad = this.stagingCtx.createRadialGradient(0, 0, inner, 0, 0, outer)
+      for (const [at, colour] of stops) grad.addColorStop(at, colour)
+      return grad
+    }
+    this.lampWarm = gradient(0.75, 20, [
+      [0, '#ff0000'],
+      [0.33, '#990000'],
+      [0.69, '#360000'],
+      [1, '#000000'],
+    ])
+    this.lampCool = gradient(0.75, 20, [
+      [0, '#00f900'],
+      [0.33, '#008000'],
+      [0.69, '#002900'],
+      [1, '#000000'],
+    ])
+    this.windowCold = gradient(0.18, 4.76, [
+      [0, '#006900'],
+      [0.56, '#002500'],
+      [1, '#000000'],
+    ])
+    this.windowWarm = gradient(0.18, 4.76, [
+      [0, '#6e1000'],
+      [0.56, '#270300'],
+      [1, '#000000'],
+    ])
     this.map = new T.CanvasTexture(this.canvas)
     this.map.flipY = false
     this.map.generateMipmaps = false
@@ -96,7 +132,16 @@ export class StreetLight {
       c.fillRect(0, 0, 1024, 1024)
       c.setTransform(k, 0, 0, k, 512 - x * k, 512 - z * k)
       c.globalCompositeOperation = 'lighter'
-      this.pending = { profiles: a.profiles, avenue: a, x, z, stage: 0, index: 0, pos: [], temp: [] }
+      this.pending = {
+        profiles: a.profiles,
+        avenue: a,
+        x,
+        z,
+        stage: 0,
+        index: 0,
+        pos: new Float32Array(a.lights.length * 3),
+        temp: new Float32Array(a.lights.length),
+      }
     }
     if (this.pending) this.paintSlice(dark ? 6 : 2)
   }
@@ -104,77 +149,94 @@ export class StreetLight {
     const p = this.pending!,
       a = p.avenue,
       c = this.stagingCtx,
-      start = performance.now()
-    const over = () => performance.now() - start > budgetMs
+      start = performance.now(),
+      k = 1024 / 560
     // Stages: 0 lamps, 1 windows, 2 contact discs, 3 obstacle outlines.
     // Item order within and across stages matches the old single-pass
-    // paint exactly, so the finished canvas is identical.
+    // paint exactly, so the finished canvas is identical. Gradients are
+    // cached unit/origin gradients; each item paints under a transform
+    // translated (and for contact discs scaled) to its position.
+    const baseTransform = () => c.setTransform(k, 0, 0, k, 512 - p.x * k, 512 - p.z * k)
     while (p.stage < 4) {
       if (p.stage === 0) {
         while (p.index < a.lights.length) {
-          const [u, h, v] = a.lights[p.index++]
+          const i = p.index++
+          const [u, h, v] = a.lights[i]
           const cool = Math.abs(Math.round(u * 3 + v)) % 5 === 1
-          p.pos.push(u, h, v)
-          p.temp.push(+cool)
-          const grad = c.createRadialGradient(u, v, 0.75, u, v, 20)
-          grad.addColorStop(0, cool ? '#00f900' : '#ff0000')
-          grad.addColorStop(0.33, cool ? '#008000' : '#990000')
-          grad.addColorStop(0.69, cool ? '#002900' : '#360000')
-          grad.addColorStop(1, '#000000')
-          c.fillStyle = grad
-          c.fillRect(u - 20, v - 20, 40, 40)
-          if (p.index % 32 === 0 && over()) return
+          p.pos[i * 3] = u
+          p.pos[i * 3 + 1] = h
+          p.pos[i * 3 + 2] = v
+          p.temp[i] = +cool
+          c.setTransform(k, 0, 0, k, 512 + (u - p.x) * k, 512 + (v - p.z) * k)
+          c.fillStyle = cool ? this.lampCool : this.lampWarm
+          c.fillRect(-20, -20, 40, 40)
+          if (p.index % 32 === 0 && performance.now() - start > budgetMs) return
         }
       } else if (p.stage === 1) {
         while (p.index < a.windows.length) {
           const [u, cold, v] = a.windows[p.index++]
-          const light = c.createRadialGradient(u, v, 0.18, u, v, 4.76)
-          light.addColorStop(0, cold ? '#006900' : '#6e1000')
-          light.addColorStop(0.56, cold ? '#002500' : '#270300')
-          light.addColorStop(1, '#000000')
-          c.fillStyle = light
-          c.fillRect(u - 4.8, v - 4.8, 9.6, 9.6)
-          if (p.index % 32 === 0 && over()) return
+          c.setTransform(k, 0, 0, k, 512 + (u - p.x) * k, 512 + (v - p.z) * k)
+          c.fillStyle = cold ? this.windowCold : this.windowWarm
+          c.fillRect(-4.8, -4.8, 9.6, 9.6)
+          if (p.index % 32 === 0 && performance.now() - start > budgetMs) return
         }
       } else if (p.stage === 2) {
         // Darken contact with walls, parked vehicles, trunks and street furniture.
         c.lineJoin = 'round'
         while (p.index < a.fixed.length) {
           const [u, v, r] = a.fixed[p.index++]
-          const grad = c.createRadialGradient(u, v, 0.05, u, v, r + 1.48)
-          grad.addColorStop(0, '#0000c0')
-          grad.addColorStop(1, '#000000')
+          const radius = r + 1.48
+          let grad = this.contactGradients.get(radius)
+          if (!grad) {
+            grad = c.createRadialGradient(0, 0, 0.05 / radius, 0, 0, 1)
+            grad.addColorStop(0, '#0000c0')
+            grad.addColorStop(1, '#000000')
+            if (this.contactGradients.size < 256) this.contactGradients.set(radius, grad)
+          }
+          const extent = (r + 1.5) / radius
+          c.setTransform(
+            k * radius,
+            0,
+            0,
+            k * radius,
+            512 + (u - p.x) * k,
+            512 + (v - p.z) * k,
+          )
           c.fillStyle = grad
-          c.fillRect(u - r - 1.5, v - r - 1.5, 2 * r + 3, 2 * r + 3)
-          if (p.index % 32 === 0 && over()) return
+          c.fillRect(-extent, -extent, extent * 2, extent * 2)
+          if (p.index % 32 === 0 && performance.now() - start > budgetMs) return
         }
       } else {
         // Obstacle outlines: build the whole path, then stroke it three
         // times. Path construction is sliced by obstacle count; the
         // strokes themselves are one bounded step.
+        baseTransform()
         if (p.index === 0) c.beginPath()
         while (p.index < a.obstacles.length) {
           const b = a.obstacles[p.index++]
-          if (Math.hypot(b.x - p.x, b.z - p.z) <= 200 + b.radius) {
+          const dx = b.x - p.x,
+            dz = b.z - p.z,
+            limit = 200 + b.radius
+          if (dx * dx + dz * dz <= limit * limit) {
             c.moveTo(b.v[0], b.v[1])
             for (let j = 2; j < b.v.length; j += 2) c.lineTo(b.v[j], b.v[j + 1])
             c.closePath()
           }
-          if (p.index % 32 === 0 && over()) return
+          if (p.index % 32 === 0 && performance.now() - start > budgetMs) return
         }
-        for (const [width, blue] of [
-          [8, 36],
-          [4, 53],
-          [1.8, 99],
-        ]) {
-          c.lineWidth = width
-          c.strokeStyle = 'rgb(0,0,' + blue + ')'
-          c.stroke()
-        }
+        c.lineWidth = 8
+        c.strokeStyle = 'rgb(0,0,36)'
+        c.stroke()
+        c.lineWidth = 4
+        c.strokeStyle = 'rgb(0,0,53)'
+        c.stroke()
+        c.lineWidth = 1.8
+        c.strokeStyle = 'rgb(0,0,99)'
+        c.stroke()
       }
       p.stage++
       p.index = 0
-      if (over()) return
+      if (performance.now() - start > budgetMs) return
     }
     // Complete: swap texture, centre and lamp geometry together, and
     // ping-pong the canvases so the next paint reuses the old live one.
@@ -190,8 +252,8 @@ export class StreetLight {
     this.map.image = this.canvas
     this.map.needsUpdate = true
     const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.Float32BufferAttribute(p.pos, 3))
-    geo.setAttribute('temperature', new T.Float32BufferAttribute(p.temp, 1))
+    geo.setAttribute('position', new T.BufferAttribute(p.pos, 3))
+    geo.setAttribute('temperature', new T.BufferAttribute(p.temp, 1))
     this.lamps.geometry.dispose()
     this.lamps.geometry = geo
     a.city.changed = true
@@ -202,15 +264,18 @@ export class StreetLight {
 // scene depth buffer so nearby cars, buildings, palms and roofs cut the streaks.
 export function rain(uniforms: Record<string, T.IUniform>) {
   const geo = new T.BufferGeometry()
-  const a: number[] = [],
+  const a = new Float32Array(11600 * 6),
     r = rng(763912)
   for (let i = 0; i < 11600; i++) {
     const x = r() * 34,
       y = r() * 24,
-      z = r() * 34
-    a.push(x, y, z, x, y, z)
+      z = r() * 34,
+      o = i * 6
+    a[o] = a[o + 3] = x
+    a[o + 1] = a[o + 4] = y
+    a[o + 2] = a[o + 5] = z
   }
-  geo.setAttribute('position', new T.Float32BufferAttribute(a, 3))
+  geo.setAttribute('position', new T.BufferAttribute(a, 3))
   const material = new T.ShaderMaterial({
     uniforms,
     transparent: true,

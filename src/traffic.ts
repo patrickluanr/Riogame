@@ -156,7 +156,16 @@ export class Traffic {
   }
   private serial = 0
   private clock = 0
-  private nearMissAt = new Map<string, number>()
+  private nearMissAt = new Map<number, number>()
+  private colorCache: Int16Array[] = []
+  private colorDirty: boolean[] = []
+  // Colour upload range asserted but not yet consumed by a render.
+  // update() can run several times per rendered frame; clearing the
+  // dirty flag when the range is merely queued lost uploads for
+  // slots populated by a later update whose cached colour happened
+  // to match (the queued range only covered the earlier count).
+  private colorPending: boolean[] = []
+  private colorPendingCount: number[] = []
   private paths = new Map<number, Strip[]>()
   private meshes: T.InstancedMesh[] = []
   avenue: Avenue
@@ -168,6 +177,10 @@ export class Traffic {
       m.count = 0
       m.frustumCulled = false
       m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      this.colorCache.push(new Int16Array(32).fill(-1))
+      this.colorDirty.push(false)
+      this.colorPending.push(false)
+      this.colorPendingCount.push(0)
       this.meshes.push(m)
       this.root.add(m)
     }
@@ -418,6 +431,13 @@ export class Traffic {
       )
     }
     if (!this.enabled || !this.root.visible) return false
+    // A render consumes (clears) the queued colour range; only then
+    // is the pending upload actually on the GPU.
+    for (let i = 0; i < this.meshes.length; i++)
+      if (this.colorPending[i] && !this.meshes[i].instanceColor?.updateRanges.length) {
+        this.colorPending[i] = false
+        this.colorPendingCount[i] = 0
+      }
     this.clock += dt
     for (const m of this.meshes) m.count = 0
     let changed = false
@@ -482,6 +502,8 @@ export class Traffic {
       // Lookahead scales with braking distance so fast cars start
       // yielding early enough instead of braking abruptly at 34 m.
       const yieldLookahead = Math.min(70, 14 + driver.speed + (driver.speed * driver.speed) / 6.8)
+      const sinYaw = Math.sin(driver.yaw)
+      const cosYaw = Math.cos(driver.yaw)
       for (const ped of this.pedestrians) {
         if (!near(driver.x, driver.z, ped.x, ped.z, yieldLookahead)) continue
         const cap = pedestrianYieldCap(driver, ped)
@@ -492,22 +514,27 @@ export class Traffic {
         // kerbside passes must not scatter the crowd. Once per
         // car/pedestrian pair per 8 s cooldown.
         if (this.onNearMiss && driver.speed > 6) {
-          const s = Math.sin(driver.yaw),
-            c = Math.cos(driver.yaw),
-            dx = ped.x - driver.x,
+          const dx = ped.x - driver.x,
             dz = ped.z - driver.z,
-            ahead = dx * s - dz * c,
-            clearance = Math.abs(dx * c + dz * s) - 0.92 - (ped.radius ?? 0.32),
+            ahead = dx * sinYaw - dz * cosYaw,
+            clearance = Math.abs(dx * cosYaw + dz * sinYaw) - 0.92 - (ped.radius ?? 0.32),
             ttc = ahead / driver.speed
-          const key = `${driver.serial}:${ped.id ?? `${Math.round(ped.x)},${Math.round(ped.z)}`}`
+          // Cheap gates first; the cooldown key is numeric (serial in
+          // the high word, pedestrian id / decimetre cell in the low)
+          // so the pair loop allocates no strings per frame.
           if (
             ahead > 0 &&
             ttc < 0.7 &&
             clearance > -0.2 &&
             clearance < (ped.crossing ? 0.9 : 0.45) &&
-            (ped.y === undefined || Math.abs(ped.y - driver.y) < 2.8) &&
-            this.clock - (this.nearMissAt.get(key) ?? -Infinity) > 8
+            (ped.y === undefined || Math.abs(ped.y - driver.y) < 2.8)
           ) {
+            const key =
+              driver.serial * 4294967296 +
+              (ped.id !== undefined
+                ? ped.id >>> 0
+                : ((Math.round(ped.x * 10) & 0xffff) << 16) | (Math.round(ped.z * 10) & 0xffff))
+            if (this.clock - (this.nearMissAt.get(key) ?? -Infinity) > 8) {
             this.nearMissAt.set(key, this.clock)
             this.onNearMiss({
               x: ped.x,
@@ -518,6 +545,7 @@ export class Traffic {
               clearance,
               ttc,
             })
+            }
           }
         }
       }
@@ -541,10 +569,8 @@ export class Traffic {
           // not fully behind the rear bumper. A pedestrian beside the
           // flank outside that corridor — including in the crossing
           // courtesy margin — never blocks the step.
-          const ahead =
-            (ped.x - pt.x) * Math.sin(driver.yaw) - (ped.z - pt.z) * Math.cos(driver.yaw)
-          const lateral =
-            (ped.x - pt.x) * Math.cos(driver.yaw) + (ped.z - pt.z) * Math.sin(driver.yaw)
+          const ahead = (ped.x - pt.x) * sinYaw - (ped.z - pt.z) * cosYaw
+          const lateral = (ped.x - pt.x) * cosYaw + (ped.z - pt.z) * sinYaw
           const radius = ped.radius ?? 0.32
           if (ahead < -(2.27 + radius)) return false
           if (Math.abs(lateral) > 0.92 + radius) return false
@@ -586,13 +612,34 @@ export class Traffic {
           scale.set(0.94, 1, trafficScale[i]),
         ),
       )
-      m.setColorAt(idx, colors[driver.style % colors.length])
+      const colorIndex = driver.style % colors.length
+      if (this.colorCache[i][idx] !== colorIndex) {
+        this.colorCache[i][idx] = colorIndex
+        m.setColorAt(idx, colors[colorIndex])
+        this.colorDirty[i] = true
+      }
     }
-    for (const m of this.meshes) {
+    for (let i = 0; i < this.meshes.length; i++) {
+      const m = this.meshes[i]
       m.visible = !!m.count
       if (!m.count) continue
+      // Upload only the populated prefix; colours only when a slot's
+      // driver style actually changed.
+      m.instanceMatrix.clearUpdateRanges()
+      m.instanceMatrix.addUpdateRange(0, m.count * 16)
       m.instanceMatrix.needsUpdate = true
-      if (m.instanceColor) m.instanceColor.needsUpdate = true
+      if (m.instanceColor && (this.colorDirty[i] || this.colorPending[i])) {
+        // Re-assert (never shrink) the range until a render consumes
+        // it: slots added since the range was first queued may match
+        // the colour cache yet never have reached the GPU.
+        const count = Math.max(m.count * 3, this.colorPendingCount[i])
+        m.instanceColor.clearUpdateRanges()
+        m.instanceColor.addUpdateRange(0, count)
+        m.instanceColor.needsUpdate = true
+        this.colorDirty[i] = false
+        this.colorPending[i] = true
+        this.colorPendingCount[i] = count
+      }
     }
     return changed
   }

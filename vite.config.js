@@ -81,6 +81,14 @@ export default defineConfig({
   server: { allowedHosts },
   preview: { allowedHosts },
   build: {
+    // Evergreen target (Chrome/Safari 15.4+ class, which WebGL2 +
+    // DecompressionStream already require): fewer syntax transforms to
+    // ship and parse on the A54. No visual/behaviour change.
+    target: 'es2022',
+    // Native modulepreload is universal in that class; the polyfill
+    // only adds bytes to the entry chunk.
+    modulePreload: { polyfill: false },
+    reportCompressedSize: false,
     // CI's subpath sanity build only greps dist/index.html; copying the
     // ~240 MB public/ corpus a second time per PR is wasted runner time.
     // RIO_COPY_PUBLIC=0 skips the copy for that check only — never use it

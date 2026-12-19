@@ -44,12 +44,18 @@ export function packets(source: Batch | Geometry, span: number): Packets {
     const range = ranges[slot],
       box = range.box
     range.count += 3
+    // Unrolled exact bounds (was a 3x3 inner loop per triangle).
     for (let j = i; j < i + 3; j++) {
-      const k = ix[j] * 3
-      for (let l = 0; l < 3; l++) {
-        box[l] = Math.min(box[l], p[k + l])
-        box[l + 3] = Math.max(box[l + 3], p[k + l])
-      }
+      const k = ix[j] * 3,
+        px = p[k],
+        py = p[k + 1],
+        pz = p[k + 2]
+      if (px < box[0]) box[0] = px
+      if (py < box[1]) box[1] = py
+      if (pz < box[2]) box[2] = pz
+      if (px > box[3]) box[3] = px
+      if (py > box[4]) box[4] = py
+      if (pz > box[5]) box[5] = pz
     }
   }
   let n = 0

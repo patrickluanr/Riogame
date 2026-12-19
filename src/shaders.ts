@@ -118,7 +118,7 @@ vec3 skySample(vec3 dir){
   vec3 moving=normalize(dir+drift*elev);
   vec2 uv=vec2(.595+(atan(moving.z,moving.x)-atan(sunDir.z,sunDir.x))*.15915494,.5+asin(clamp(moving.y,-.9999,.9999))*.31831);
   vec3 base=textureLod(skyTex,uv,0.).rgb;
-  float toward=pow(max(dot(sunDir,dir),0.),4.);
+  float toward=max(dot(sunDir,dir),0.);toward*=toward;toward*=toward;
   vec3 zenith=mix(vec3(.125,.335,.575),vec3(.23,.30,.49),warmth);
   vec3 blue=mix(zenith,vec3(.695,.795,.855),exp(-elev*4.8));
   vec3 scatter=mix(blue,vec3(.997,.576,.272),warmth*toward*exp(-elev*2.6));
@@ -137,11 +137,11 @@ uniform float reflecting;
 // surface grades the reflected composite once, so mirrors must not grade.
 uniform float grading;
 vec3 horizon(vec3 dir){
-  float toward=pow(max(0.,dot(dir,sunDir)),5.);
+  float toward=max(0.,dot(dir,sunDir));float toward2=toward*toward;toward*=toward2*toward2;
   vec3 cool=mix(vec3(.80,.865,.905),vec3(.99,.913,.8),toward*.8+warmth*.25);
   cool=mix(cool,vec3(1.,.60,.38),warmth*(.28+.7*toward));
   cool=mix(cool,vec3(.619,.676,.72),weather.x*.88);
-  float amber=pow(max(0.,1.-abs(dir.y)),13.);
+  float amber=max(0.,1.-abs(dir.y));float amber2=amber*amber;float amber4=amber2*amber2;amber*=amber4*amber4*amber4;
   vec3 dusk=mix(vec3(.078,.128,.22),vec3(.32,.248,.239),amber*.47);
   return mix(dusk,cool,day);
 }
@@ -191,7 +191,7 @@ vec3 aerial(vec3 color){
   float altitude=exp(-max(0.,P.y+cameraPosition.y)*.00086);
   float depth=max(dist-60.,0.)*density*haze;
   float fog=1.-exp(-pow(depth,1.37)*moisture*(.73+.34*altitude));
-  atm+=vec3(.087,.066,.036)*pow(max(0.,dot(dir,sunDir)),9.)*day*(1.-weather.x);
+  float sunDot=max(0.,dot(dir,sunDir));float sun2=sunDot*sunDot;float sun4=sun2*sun2;atm+=vec3(.087,.066,.036)*(sun4*sun4*sunDot)*day*(1.-weather.x);
   return mix(color,atm,fog);
 }
 float occult(vec3 pos,vec3 normal){
@@ -232,13 +232,13 @@ vec3 lit(vec3 base,vec3 normal,float shadow){
   vec3 direct=mix(vec3(.853,.756,.609),vec3(1.084,.551,.234),warmth);
   float sun=smoothstep(-.003,.083,sunDir.y)*day*(1.-weather.x*.958);
   float wrap=clamp((dot(normal,sunDir)+.058)/1.058,.0,1.);
-  vec3 light=fill+direct*wrap*shadow*sun*cloudShadow();
+  vec3 light=fill+(sun>0.?direct*wrap*shadow*sun*cloudShadow():vec3(0.));
   light+=vec3(.092,.073,.044)*day*(1.-abs(normal.y));
   if(streetUV.z>.1&&distance(cameraPosition,P)<289.){
     vec3 lux=radialLight(P);
     float ground=1.-smoothstep(3.,14.,abs(P.y-lantern.w));
     light*=(1.-lux.b*mix(.46,.60,day*(1.-weather.x*.5))*ground);
-    if(afterDark()>.001)light+=afterDark()*(ground*lampColor(lux)*1.85+beams(P)*1.88);
+    float dark=afterDark();if(dark>.001)light+=dark*(ground*lampColor(lux)*1.85+beams(P)*1.88);
   }
   return base*light;
 }`
@@ -268,7 +268,7 @@ void main(){
   dome=mix(dome,silver,coverage*(.32+.49*moisture));
   vec3 night=mix(vec3(.01,.02,.062),vec3(.105,.164,.24),exp(-elev*4.8));
   float twilight=(1.-smoothstep(.02,.32,abs(sunDir.y)))*warmth;
-  night+=vec3(.78,.236,.086)*exp(-elev*5.)*twilight*pow(toward,5.);
+  float toward2=toward*toward;night+=vec3(.78,.236,.086)*exp(-elev*5.)*twilight*(toward*toward2*toward2);
   vec3 color=mix(night,dome,day);
   color=mix(air,color,1.-exp(-elev*18.));
   // Grade the dome like the scene; twilight, stars and the sun disc added
@@ -285,7 +285,7 @@ void main(){
   }
   float disk=1.-smoothstep(.00415,.00535,length(sunDir-ray));
   float veil=(1.-moisture)*(1.-coverage*.82)*smoothstep(-.013,.033,sunDir.y);
-  float glow=pow(toward,12.)*.117+pow(toward,240.)*.24+pow(toward,1700.)*.47;
+  float t2=toward*toward;float t4=t2*t2;float t8=t4*t4;float t16=t8*t8;float t32=t16*t16;float t64=t32*t32;float t128=t64*t64;float glow=t8*t4*.117+t128*t64*t32*t16*.24+pow(toward,1700.)*.47;
   color+=veil*sunColor*glow;
   color=mix(color,vec3(1.,.993,.913),veil*disk);
   gl_FragColor=vec4(color,1.);
@@ -441,7 +441,8 @@ void main(){
   }
   a=mix(a,vec3(.96,.836,.64)*(1.+rough*.13),beach*.89);
   norm=normalize(norm+vec3(canopy.r-.5,0.,canopy.g-.5)*leaf*1.6);
-  float nearFade=1.-smoothstep(120.,6200.,length(cameraPosition-P));
+  float camDist=length(cameraPosition-P);
+  float nearFade=1.-smoothstep(120.,6200.,camDist);
   if(nearFade>0.){
     if(rock>.001){
     vec3 crag=texture2D(cliffMap,cliff*4.).rgb;
@@ -449,7 +450,7 @@ void main(){
     a*=mix(vec3(1.),.62+crag*1.8,rock*nearFade);
     norm=normalize(norm+pores*rock*nearFade*.64);
     }
-    float groundDetail=1.-smoothstep(70.,460.,length(P-cameraPosition));
+    float groundDetail=1.-smoothstep(70.,460.,camDist);
     if(groundDetail>0.){
       vec2 tex=P.xz*.27;
       vec3 dirt=texture2D(paving,tex).rgb;
@@ -476,7 +477,7 @@ void main(){
   norm=normalize(norm+(micro.abg-.5)*(.09+.8*green+.73*rock));
   if(field>=0 && field<44){
     vec3 paint=playingSurface(field,a,texture2D(noiseTex,P.xz*.55).rgb,aaField);
-    a=mix(a,paint,1.-smoothstep(200.,255.,length(cameraPosition-P)));
+    a=mix(a,paint,1.-smoothstep(200.,255.,camDist));
   }
   vec3 result=lit(a,norm,occult(P,norm));
   result+=vec3(.99,.58,.245)*route*.67*(1.-day);
@@ -776,7 +777,7 @@ void main(){
         float wet=weather.y*close*smoothstep(.16,.71,dirt*.69+runoff*.31);
         color*=1.-.28*wet;
         vec3 roofRay=normalize(P-cameraPosition);
-        float sheen=pow(clamp(1.+roofRay.y,.0,1.),3.);
+        float sheen=clamp(1.+roofRay.y,.0,1.);sheen*=sheen*sheen;
         reflections=skySample(reflect(roofRay,norm))*(.092+.41*sheen);
         glassAmount=wet*(clay?.46:.94);
       }
@@ -987,10 +988,10 @@ void main(){
       if(glassAmount>.001){
       vec3 facadeNormal=normalize(norm+vec3(norm.z,0.,-norm.x)*(.009*(room-.5)+.002*sin(8.*coords.x)));
       vec3 refl=reflect(ray,facadeNormal);
-      float grazing=pow(max(0.,1.-facing),3.);
+      float grazing=max(0.,1.-facing);grazing*=grazing*grazing;
       reflections=skySample(refl)*mix(.119,.53,smoothstep(-.12,.256,refl.y));
       reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
-      reflections+=vec3(.76,.64,.521)*pow(max(dot(sunDir,refl),0.),65.)*shadow*(1.-weather.x);
+      float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*(1.-weather.x);
       }
       if(glassAmount<.999&&dist<250.){
       vec3 fibres=texture2D(wall_n,wallUV).rgb-.5;
@@ -1030,7 +1031,7 @@ void main(){
   ripples=mix((n.ga-.5)*.39+.21*ripples,ripples,chop);
   vec3 normal=normalize(vec3(ripples.x*.13,1.,ripples.y*.16));
   vec3 r=reflect(ray,normal);
-  float fresnel=pow(clamp(1.+dot(ray,normal),0.,1.),4.);
+  float fresnel=clamp(1.+dot(ray,normal),0.,1.);fresnel*=fresnel;fresnel*=fresnel;
   vec4 projected=mirrorVP*vec4(P,1.);
   vec2 coord=projected.xy/max(.001,projected.w)*.5+.5;
   vec3 reflected=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
@@ -1049,7 +1050,7 @@ void main(){
   float wave=depth*39.+clock*1.13+(n2.g-.5)*2.12;
   float breaker=smoothstep(.81,.995,sin(wave))*(1.-smoothstep(.06,.29,depth));
   foam+=breaker*openSea*smoothstep(.125,.73,n3.b)*.84;
-  float speck=pow(clamp(.35+n3.a*.62+abs(ripples.y)*.54,0.,1.),11.);
+  float speck=clamp(.35+n3.a*.62+abs(ripples.y)*.54,0.,1.);float speck2=speck*speck;float speck4=speck2*speck2;speck*=speck4*speck4*speck2;
   lights+=vec3(.4,.64,.72)*speck*1.3*day;
   base=mix(base,vec3(.836,.948,.901),foam*.9*(1.-smoothstep(6500.,19500.,dist)));
   base*=mix(.68,1.,shadow)*(.25+.75*day);

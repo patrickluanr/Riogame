@@ -36,7 +36,9 @@ export class Avenue extends StreetMap {
   // Old/staging geometry awaiting disposal, drained a slice per frame
   // after the swap so buffer deletion never hitches the swap frame.
   private disposeQueue: T.Object3D[] = []
+  private disposeAt = 0
   private disposing = false
+  private cellList: { x: number; z: number; id: number; canBuild: boolean }[] = []
   private bitmap?: ImageBitmap
   cuts: T.Texture<HTMLCanvasElement | ImageBitmap>
   ctx: CanvasRenderingContext2D
@@ -178,7 +180,11 @@ export class Avenue extends StreetMap {
     const version = this.version
     try {
       const cells: import('./streetscape').CellRef[] = []
-      for (const { x: u, z: v, id, canBuild } of this.city.cells.values())
+      // Cell objects are created once in City.init and mutated in place
+      // (canBuild can clear on error), so cache the object list and read
+      // fields live instead of allocating a Map iterator per refresh.
+      if (this.cellList.length !== this.city.cells.size) this.cellList = [...this.city.cells.values()]
+      for (const { x: u, z: v, id, canBuild } of this.cellList)
         if (Math.abs(u + 1000 - x) < 1520 && Math.abs(v + 1000 - z) < 1520)
           cells.push({ x: u, z: v, id, canBuild })
       const worker = this.worker!
@@ -225,20 +231,20 @@ export class Avenue extends StreetMap {
   }
   private clear() {
     for (const group of [this.root, this.cityDetail, this.trees]) {
-      this.disposeQueue.push(...group.children)
-      group.clear()
+      for (const child of group.children) this.disposeQueue.push(child)
+      group.children.length = 0
     }
     this.drainDisposal()
   }
   private drainDisposal() {
-    if (this.disposing || !this.disposeQueue.length) return
+    if (this.disposing || this.disposeAt >= this.disposeQueue.length) return
     this.disposing = true
     void (async () => {
       try {
-        while (this.disposeQueue.length) {
+        while (this.disposeAt < this.disposeQueue.length) {
           const start = performance.now()
-          while (this.disposeQueue.length && performance.now() - start < 2) {
-            const obj = this.disposeQueue.shift()!
+          while (this.disposeAt < this.disposeQueue.length && performance.now() - start < 2) {
+            const obj = this.disposeQueue[this.disposeAt++]!
             // One bad dispose must not strand the queue: disposing
             // stuck true would retain every later generation.
             try {
@@ -248,11 +254,14 @@ export class Avenue extends StreetMap {
               console.warn('disposal failed:', err)
             }
           }
-          if (this.disposeQueue.length) await yieldFrame()
+          if (this.disposeAt < this.disposeQueue.length) await yieldFrame()
         }
       } finally {
         this.disposing = false
-        if (this.disposeQueue.length) this.drainDisposal()
+        if (this.disposeAt >= this.disposeQueue.length) {
+          this.disposeQueue.length = 0
+          this.disposeAt = 0
+        } else this.drainDisposal()
       }
     })()
   }
@@ -286,9 +295,10 @@ export class Avenue extends StreetMap {
     steps.push(() => attach(scene.props, this.material, stagingRoot))
     steps.push(() => attach(scene.facades, this.material, stagingDetail))
     for (let i = 0; i < scene.parked.length; i += 96) {
-      const slice = scene.parked.slice(i, i + 96)
+      const from = i,
+        to = Math.min(scene.parked.length, i + 96)
       steps.push(() => {
-        for (const car of slice) this.parking.add(...car)
+        for (let j = from; j < to; j++) this.parking.add(...scene.parked[j])
       })
     }
     steps.push(() => this.parking.emit(stagingRoot))
@@ -311,7 +321,8 @@ export class Avenue extends StreetMap {
     const discard = () => {
       bitmap?.close()
       for (const cars of this.parking.parked) cars.length = 0
-      this.disposeQueue.push(...stagingRoot.children, ...stagingDetail.children, ...stagingTrees.children)
+      for (const group of [stagingRoot, stagingDetail, stagingTrees])
+        for (const child of group.children) this.disposeQueue.push(child)
       this.drainDisposal()
     }
     let sliceStart = performance.now()
@@ -370,9 +381,21 @@ export class Avenue extends StreetMap {
       this.maskStaging = oldCanvas
       this.maskStagingCtx = oldCtx
     }
-    while (stagingRoot.children.length) this.root.add(stagingRoot.children[0])
-    while (stagingDetail.children.length) this.cityDetail.add(stagingDetail.children[0])
-    while (stagingTrees.children.length) this.trees.add(stagingTrees.children[0])
+    // Bulk reparent: Object3D.add() removes from the old parent with an
+    // array splice per child (O(n^2) over packet meshes in the swap
+    // frame). Local transforms are unchanged, so moving the child
+    // arrays and fixing parent pointers is visually identical.
+    for (const [staging, live] of [
+      [stagingRoot, this.root],
+      [stagingDetail, this.cityDetail],
+      [stagingTrees, this.trees],
+    ] as const) {
+      for (const child of staging.children) {
+        child.parent = live
+        live.children.push(child)
+      }
+      staging.children.length = 0
+    }
     this.traffic.seed(segments, x, z)
     this.cuts.needsUpdate = true
     this.city.shared.cut.value.set(x, z, 798)

@@ -25,7 +25,7 @@ from scratch; the pitfalls section below lists traps that already bit us.
 | Streets/sidewalks/props geometry | `src/streetscape.ts`, `src/paving.ts`, `src/furniture.ts` | `src/surface.ts`, `src/roads.ts`, paving worker | `npm test`, districts, browser |
 | Buildings/terrain streaming | `src/city.ts`, workers | `src/data.ts`, docs/data-pipeline.md | `npm test`, districts |
 | Shading/sky/water/grade | `src/shaders.ts`, `src/physical.ts` | docs/shaders.md uniform registry | browser screenshots |
-| Performance/frame cost | `src/perf.ts`, `src/world.ts`, `src/resolution.ts`, `src/fsr.ts` | `?perf` overlay; SwiftShader is never perf evidence | build sizes, real device |
+| Performance/frame cost | `src/perf.ts`, `src/world.ts`, `src/resolution.ts`, `src/fsr.ts` | Fixed 1× policy (below); `?perf` overlay; SwiftShader is never perf evidence | build sizes, real device |
 | Deployment/base path/cache | `src/data.ts`, `src/main.ts` | docs/testing-deployment.md | `npm run build:pages`, basepath suite |
 | Public API | `src/game.ts` | README API section | `npm test`, browser console |
 
@@ -58,7 +58,8 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 
 ## Repo map
 
-- Entry/UI/API: `src/main.ts` boot, `src/ui.ts` HUD/menus, `src/game.ts`
+- Entry/UI/API: `src/main.ts` boot (lazy-loads UI/API chunks in parallel
+  with world construction), `src/ui.ts` HUD/menus, `src/game.ts`
   public `window.rio` API, `src/style.css`, `index.html`.
 - Orchestration: `src/world.ts` renderer/frame loop/passes/shared uniforms,
   `src/city.ts` tile streaming, `src/navigation.ts` camera/pilot,
@@ -90,12 +91,15 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),
   `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
-  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts`, `src/relief.ts`,
-  `src/fsr.ts` (FSR 1 upscale + retained scene target),
+  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts` (fixed 1×
+  policy, explicit override only), `src/relief.ts`,
+  `src/fsr.ts` (retained MSAA scene target + present; 1:1 blit at the
+  current equal render/output ratios),
   `src/perf.ts` (`?perf` instrumentation, lazy-loaded).
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
   buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.
-- Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance filter).
+- Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance
+  filter, bounded in-memory body LRU + in-flight de-duplication).
 - Types: `src/delatin.d.ts` (declarations for the untyped delatin package).
 - `scripts/` Python offline data pipeline (+ `.mjs` helpers); `public/data/`,
   `public/materials/` generated assets; `tests/` Node + Playwright suites.
@@ -133,11 +137,19 @@ Every module, one line each: docs/architecture.md.
   renderer tone mapping anyway; the palette is authored display-referred and
   the single tone grade is `grade()` inside `aerial()` in `src/shaders.ts`
   (see docs/shaders.md). The scene renders into a retained MSAA target
-  (`src/fsr.ts`) presented with FSR 1 EASU+RCAS upscale (`?fsr=0` disables);
-  the default framebuffer keeps `antialias: false` and
+  (`src/fsr.ts`) presented with a 1:1 blit at fixed 1×; the default
+  framebuffer keeps `antialias: false` and
   `preserveDrawingBuffer: false` (`src/world.ts`) — the retained target's
   colour+depth is what water-only frames redraw over. Do not re-enable
   preserve/MSAA on the canvas.
+- **Fixed 1× resolution:** render and canvas are one pixel per CSS pixel
+  by default, regardless of DPR, touch, window size or frame cadence. No
+  dynamic scaling, no megapixel cap, no DPR-triggered reallocations.
+  `?resolution=<0.5–2>` (alias `?ratio=`; `?resolution=` wins) is an
+  explicit A/B override that sets render and output to the same ratio,
+  `full` means 2×, and invalid/out-of-range values fall back to 1×.
+  Because ratios are always equal, FSR EASU+RCAS never upscales in the
+  current policy; do not reintroduce cadence/DPR scaling as a perf fix.
 - **One shared uniforms object:** `World.uniforms` (`src/world.ts`) is spread
   into every material; entries are shared `{value}` objects, so mutate
   `.value`, never replace an entry after materials exist. Per-material extras
@@ -260,6 +272,27 @@ Every module, one line each: docs/architecture.md.
   source texture.
 - WebGL 2 + hardware acceleration required; no server-side code, tokens or
   remote tiles at runtime. Checklist: docs/testing-deployment.md.
+
+## Performance notes (output-preserving by construction)
+
+- Perf changes must not change authored graphics, shader maths, effects
+  or simulation outcomes; the fixed 1× sampling density is the stated
+  policy exception. Prefer removing redundant work: allocation pooling,
+  spatial indexes over quadratic scans, partial buffer uploads, cached
+  static queries/gradients/geometries, sliced disposal, bounded upload
+  concurrency, parallel fetches, gated shader terms, suppressed no-op
+  audio/DOM/resize writes. No frame-rate claim without a real-device
+  `?perf` log; SwiftShader timings are not evidence.
+- `src/data.ts` caches decompressed/raw bodies in memory: in-flight
+  de-duplication plus a 24 MiB LRU (4 MiB per item), private `read()`
+  copies, per-caller JSON parsing, failures never cached. `asset()`
+  resolution is memoised (cleared at 1,024 entries). This sits in front
+  of the service-worker cache, not instead of it.
+- Lazy chunks: `src/main.ts` starts `src/ui.ts` and `src/game.ts`
+  dynamic imports in parallel with world construction/init and attaches
+  them when ready (`window.world` is exposed immediately; `window.rio`
+  lands with its chunk). `src/perf.ts` loads only for `?perf`. Build
+  target is ES2022 with no modulepreload polyfill (`vite.config.js`).
 
 ## Verification recipe (tiered; cheapest first)
 

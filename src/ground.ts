@@ -35,6 +35,16 @@ export interface PlayerState {
   horn: boolean
 }
 
+const RAD2DEG = 180 / Math.PI
+// Module-level so update() allocates no closure per frame.
+const keyDown = (p: Pilot, g: Ground, a: string, b?: string) =>
+  Number(
+    p.padKeys.has(a) ||
+      p.pressed.has(a) ||
+      (!!b && (p.pressed.has(b) || g.keys.has(b))) ||
+      g.keys.has(a),
+  )
+
 export class Ground {
   mode: '' | 'walk' | 'drive' | 'flight' = ''
   pos = new T.Vector3()
@@ -117,6 +127,23 @@ export class Ground {
   hood = new URLSearchParams(location.search).get('camera') === 'hood'
   private ridePitch = 0
   private rideRoll = 0
+  // Cached instead of reading innerWidth/innerHeight (layout) per frame.
+  private portrait =
+    typeof innerWidth !== 'undefined' && typeof innerHeight !== 'undefined'
+      ? innerWidth < innerHeight
+      : false
+  private wheelsOrdered = false
+  // Static-pose caches: wheel-height locates and the camera-collision
+  // building scan only change when pose/profiles change. Smoothing
+  // (ridePitch/roll, cameraRange) still runs every frame from the
+  // cached targets, so motion is unchanged.
+  private poseKey = ''
+  private poseProfiles?: Avenue['profiles']
+  private cachedGrade = 0
+  private cachedRoll = 0
+  private rangeKey = ''
+  private rangeProfiles?: Avenue['profiles']
+  private cachedRange = 0
   flight = new Flight()
   get flying() {
     return this.mode === 'flight'
@@ -162,6 +189,9 @@ export class Ground {
         if (e.code === 'KeyH') this.setHorn(false)
       })
       window.addEventListener('blur', () => this.setHorn(false))
+      window.addEventListener('resize', () => {
+        this.portrait = innerWidth < innerHeight
+      })
     }
   }
   get driving() {
@@ -181,7 +211,11 @@ export class Ground {
     return touches(carBody(pos.x, pos.z, this.parkedYaw), x, z, 0.28)
   }
   get nearby() {
-    return this.car.group.visible && this.pos.distanceTo(this.car.group.position) < 5.5
+    if (!this.car.group.visible) return false
+    const dx = this.pos.x - this.car.group.position.x,
+      dy = this.pos.y - this.car.group.position.y,
+      dz = this.pos.z - this.car.group.position.z
+    return dx * dx + dy * dy + dz * dz < 30.25
   }
   async enter(mode: 'walk' | 'drive' | 'flight', target?: View, fieldYaw?: number) {
     const v = { ...(target || this.p.view) }
@@ -331,7 +365,7 @@ export class Ground {
     if (this.flying) {
       this.flight.look()
       this.look += dx * 0.005
-      this.look = Math.atan2(Math.sin(this.look), Math.cos(this.look))
+      this.look = ((this.look + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI
       this.pitch = bound(this.pitch + dy * 0.004, -1.12, 1.19)
       return
     }
@@ -358,6 +392,13 @@ export class Ground {
     const substeps = Math.max(1, Math.ceil(dt * 96))
     const h = dt / substeps,
       block = this.avenue
+    // Smoothing factors that depend only on h, hoisted out of the
+    // substep loop (exp() per substep per channel added up at 96 Hz).
+    const engineK = 1 - Math.exp(-h * 11),
+      steerK = 1 - Math.exp(-h * (side ? 9 : 14)),
+      diveK = 1 - Math.exp(-h * 8.7),
+      leanK = 1 - Math.exp(-h * 7),
+      trailK = 1 - Math.exp(-h * 4.65)
     this.brake = braking || pedal * this.speed < -0.15
     for (let i = 0; i < substeps; i++) {
       const s = Math.sin(this.yaw),
@@ -372,7 +413,7 @@ export class Ground {
         on.off < 0.05 ? (material === 4 ? 0.72 : material === 3 ? 0.88 : 1) : on.off < 1.6 ? 0.68 : 0.48
       const grip = traction * (1 - block.city.shared.weather.value.y * 0.14)
       const opposed = pedal * v < 0
-      this.engine += (Math.abs(pedal) - this.engine) * (1 - Math.exp(-h * 11))
+      this.engine += (Math.abs(pedal) - this.engine) * engineK
       const power = pedal < 0 ? 4.1 : 9.35 / (1 + 0.0007 * v * v)
       const thrust = braking
         ? 0
@@ -387,7 +428,7 @@ export class Ground {
         this.speed < -0.05
           ? -1
           : 1 + Number(abs > 10) + Number(abs > 18.7) + Number(abs > 26.9) + Number(abs > 37)
-      this.steer += (side - this.steer) * (1 - Math.exp(-h * (side ? 9 : 14)))
+      this.steer += (side - this.steer) * steerK
       const steeringLimit = Math.min(0.577, Math.atan((2.856 * (13.6 * grip)) / Math.max(1, v * v)))
       this.wheelAngle = this.steer * steeringLimit
       const yawRate = (this.speed * Math.tan(this.wheelAngle)) / 2.856 + drift * this.steer * 1.16
@@ -399,9 +440,9 @@ export class Ground {
       const steerYaw = this.yaw + turn * 0.5 + this.slip
       const nx = x + Math.sin(steerYaw) * distance + 1.37 * (Math.sin(yaw) - s)
       const nz = z - Math.cos(steerYaw) * distance - 1.37 * (Math.cos(yaw) - c)
-      this.dive += (bound((this.speed - v) / h, -12, 10) * 0.002 - this.dive) * (1 - Math.exp(-h * 8.7))
-      this.lean += (yawRate * this.speed * 0.0048 - this.lean) * (1 - Math.exp(-h * 7))
-      this.trail += (yawRate * 0.124 - this.trail) * (1 - Math.exp(-h * 4.65))
+      this.dive += (bound((this.speed - v) / h, -12, 10) * 0.002 - this.dive) * diveK
+      this.lean += (yawRate * this.speed * 0.0048 - this.lean) * leanK
+      this.trail += (yawRate * 0.124 - this.trail) * trailK
       if (Math.abs(distance) < 0.000001) continue
       // Breakable props first: a smashed pole/lamp/sign loses its
       // collision circle and only costs speed; anything still standing
@@ -450,6 +491,22 @@ export class Ground {
       this.rolling += distance / 0.36
     }
   }
+  private walkStep(block: Avenue, vx: number, vz: number) {
+    const x = this.pos.x + vx,
+      z = this.pos.z + vz
+    const surface = block.locate(x, z, false, this.pos.y)
+    if (
+      surface.ground < 0.06 ||
+      Math.abs(surface.ground - this.pos.y) > 0.86 ||
+      this.insideCar(x, z) ||
+      (surface.nearest?.road.kind ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
+      block.traffic.blocked(x, z, 0.28, surface.ground)
+    )
+      return false
+    this.pos.x = x
+    this.pos.z = z
+    return true
+  }
   update(dt: number, now: number) {
     if (this.entering) return
     this.impactCooldown = Math.max(0, this.impactCooldown - dt)
@@ -465,16 +522,9 @@ export class Ground {
     // so playerState read afterwards is this frame's, not last frame's.
     const p = this.p,
       car = this.driving
-    const key = (a: string, b?: string) =>
-      Number(
-        p.padKeys.has(a) ||
-          p.pressed.has(a) ||
-          (!!b && (p.pressed.has(b) || this.keys.has(b))) ||
-          this.keys.has(a),
-      )
     if (this.flying) {
       const roll = bound(
-        key('KeyD', 'ArrowRight') + key('Numpad6') - key('KeyA', 'ArrowLeft') - key('Numpad4') + p.move.x,
+        keyDown(p, this, 'KeyD', 'ArrowRight') + keyDown(p, this, 'Numpad6') - keyDown(p, this, 'KeyA', 'ArrowLeft') - keyDown(p, this, 'Numpad4') + p.move.x,
         -1,
         1,
       )
@@ -482,13 +532,13 @@ export class Ground {
       // p.move.z is + for stick-up on touch and gamepad, so the sum keeps
       // keyboard, touch stick and gamepad pointing the same way.
       const pitch = bound(
-        key('ArrowUp', 'Numpad8') - key('ArrowDown', 'Numpad5') + p.move.z,
+        keyDown(p, this, 'ArrowUp', 'Numpad8') - keyDown(p, this, 'ArrowDown', 'Numpad5') + p.move.z,
         -1,
         1,
       )
-      const throttle = bound(key('KeyW') - key('KeyS') + p.move.y, -1, 1)
-      const rudder = bound(key('KeyE') - key('KeyQ'), -1, 1)
-      this.flight.update(this, dt, roll, pitch, throttle, !!key('KeyV'), rudder, !!key('Space'))
+      const throttle = bound(keyDown(p, this, 'KeyW') - keyDown(p, this, 'KeyS') + p.move.y, -1, 1)
+      const rudder = bound(keyDown(p, this, 'KeyE') - keyDown(p, this, 'KeyQ'), -1, 1)
+      this.flight.update(this, dt, roll, pitch, throttle, !!keyDown(p, this, 'KeyV'), rudder, !!keyDown(p, this, 'Space'))
       // Low flight clips breakable poles/posts (wing height permitting);
       // the hook filters by prop height against altitude above ground.
       if (this.onPropImpact && this.flight.state === 'air' && Math.abs(this.speed) > 8) {
@@ -505,8 +555,8 @@ export class Ground {
       this.trackVelocity(dt)
       return
     }
-    const forward = bound(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + p.move.z, -1, 1)
-    const side = bound(key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft') + p.move.x, -1, 1)
+    const forward = bound(keyDown(p, this, 'KeyW', 'ArrowUp') - keyDown(p, this, 'KeyS', 'ArrowDown') + p.move.z, -1, 1)
+    const side = bound(keyDown(p, this, 'KeyD', 'ArrowRight') - keyDown(p, this, 'KeyA', 'ArrowLeft') + p.move.x, -1, 1)
     const block = this.avenue
     if (block.ready && !this.wasReady) {
       // A spawn may have moved from the door of a car onto a planted curb.
@@ -540,35 +590,19 @@ export class Ground {
       this.wasReady = true
     }
     if (car) {
-      if (block.ready) this.moving(dt, forward, side, !!key('Space'))
+      if (block.ready) this.moving(dt, forward, side, !!keyDown(p, this, 'Space'))
       if (!p.pointers.size && Math.abs(this.speed) > 1) {
         this.look *= Math.exp(-dt * 3)
         this.pitch *= Math.exp(-dt * 2)
       }
     } else if (block.ready) {
       const a = this.yaw,
-        dist = ((key('ShiftLeft', 'ShiftRight') ? 6.25 : 2.65) * dt) / Math.max(1, Math.hypot(side, forward))
+        dist = ((keyDown(p, this, 'ShiftLeft', 'ShiftRight') ? 6.25 : 2.65) * dt) / Math.max(1, Math.hypot(side, forward))
       const dx = (Math.sin(a) * forward + Math.cos(a) * side) * dist,
         dz = (-Math.cos(a) * forward + Math.sin(a) * side) * dist
-      const step = (vx: number, vz: number) => {
-        const x = this.pos.x + vx,
-          z = this.pos.z + vz
-        const surface = block.locate(x, z, false, this.pos.y)
-        if (
-          surface.ground < 0.06 ||
-          Math.abs(surface.ground - this.pos.y) > 0.86 ||
-          this.insideCar(x, z) ||
-          (surface.nearest?.road.kind ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
-          block.traffic.blocked(x, z, 0.28, surface.ground)
-        )
-          return false
-        this.pos.x = x
-        this.pos.z = z
-        return true
-      }
       // Walk along a wall when a diagonal step would penetrate it.
-      if ((dx || dz) && !step(dx, dz)) {
-        if (!step(dx, 0)) step(0, dz)
+      if ((dx || dz) && !this.walkStep(block, dx, dz)) {
+        if (!this.walkStep(block, dx, 0)) this.walkStep(block, 0, dz)
       }
     }
     const a = this.yaw,
@@ -590,22 +624,32 @@ export class Ground {
     if (car) {
       const carRoot = this.car.group
       carRoot.position.copy(this.pos)
-      const front = block.locate(x + s * 1.3, z - c * 1.3, true, ground).ground
-      const rear = block.locate(x - s * 1.3, z + c * 1.3, true, ground).ground
-      const left = block.locate(x - c * 0.865, z - s * 0.865, true, ground).ground,
-        right = block.locate(x + c * 0.865, z + s * 0.865, true, ground).ground
-      const grade = bound(Math.atan2(front - rear, 2.6), -0.31, 0.31)
-      const roll = bound(Math.atan2(right - left, 1.73), -0.164, 0.164)
+      const poseKey = x + '|' + z + '|' + a + '|' + ground
+      if (poseKey !== this.poseKey || this.poseProfiles !== block.profiles) {
+        this.poseKey = poseKey
+        this.poseProfiles = block.profiles
+        const front = block.locate(x + s * 1.3, z - c * 1.3, true, ground).ground
+        const rear = block.locate(x - s * 1.3, z + c * 1.3, true, ground).ground
+        const left = block.locate(x - c * 0.865, z - s * 0.865, true, ground).ground,
+          right = block.locate(x + c * 0.865, z + s * 0.865, true, ground).ground
+        this.cachedGrade = bound(Math.atan2(front - rear, 2.6), -0.31, 0.31)
+        this.cachedRoll = bound(Math.atan2(right - left, 1.73), -0.164, 0.164)
+      }
+      const grade = this.cachedGrade,
+        roll = this.cachedRoll
       this.ridePitch += (grade - this.ridePitch) * (1 - Math.exp(-dt * 9.2))
       this.rideRoll += (roll - this.rideRoll) * (1 - Math.exp(-dt * 13.2))
       carRoot.rotation.set(grade + this.dive, -a, this.rideRoll + this.lean, 'YXZ')
       carRoot.position.y = ground + 0.012
+      if (!this.wheelsOrdered) {
+        this.wheelsOrdered = true
+        for (const wheel of this.car.wheels) wheel.rotation.order = 'YXZ'
+      }
       for (const wheel of this.car.wheels) {
-        wheel.rotation.order = 'YXZ'
         wheel.rotation.x = -this.rolling
         if (wheel.position.z < 0) wheel.rotation.y = -this.wheelAngle
       }
-      if (this.hood && !key('KeyQ')) {
+      if (this.hood && !keyDown(p, this, 'KeyQ')) {
         const yaw = a + this.look
         camera.position.set(x + s * 0.94, this.pos.y + 1.209 + 0.94 * grade, z - c * 0.94)
         camera.rotation.set(
@@ -615,20 +659,30 @@ export class Ground {
           'YXZ',
         )
       } else {
-        const yaw = a + this.look - this.trail + this.slip * 0.4 + Math.PI * key('KeyQ')
+        const yaw = a + this.look - this.trail + this.slip * 0.4 + Math.PI * keyDown(p, this, 'KeyQ')
         let range = this.chase + Math.abs(this.speed) * 0.044
-        for (let t = 2.48; t < range; t += 0.42) {
-          const u = x - Math.sin(yaw) * t,
-            v = z + Math.cos(yaw) * t
-          const behind = block.hasTunnels ? block.locate(u, v, true, ground) : undefined
-          if (
-            behind?.nearest?.road.kind === -1
-              ? behind.off > -0.35
-              : block.buildingAt(u, v, 0.29, undefined, ground + 1.35)
-          ) {
-            range = t - 0.38
-            break
+        const rangeKey = x + '|' + z + '|' + yaw + '|' + ground + '|' + range
+        if (rangeKey === this.rangeKey && this.rangeProfiles === block.profiles) {
+          range = this.cachedRange
+        } else {
+          const sinYaw = Math.sin(yaw),
+            cosYaw = Math.cos(yaw)
+          for (let t = 2.48; t < range; t += 0.42) {
+            const u = x - sinYaw * t,
+              v = z + cosYaw * t
+            const behind = block.hasTunnels ? block.locate(u, v, true, ground) : undefined
+            if (
+              behind?.nearest?.road.kind === -1
+                ? behind.off > -0.35
+                : block.buildingAt(u, v, 0.29, undefined, ground + 1.35)
+            ) {
+              range = t - 0.38
+              break
+            }
           }
+          this.rangeKey = rangeKey
+          this.rangeProfiles = block.profiles
+          this.cachedRange = range
         }
         this.cameraRange = Math.min(
           range,
@@ -662,12 +716,23 @@ export class Ground {
     v.x = x
     v.y = this.pos.y
     v.z = z
-    v.bearing = T.MathUtils.radToDeg(a + this.look)
-    v.tilt = car ? 11 : T.MathUtils.radToDeg(this.pitch)
+    v.bearing = (a + this.look) * RAD2DEG
+    v.tilt = car ? 11 : this.pitch * RAD2DEG
     v.distance = car ? 15 : 8
-    camera.fov = (innerWidth < innerHeight ? 77 : 65) + (car ? bound(this.speed * 0.24, 0, 8) : 0)
-    camera.near = car && !this.hood ? 0.47 : 0.21
-    camera.updateProjectionMatrix()
+    const fov =
+      (this.portrait ? 77 : 65) + (car ? bound(this.speed * 0.24, 0, 8) : 0)
+    const near = car && !this.hood ? 0.47 : 0.21
+    // updateProjectionMatrix() rebuilds the matrix; only pay for it
+    // when fov/near actually moved (aspect changes are handled by the
+    // resize path in world, which updates the projection itself).
+    // Guard on the camera's actual values, not a cached copy: flight
+    // rewrites fov/near on the same camera, and a cache that still
+    // matched the ground target would skip restoring them on return.
+    if (Math.abs(fov - camera.fov) > 0.01 || near !== camera.near) {
+      camera.fov = fov
+      camera.near = near
+      camera.updateProjectionMatrix()
+    }
     camera.updateMatrixWorld()
     this.trackVelocity(dt)
     this.streetText()
@@ -680,7 +745,7 @@ export class Ground {
     if (dt > 0 && Number.isFinite(this.prevX)) {
       const vx = (this.pos.x - this.prevX) / dt,
         vz = (this.pos.z - this.prevZ) / dt
-      if (Math.hypot(vx, vz) < 60) {
+      if (vx * vx + vz * vz < 3600) {
         const blend = 1 - Math.exp(-dt * 14)
         this.velocityX += (vx - this.velocityX) * blend
         this.velocityZ += (vz - this.velocityZ) * blend

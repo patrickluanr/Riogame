@@ -244,7 +244,17 @@ export class FsrPipeline {
     if (outputWidth !== this.outputWidth || outputHeight !== this.outputHeight) {
       this.outputWidth = outputWidth
       this.outputHeight = outputHeight
-      this.easuTarget?.setSize(outputWidth, outputHeight)
+      // Exact 1:1 (the default) never reads the EASU target. Free it
+      // rather than retaining an output-sized allocation after an
+      // override/resize excursion; it is recreated only for a real
+      // upscale. Same-size resizes above are no-ops, so neither target
+      // reallocates on repeated resize events.
+      if (outputWidth === this.renderWidth && outputHeight === this.renderHeight) {
+        this.easuTarget?.dispose()
+        this.easuTarget = undefined
+      } else {
+        this.easuTarget?.setSize(outputWidth, outputHeight)
+      }
     }
   }
 
@@ -275,8 +285,9 @@ export class FsrPipeline {
       // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
       // part of the upscale pipeline, not a permanent sharpening pass
       // over an image that was never upscaled.
-      this.blitMat.uniforms.tScene.value = this.sceneTarget.texture
-      this.mesh.material = this.blitMat
+      if (this.blitMat.uniforms.tScene.value !== this.sceneTarget.texture)
+        this.blitMat.uniforms.tScene.value = this.sceneTarget.texture
+      if (this.mesh.material !== this.blitMat) this.mesh.material = this.blitMat
       renderer.setRenderTarget(null)
       renderer.render(this.scene, this.camera)
       return

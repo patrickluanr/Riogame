@@ -1014,3 +1014,44 @@ details[open] summary {
   font-size: 12px;
   opacity: 0.75;
 }
+
+/* Bark bubble + touch horn (moved from inline cssText in ui.ts so the
+   styles parse once with the stylesheet, not at HUD construction). */
+#bark {
+  position: fixed;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: #000c;
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 16px;
+  font: 15px system-ui, sans-serif;
+  pointer-events: none;
+  max-width: 80vw;
+  text-align: center;
+}
+#horn {
+  position: fixed;
+  right: 12px;
+  bottom: 196px;
+  z-index: 60;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #0d0d0ebf;
+  border: 1px solid #ffffff68;
+  color: #fff;
+  touch-action: none;
+}
+/* Compositor hints for the only continuously-transformed HUD pieces:
+   horizon ball (15 Hz), joystick knob (touch drag) and the blinking
+   flight warning. Small layers, no visual change. */
+#horizon i,
+#stick i {
+  will-change: transform;
+}
+.flying #flightWarn {
+  will-change: opacity;
+}

@@ -75,6 +75,7 @@ export interface FrameSummary {
 /** Ring buffer of recent frame times with percentile/hitch accounting. */
 export class FrameStats {
   private readonly ring: Float32Array
+  private readonly scratch: Float32Array
   private head = 0
   private filled = 0
   private hitch25 = 0
@@ -83,6 +84,7 @@ export class FrameStats {
 
   constructor(capacity = 600) {
     this.ring = new Float32Array(capacity)
+    this.scratch = new Float32Array(capacity)
   }
 
   push(ms: number) {
@@ -99,7 +101,12 @@ export class FrameStats {
   }
 
   summary(): FrameSummary {
-    const sorted = Array.from(this.ring.subarray(0, this.filled)).sort((a, b) => a - b)
+    // Typed-array copy+sort into a reused scratch: summary() runs at
+    // 2 Hz for paint plus 1 Hz for the log, and the monitor must not
+    // add GC pressure to the frames it is measuring.
+    const sorted = this.scratch.subarray(0, this.filled)
+    sorted.set(this.ring.subarray(0, this.filled))
+    sorted.sort()
     const at = (p: number) =>
       sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0
     return {
@@ -394,14 +401,43 @@ export class PerfMonitor {
 
   /** Full session export: flags, device, latest summary and the 1 Hz log. */
   exportJson(): string {
+    const summary = this.stats.summary()
+    const nav = navigator as Navigator & {
+      deviceMemory?: number
+      connection?: { effectiveType?: string; downlink?: number }
+    }
+    // Thermal proxy: p95 of the first vs last log minute. A rising
+    // trend at constant scene = throttling, which is the A54 question
+    // this log exists to answer.
+    const minute = (entries: PerfLogEntry[]) =>
+      entries.length ? entries.reduce((a, e) => a + e.p95, 0) / entries.length : undefined
+    const firstMinute = minute(this.log.slice(0, 60))
+    const lastMinute = minute(this.log.slice(-60))
     return JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
         userAgent: navigator.userAgent,
+        device: {
+          hardwareConcurrency: nav.hardwareConcurrency,
+          deviceMemoryGB: nav.deviceMemory,
+          connection: nav.connection?.effectiveType,
+          downlinkMbps: nav.connection?.downlink,
+          screen: [screen.width, screen.height],
+          dpr: devicePixelRatio,
+        },
+        fpsApprox: summary.p50 ? Math.round(1000 / summary.p50) : undefined,
+        thermalTrendP95:
+          firstMinute !== undefined && lastMinute !== undefined
+            ? {
+                firstMinuteMs: Math.round(firstMinute * 10) / 10,
+                lastMinuteMs: Math.round(lastMinute * 10) / 10,
+                deltaMs: Math.round((lastMinute - firstMinute) * 10) / 10,
+              }
+            : undefined,
         flags: this.flags,
         gpuTimerAvailable: this.gpu?.available ?? null,
         longTaskSource: this.longTaskSource ?? null,
-        summary: this.stats.summary(),
+        summary,
         // Latest context (scene size, true render ratio, world CPU
         // buckets) even if the first 1 Hz log entry has not landed yet.
         context: this.safeContext(),

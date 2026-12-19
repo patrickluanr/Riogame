@@ -18,7 +18,19 @@
 // bumped manually when the data format changes. Outside a Vite build
 // (Node tests reading public/ from disk) there is no env and no stamp.
 const DATA_VERSION = '1'
+// asset() runs per tile/texture lookup on streaming paths; memoise the
+// pure string resolution (bounded: tile/material paths are a finite set,
+// but a caller minting unique paths must not grow this forever).
+const assetCache = new Map<string, string>()
 export const asset = (path: string) => {
+  const hit = assetCache.get(path)
+  if (hit !== undefined) return hit
+  const out = resolveAsset(path)
+  if (assetCache.size >= 1024) assetCache.clear()
+  assetCache.set(path, out)
+  return out
+}
+const resolveAsset = (path: string) => {
   const base = import.meta.env?.BASE_URL ?? '/'
   // Idempotent: file() already returns a resolved path and callers pass
   // it back through read()/elevation(), so never prefix twice.
@@ -98,25 +110,78 @@ async function fetchRetry(url: string): Promise<{ res: Response; finish: () => v
   }
   throw failure instanceof Error ? failure : Error('Cannot load ' + url)
 }
-export async function fetchJson<T>(path: string): Promise<T> {
-  const { res, finish } = await fetchRetry(asset(path))
-  try {
-    if (!res.ok) throw Error('Cannot load ' + asset(path))
-    return (await res.json()) as T
-  } finally {
-    finish()
+// In-flight dedupe + bounded LRU for decompressed bodies. Several
+// subsystems independently read the same catalogues at startup
+// (lojas/espacos: world attractors, streetscape, UI search) and tiles
+// are re-read when streaming revisits a cell; without this each caller
+// pays a full download (or SW hit) plus gzip decompress. Callers get a
+// private copy (slice) because parcel/elevation consumers mutate their
+// views in place — sharing the cached buffer would corrupt it. The copy
+// is memcpy-cheap next to network+inflate. Failures are never cached:
+// the in-flight entry is dropped on settle, so retryable() cooldowns
+// and later retries behave exactly as before.
+const READ_CACHE_MAX_BYTES = 24 * 1024 * 1024
+const READ_CACHE_MAX_ITEM = 4 * 1024 * 1024
+const readCache = new Map<string, ArrayBuffer>()
+let readCacheBytes = 0
+const readInflight = new Map<string, Promise<ArrayBuffer>>()
+function cacheRead(url: string, buf: ArrayBuffer) {
+  if (buf.byteLength > READ_CACHE_MAX_ITEM) return
+  const old = readCache.get(url)
+  if (old) readCacheBytes -= old.byteLength
+  readCache.delete(url)
+  readCache.set(url, buf)
+  readCacheBytes += buf.byteLength
+  while (readCacheBytes > READ_CACHE_MAX_BYTES) {
+    const oldest = readCache.keys().next().value as string
+    readCacheBytes -= readCache.get(oldest)!.byteLength
+    readCache.delete(oldest)
   }
 }
-export async function read(path: string) {
-  const { res, finish } = await fetchRetry(asset(path))
+async function fetchBody(url: string, gunzip: boolean): Promise<ArrayBuffer> {
+  const { res, finish } = await fetchRetry(url)
   try {
-    if (!res.ok) throw Error('Cannot load ' + asset(path))
-    if (!res.body) throw Error('Cannot load ' + asset(path) + ' (empty body)')
+    if (!res.ok) throw Error('Cannot load ' + url)
+    if (!res.body) throw Error('Cannot load ' + url + ' (empty body)')
+    if (!gunzip) return await res.arrayBuffer()
     const stream = res.body.pipeThrough(new DecompressionStream('gzip'))
     return await new Response(stream).arrayBuffer()
   } finally {
     finish()
   }
+}
+function sharedBody(url: string, gunzip: boolean): Promise<ArrayBuffer> {
+  const key = (gunzip ? 'gz:' : 'raw:') + url
+  const cached = readCache.get(key)
+  if (cached) {
+    // Refresh LRU position.
+    readCache.delete(key)
+    readCache.set(key, cached)
+    return Promise.resolve(cached)
+  }
+  let pending = readInflight.get(key)
+  if (!pending) {
+    pending = fetchBody(url, gunzip).then((buf) => {
+      cacheRead(key, buf)
+      return buf
+    })
+    readInflight.set(key, pending)
+    const drop = () => {
+      if (readInflight.get(key) === pending) readInflight.delete(key)
+    }
+    pending.then(drop, drop)
+  }
+  return pending
+}
+export async function fetchJson<T>(path: string): Promise<T> {
+  // Cache the raw text bytes; parse per caller so no caller can mutate
+  // another's object graph.
+  const buf = await sharedBody(asset(path), false)
+  return JSON.parse(new TextDecoder().decode(buf)) as T
+}
+export async function read(path: string) {
+  const buf = await sharedBody(asset(path), true)
+  return buf.slice(0)
 }
 // Shared singleton-catalogue loader with reset-on-reject AND a negative-
 // cache cooldown: after a failure, callers for the next 10 s get the same

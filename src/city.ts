@@ -19,6 +19,7 @@ interface Cell {
   visible: boolean
   surface: Terrain
   base: T.BufferGeometry
+  bases?: Map<number, T.BufferGeometry>
   limits: T.Box3
   data?: Int16Array
   threshold: number
@@ -40,6 +41,7 @@ interface Cell {
   landError?: boolean
   // Earliest time a failed colour tile may be retried (bounded retry).
   imageRetry?: number
+  imageBusy?: boolean
   lastSeen: number
 }
 // One streaming worker plus its respawn discipline. worker is undefined
@@ -155,6 +157,42 @@ export class City {
   ready = false
   changed = true
   sequence = 0
+  // Detached geometry/textures awaiting GPU disposal, drained in
+  // ~2 ms slices. Removal from the scene is immediate (identical
+  // visuals); only the GL delete calls move off the eviction frame,
+  // where a whole cell's bands + terrain + masks used to dispose
+  // synchronously inside refresh().
+  private disposeQueue: { dispose(): void }[] = []
+  private disposeAt = 0
+  private disposing = false
+  private colourBusy = 0
+  private groundCell?: Cell
+  private queueDispose(item: { dispose(): void }) {
+    this.disposeQueue.push(item)
+    if (this.disposing) return
+    this.disposing = true
+    void (async () => {
+      try {
+        while (this.disposeAt < this.disposeQueue.length) {
+          const start = performance.now()
+          while (this.disposeAt < this.disposeQueue.length && performance.now() - start < 2) {
+            try {
+              this.disposeQueue[this.disposeAt++]!.dispose()
+            } catch (err) {
+              console.warn('disposal failed:', err)
+            }
+          }
+          if (this.disposeAt < this.disposeQueue.length) await yieldFrame()
+        }
+      } finally {
+        this.disposing = false
+        if (this.disposeAt >= this.disposeQueue.length) {
+          this.disposeQueue.length = 0
+          this.disposeAt = 0
+        }
+      }
+    })()
+  }
   roads = true
   atlas!: T.Texture
   shared: Record<string, T.IUniform>
@@ -290,14 +328,20 @@ export class City {
         g.setAttribute('axis', new T.BufferAttribute(axis, 2))
         g.setAttribute('metrics', new T.BufferAttribute(u, 3))
         g.setIndex(new T.BufferAttribute(ix, 1))
-        g.boundingBox = new T.Box3(new T.Vector3().fromArray(bounds), new T.Vector3().fromArray(bounds, 3))
+        g.boundingBox = new T.Box3(
+          new T.Vector3(bounds[0], bounds[1], bounds[2]),
+          new T.Vector3(bounds[3], bounds[4], bounds[5]),
+        )
         g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
         const chunk = new T.Mesh(g, this.buildingMat)
         chunk.userData.band = band
-        chunk.userData.bounds = g
-          .boundingBox!.clone()
-          .applyMatrix4(new T.Matrix4().makeScale(0.1, 0.1, 0.1))
-          .translate(new T.Vector3(c.x, 0, c.z))
+        // World bounds = decimetre bounds scaled x0.1, translated to the
+        // cell origin; written directly instead of clone+Matrix4+Vector3
+        // temporaries per chunk on the reply frame.
+        chunk.userData.bounds = new T.Box3(
+          new T.Vector3(bounds[0] * 0.1 + c.x, bounds[1] * 0.1, bounds[2] * 0.1 + c.z),
+          new T.Vector3(bounds[3] * 0.1 + c.x, bounds[4] * 0.1, bounds[5] * 0.1 + c.z),
+        )
         m.add(chunk)
       }
       m.position.set(c.x, 0, c.z)
@@ -343,7 +387,7 @@ export class City {
         return
       }
       if (!c.visible) return
-      if (c.surface.geometry !== c.base) c.surface.geometry.dispose()
+      if (c.surface.geometry !== c.base) this.queueDispose(c.surface.geometry)
       c.surface.geometry = geometry(e.data)
       c.tolerance = tolerance
       c.data = heights
@@ -445,7 +489,11 @@ export class City {
     x += 40000
     z += 24000
     if (x < 0 || z < 0 || x >= 80000 || z >= 48000) return 0
-    const c = this.cells.get(Math.floor(x / 2000) + 40 * Math.floor(z / 2000))
+    // Height queries cluster inside one cell (physics/AI substeps);
+    // cache the cell object (its data field mutates in place on
+    // stream/drop, so the cached reference stays truthful).
+    const id = Math.floor(x / 2000) + 40 * Math.floor(z / 2000)
+    const c = this.groundCell?.id === id ? this.groundCell : (this.groundCell = this.cells.get(id))
     return Math.max(
       0,
       c?.data
@@ -518,8 +566,20 @@ export class City {
     active.length = 0
     this.sequence++
     for (const c of this.cells.values()) {
-      const d = c.limits.distanceToPoint(pos)
-      const inFrame = view.intersectsBox(c.limits)
+      // Exact AABB distance (same value as Box3.distanceToPoint) inline;
+      // the frustum test only runs when it can change the answer:
+      // d < 640 gets the near priority with no frame penalty, d < 3200
+      // is visible regardless, d >= 46000 at low altitude is hidden
+      // regardless. From 640 the priority formula reads inFrame, so
+      // the gate must start there or every 640-3200 m cell took the
+      // +2500 out-of-frame penalty even dead ahead.
+      const lo = c.limits.min,
+        hi = c.limits.max,
+        ex = Math.max(lo.x - pos.x, 0, pos.x - hi.x),
+        ey = Math.max(lo.y - pos.y, 0, pos.y - hi.y),
+        ez = Math.max(lo.z - pos.z, 0, pos.z - hi.z),
+        d = Math.sqrt(ex * ex + ey * ey + ez * ez)
+      const inFrame = d >= 640 && (d < 46000 || pos.y > 8000) ? view.intersectsBox(c.limits) : false
       const visible = (d < 46000 || pos.y > 8000) && (inFrame || d < 3200)
       c.surface.visible = visible
       if (c.buildings) c.buildings.visible = visible
@@ -534,13 +594,22 @@ export class City {
         const stride = d < 7400 ? 1 : d < 14800 ? 2 : 5
         const current = c.base.userData.stride ?? 5
         if (stride !== current) {
+          // Cache the three stride geometries per cell: crossing a
+          // stride ring used to rebuild + dispose a grid synchronously
+          // in refresh(), and crossing back rebuilt it again. The
+          // cached geometry is byte-identical (same grid() inputs).
           const old = c.base
-          c.base = geometry(
-            grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40),
-          )
-          c.base.userData.stride = stride
+          c.bases ??= new Map([[current, old]])
+          let next = c.bases.get(stride)
+          if (!next) {
+            next = geometry(
+              grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40),
+            )
+            next.userData.stride = stride
+            c.bases.set(stride, next)
+          }
+          c.base = next
           if (c.surface.geometry === old) c.surface.geometry = c.base
-          old.dispose()
         }
         active.push(c)
       }
@@ -577,7 +646,7 @@ export class City {
               const o = m.children[j] as T.Mesh
               if (o.userData.band < keep) {
                 m.remove(o)
-                o.geometry.dispose()
+                this.queueDispose(o.geometry)
               }
             }
             c.threshold = keep
@@ -608,7 +677,7 @@ export class City {
   }
   dropStreets(c: Cell) {
     if (c.street) {
-      c.street.dispose()
+      this.queueDispose(c.street)
       c.street = undefined
       c.surface.material.uniforms.streets.value = null
       c.surface.material.uniforms.roads.value = 0
@@ -616,14 +685,14 @@ export class City {
   }
   dropLand(c: Cell) {
     if (c.image) {
-      c.image.dispose()
+      this.queueDispose(c.image)
       c.image = undefined
       c.surface.material.uniforms.tileColor.value = this.atlas
       c.surface.material.uniforms.detail.value = 0
     }
 
     if (c.surface.geometry !== c.base) {
-      c.surface.geometry.dispose()
+      this.queueDispose(c.surface.geometry)
       c.surface.geometry = c.base
     }
     // Reset so re-approach re-streams detailed terrain, unless the
@@ -641,7 +710,7 @@ export class City {
   dropBuildings(c: Cell) {
     if (c.buildings) {
       this.blocks.remove(c.buildings)
-      c.buildings.children.forEach((b) => (b as T.Mesh).geometry.dispose())
+      for (const b of c.buildings.children) this.queueDispose((b as T.Mesh).geometry)
       c.buildings = undefined
       c.threshold = Infinity
     }
@@ -650,6 +719,17 @@ export class City {
     this.dropLand(c)
     this.dropStreets(c)
     this.dropBuildings(c)
+    // Evict the cached stride geometries: the cache exists to avoid
+    // rebuild churn while a cell is resident, but holding up to three
+    // terrain grids per cell forever defeats unloading. Keep only the
+    // current base (surface geometry after dropLand); a returning cell
+    // rebuilds other strides on demand. queueDispose spreads the GL
+    // deletes off this frame, and clearing the map makes repeat
+    // unload() calls (every scan while far) no-ops here.
+    if (c.bases) {
+      for (const g of c.bases.values()) if (g !== c.base) this.queueDispose(g)
+      c.bases = undefined
+    }
   }
   async street(c: Cell) {
     this.streetBusy++
@@ -709,9 +789,40 @@ export class City {
   // unreachable. Failure clears the slot and arms a 30 s retry bound
   // so a missing tile cannot refetch at stream() rate.
   private loadColour(c: Cell) {
+    c.imageBusy = true
+    this.colourBusy++
+    // TextureLoader has no timeout: a hung fetch would hold one of the
+    // two colour slots (and this cell's image slot) forever, starving
+    // every later tile. Bound it like the atlas load; on timeout the
+    // slot is released, a bounded retry is armed, and a late callback
+    // is inert (settled) apart from disposing its texture.
+    let settled = false
+    const release = () => {
+      c.imageBusy = false
+      this.colourBusy--
+      queueMicrotask(() => this.stream())
+    }
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      release()
+      console.warn('color tile timed out', c.id)
+      if (c.image === img) {
+        c.image = undefined
+        c.imageRetry = Date.now() + 30_000
+      }
+      img.dispose()
+    }, 15_000)
     const img = load.load(
       file('color', c.id, 'webp'),
       (tex) => {
+        if (settled) {
+          tex.dispose()
+          return
+        }
+        settled = true
+        clearTimeout(timer)
+        release()
         // Cell unloaded (or slot replaced) while loading: the
         // texture is not resident anywhere, so dispose it.
         if (c.image !== tex) {
@@ -725,6 +836,13 @@ export class City {
       },
       undefined,
       (err) => {
+        if (settled) {
+          img.dispose()
+          return
+        }
+        settled = true
+        clearTimeout(timer)
+        release()
         console.warn('color tile failed', c.id, err)
         if (c.image === img) {
           c.image = undefined
@@ -748,7 +866,12 @@ export class City {
         this.landBusy++
         this.terrainSlot.worker!.postMessage({ id: c.id, tolerance: c.precision })
       }
-      if (c.precision < Infinity && !c.image && Date.now() >= (c.imageRetry ?? 0)) this.loadColour(c)
+      // Cap concurrent colour tiles at 2: each completion uploads a
+      // texture on its first render, and a teleport used to land a
+      // dozen uploads on one frame. stream() re-runs on completion,
+      // so queued cells load in priority order, just staggered.
+      if (c.precision < Infinity && !c.image && this.colourBusy < 2 && Date.now() >= (c.imageRetry ?? 0))
+        this.loadColour(c)
       if (
         this.roads &&
         i < 10 &&

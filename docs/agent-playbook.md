@@ -161,7 +161,8 @@ render after the first break — that is the shader-discard failure mode.
 | `locate(car=true)` skips tier < 0 strips (promenade is tier −2) | `src/surface.ts:137` | Classify props against all profiles, not the nearest car strip |
 | Shared uniforms spread by reference | `src/world.ts` | Mutate `.value`, never replace an entry |
 | KTX2 textures encoded vertically flipped | `scripts/encodeKtx2.mjs:44` | Compressed textures cannot flipY; do not "fix" the flip |
-| Canvas `antialias: false`, `preserveDrawingBuffer: false` | `src/world.ts:332` | Retained MSAA target + FSR present; do not re-enable |
+| Canvas `antialias: false`, `preserveDrawingBuffer: false` | `src/world.ts` | Retained MSAA target + 1:1 present at fixed 1×; do not re-enable |
+| Reintroducing dynamic/DPR resolution scaling as a perf fix | `src/resolution.ts` | Policy is fixed 1×; `?resolution=` is an explicit equal-ratio A/B override only (`full` = 2, invalid → 1) |
 | Attractor registry re-merge per street swap (~165 ms hitch) | `src/world.ts` | Sample registries separately, cache by position bucket |
 | Density 0 cleared crowd, restore never respawned stationary | `src/pedestrians.ts` | Cap changes must trigger refresh, not only movement |
 | Save overwritten by pause autosave; mute two sources of truth | `src/ui.ts`, `src/audio.ts` | One owner per state; manual save only |
