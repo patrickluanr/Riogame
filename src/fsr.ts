@@ -186,7 +186,20 @@ function target(width: number, height: number, samples: number, depth: boolean) 
   return rt
 }
 
+// MSAA sample count for the scene target. Default 4 (unchanged graphics).
+// ?msaa=0|2|4 exists purely as an A/B lever for device perf logs: at the
+// A54's 360x629 1x buffer, 4x costs ~3.6 MB colour + ~3.6 MB depth of
+// sample storage and the resolve bandwidth to match; 2x halves both at
+// visibly coarser edges, so it is NOT the default (no-graphics-impact
+// rule) — fragment shading itself is per-pixel either way on tile GPUs.
+function msaaSamples() {
+  const raw = new URLSearchParams(location.search).get('msaa')
+  const n = raw === null ? 4 : Number(raw)
+  return n === 0 || n === 2 || n === 4 ? n : 4
+}
+
 export class FsrPipeline {
+  private readonly samples = msaaSamples()
   // Scene renders here (MSAA, depth retained for water-only frames).
   sceneTarget: T.WebGLRenderTarget
   // Allocated lazily on the first actual upscale; at 1:1 / ?fsr=0 it
@@ -204,7 +217,7 @@ export class FsrPipeline {
   private outputHeight = 0
 
   constructor(readonly enabled: boolean) {
-    this.sceneTarget = target(2, 2, 4, true)
+    this.sceneTarget = target(2, 2, this.samples, true)
     const geometry = new T.BufferGeometry()
     geometry.setAttribute(
       'position',
@@ -267,7 +280,7 @@ export class FsrPipeline {
     this.sceneTarget = target(
       Math.max(2, this.renderWidth),
       Math.max(2, this.renderHeight),
-      4,
+      this.samples,
       true,
     )
   }

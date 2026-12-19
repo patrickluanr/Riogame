@@ -183,6 +183,14 @@ export async function read(path: string) {
   const buf = await sharedBody(asset(path), true)
   return buf.slice(0)
 }
+// Zero-copy read for consumers that never mutate the bytes (street
+// masks): read()'s private slice of a 4 MB mask is a main-thread memcpy
+// landing on the same frame as the gunzip completion, exactly when a
+// fast drive is already integrating other tiles. The returned buffer
+// is the shared cache entry - treat it as immutable.
+export async function readView(path: string) {
+  return sharedBody(asset(path), true)
+}
 // Shared singleton-catalogue loader with reset-on-reject AND a negative-
 // cache cooldown: after a failure, callers for the next 10 s get the same
 // rejection with no network traffic (per-frame refresh loops must not

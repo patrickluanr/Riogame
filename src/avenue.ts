@@ -229,13 +229,6 @@ export class Avenue extends StreetMap {
     this.center.set(Infinity, Infinity)
     this.ready = false
   }
-  private clear() {
-    for (const group of [this.root, this.cityDetail, this.trees]) {
-      for (const child of group.children) this.disposeQueue.push(child)
-      group.children.length = 0
-    }
-    this.drainDisposal()
-  }
   private drainDisposal() {
     if (this.disposing || this.disposeAt >= this.disposeQueue.length) return
     this.disposing = true
@@ -266,17 +259,21 @@ export class Avenue extends StreetMap {
     })()
   }
 
-  // Time-sliced preparation, atomic swap. Expensive main-thread work
-  // (geometry attach into staging groups, tree planting, parked-car
-  // instancing, mask painting) runs in ~4 ms slices across frames while
-  // the previous neighbourhood stays fully live - geometry, collision
-  // and cut texture untouched. Only when staging is complete does the
-  // final synchronous swap run: clear, bind collision, atlas writes,
-  // reparent staging children, cut texture, traffic seed. The player
-  // therefore never sees a half-built tile or half-swapped collision.
-  // A reset() during preparation (version change) aborts before the
-  // swap: staging is disposed, parking cleared, bitmap closed, and the
-  // old scene remains. Returns false when aborted.
+  // Time-sliced preparation + prewarm, atomic swap. Expensive
+  // main-thread work (geometry attach into staging groups, tree
+  // planting, parked-car instancing, mask painting) runs in slices
+  // across frames while the previous neighbourhood stays fully live
+  // - geometry, collision, atlases and cut texture untouched. Staging
+  // children then prewarm their GPU buffers/textures sliced under a
+  // zero-draw hook (see below), and only then does the final
+  // synchronous swap run: retire old children, restore staging
+  // materials, repoint texture entries, bind collision, traffic
+  // seed. The player therefore never sees a half-built tile,
+  // half-swapped collision, or new props before breakables re-hide
+  // broken ones. A reset() during preparation/prewarm (version
+  // change) aborts before the swap: staging is disposed, parking
+  // cleared, bitmap closed, and the old scene remains. Returns
+  // false when aborted.
   private async rebuild(
     { segments, g, geo, scene, coastal, cuts, bitmap }: RoadTile,
     x: number,
@@ -333,7 +330,7 @@ export class Avenue extends StreetMap {
           return false
         }
         steps[i]()
-        if (i + 1 < steps.length && performance.now() - sliceStart > 4) {
+        if (i + 1 < steps.length && performance.now() - sliceStart > 2.5) {
           await yieldFrame()
           sliceStart = performance.now()
         }
@@ -346,59 +343,269 @@ export class Avenue extends StreetMap {
       discard()
       return false
     }
-    // Final synchronous swap. Order matters: clear() removes the old
-    // groups (disposal deferred) before staging children move in;
-    // bind() swaps collision before traffic.seed() tests blocked();
-    // the cut texture image and centre update with the geometry.
-    this.clear()
-    this.coastal = coastal
-    this.lights = scene.lights
-    this.windows = scene.windows
-    if (scene.namesKey !== this.lastShopKey)
-      writeShops(this.material.uniforms.localShops.value, scene.names)
-    if (scene.signsKey !== this.lastSignKey)
-      writeSigns(this.material.uniforms.streetAtlas.value, scene.signs)
-    this.lastShopKey = scene.namesKey
-    this.lastSignKey = scene.signsKey
-    this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
-    this.courts = scene.courts
-    this.amenities = scene.amenities
-    const table = this.city.shared.fieldFrames.value as Float32Array
-    table.fill(0)
-    for (const [i, row] of scene.courts.entries()) {
-      const [px, pz, angle, l, w, sport] = row
-      table.set([px, pz, Math.cos(angle), Math.sin(angle), l, w, sport, courtPaint(row)], i * 8)
-    }
-    this.bitmap?.close()
-    this.bitmap = bitmap
-    if (bitmap) this.cuts.image = bitmap
-    else {
-      this.cuts.image = this.maskStaging
-      // Ping-pong: the previously live canvas becomes the next staging.
-      const oldCanvas = this.ctx.canvas,
-        oldCtx = this.ctx
-      this.ctx = this.maskStagingCtx
-      this.maskStaging = oldCanvas
-      this.maskStagingCtx = oldCtx
-    }
-    // Bulk reparent: Object3D.add() removes from the old parent with an
-    // array splice per child (O(n^2) over packet meshes in the swap
-    // frame). Local transforms are unchanged, so moving the child
-    // arrays and fixing parent pointers is visually identical.
+    // Sliced prewarm, then atomic swap + bind. A54 log: the swap
+    // frame uploaded every staging buffer at once (road + props +
+    // facades + parking + trees, several MB) plus atlas repaints and
+    // traffic seed - a guaranteed hitch every 68 m of driving (~2 s
+    // at 130 km/h). The first sliced attempt cleared the old groups
+    // and added the new children visibly before bind(), which left
+    // the OLD collision standing invisibly (invisible walls) and
+    // showed new props before breakables could re-hide broken ones
+    // (resurrected posts). Now the old neighbourhood stays fully
+    // live - visuals, collision, cut texture, atlases, lights,
+    // courts, amenities - while staging children are added to the
+    // live groups under a per-frame upload budget with a zero-draw
+    // prewarm hook: onBeforeRender sets geometry.drawRange.count=0
+    // (onAfterRender restores it), so every pass (main, shadow
+    // override, wet) still runs setProgram + bindingStates.setup -
+    // uploading attributes, instance buffers and sampler textures -
+    // but rasterises nothing and writes no colour/depth/shadow.
+    // renderer.compile() alone would NOT do this: it only prepares
+    // materials, never geometry buffers. Atlas/cut replacements are
+    // painted into staging textures and referenced only by prewarm
+    // material clones, so their uploads also happen sliced and the
+    // live signs/mask never change early; the shared uniform entries
+    // are repointed (mutate .value, per the shared-uniforms
+    // invariant) in the same synchronous block that retires the old
+    // children, restores staging materials/hooks and bind()s the new
+    // collision - no frame can observe a mix. A reset() or throw
+    // mid-prewarm removes/disposes staging and leaves the old scene
+    // untouched; bind never runs.
+    const liveGroups = [this.root, this.cityDetail, this.trees] as const
+    const oldChildren = liveGroups.map((group) => [...group.children])
+    const pending: [T.Object3D, T.Group][] = []
     for (const [staging, live] of [
       [stagingRoot, this.root],
       [stagingDetail, this.cityDetail],
       [stagingTrees, this.trees],
     ] as const) {
-      for (const child of staging.children) {
-        child.parent = live
-        live.children.push(child)
-      }
+      for (const child of staging.children) pending.push([child, live])
       staging.children.length = 0
     }
+    const stagingTextures: T.Texture[] = []
+    const ranges = new Map<T.Object3D, number>()
+    let committed = false
+    const abort = () => {
+      bitmap?.close()
+      for (const [child, live] of pending) {
+        const range = ranges.get(child)
+        if (range !== undefined) (child as T.Mesh).geometry.drawRange.count = range
+        const at = live.children.indexOf(child)
+        if (at >= 0) live.children.splice(at, 1)
+        this.disposeQueue.push(child)
+      }
+      for (const tex of stagingTextures) tex.dispose()
+      this.drainDisposal()
+    }
+    try {
+      // Staging atlas/cut textures, painted in their own slices so
+      // canvas paint never shares a frame with buffer uploads.
+      let shopTex: T.CanvasTexture | undefined
+      let signTex: T.CanvasTexture | undefined
+      if (scene.namesKey !== this.lastShopKey) {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 1536
+        // writeShops paints only the rows it is given and returns
+        // early on an empty list; start from a copy of the live
+        // canvas so untouched rows match the old in-place repaint.
+        canvas
+          .getContext('2d')!
+          .drawImage(this.material.uniforms.localShops.value.image, 0, 0)
+        shopTex = new T.CanvasTexture(canvas)
+        shopTex.anisotropy = 8
+        stagingTextures.push(shopTex)
+        writeShops(shopTex, scene.names)
+        await yieldFrame()
+        if (this.version !== version) {
+          abort()
+          return false
+        }
+      }
+      if (scene.signsKey !== this.lastSignKey) {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1024
+        canvas.height = 2048
+        signTex = new T.CanvasTexture(canvas)
+        signTex.anisotropy = 8
+        stagingTextures.push(signTex)
+        // Fresh texture: writeSigns paints the regulatory plates
+        // into the bottom quarter itself (userData.plates unset).
+        writeSigns(signTex, scene.signs)
+        await yieldFrame()
+        if (this.version !== version) {
+          abort()
+          return false
+        }
+      }
+      const cutTex = new T.CanvasTexture(bitmap ?? this.maskStaging)
+      cutTex.flipY = false
+      cutTex.generateMipmaps = false
+      cutTex.minFilter = T.LinearFilter
+      stagingTextures.push(cutTex)
+      // Prewarm clones for the two physical materials: identical
+      // shaders/defines (program-cache hit), shared uniform entries
+      // except the staging textures, so a zero-draw pass uploads
+      // those textures without touching the live ones. Trees keep
+      // their material (the shadow pass swaps it by identity).
+      const prewarm = new Map<T.Material, T.ShaderMaterial>()
+      for (const src of [this.material, this.pavement]) {
+        const clone = new T.ShaderMaterial({
+          defines: { ...src.defines },
+          uniforms: {
+            ...src.uniforms,
+            ...(shopTex ? { localShops: { value: shopTex } } : {}),
+            ...(signTex ? { streetAtlas: { value: signTex } } : {}),
+            cutMap: { value: cutTex },
+          },
+          vertexShader: src.vertexShader,
+          fragmentShader: src.fragmentShader,
+          side: T.DoubleSide,
+        })
+        prewarm.set(src, clone)
+      }
+      const seen = new Set<object>()
+      const costs = new Map<T.Object3D, number>()
+      const childCost = (child: T.Object3D) => {
+        const hit = costs.get(child)
+        if (hit !== undefined) return hit
+        let cost = 0
+        const mesh = child as T.Mesh
+        const geo = mesh.geometry as T.BufferGeometry | undefined
+        if (geo) {
+          for (const attr of Object.values(geo.attributes))
+            if (!seen.has(attr.array)) {
+              seen.add(attr.array)
+              cost += attr.array.byteLength
+            }
+          const ix = geo.index
+          if (ix && !seen.has(ix.array)) {
+            seen.add(ix.array)
+            cost += ix.array.byteLength
+          }
+          if (child instanceof T.InstancedMesh) {
+            cost += child.instanceMatrix.array.byteLength
+            if (child.instanceColor) cost += child.instanceColor.array.byteLength
+          }
+        }
+        costs.set(child, cost)
+        return cost
+      }
+      const originals = new Map<T.Object3D, T.Material>()
+      let at = 0
+      while (at < pending.length) {
+        if (this.version !== version) {
+          abort()
+          return false
+        }
+        const start = performance.now()
+        let bytes = 0
+        while (at < pending.length) {
+          const [child, live] = pending[at]
+          const cost = childCost(child)
+          if (bytes && (bytes + cost > 700_000 || performance.now() - start > 2.5)) break
+          bytes += cost
+          const mesh = child as T.Mesh
+          if (mesh.isMesh) {
+            originals.set(child, mesh.material as T.Material)
+            const clone = prewarm.get(mesh.material as T.Material)
+            if (clone) mesh.material = clone
+            const geo = mesh.geometry
+            const range = geo.drawRange.count
+            ranges.set(child, range)
+            child.onBeforeRender = () => {
+              geo.drawRange.count = 0
+            }
+            child.onAfterRender = () => {
+              geo.drawRange.count = range
+            }
+          }
+          child.parent = live
+          live.children.push(child)
+          at++
+        }
+        // Force a redraw so this slice actually prewarms even with a
+        // stationary camera (render-on-demand would otherwise skip
+        // the frame and defer every upload to the swap).
+        this.city.changed = true
+        if (at < pending.length) await yieldFrame()
+      }
+      // One last frame with every staging child present, so the
+      // final slice prewarms before the swap instead of in it.
+      await yieldFrame()
+      if (this.version !== version) {
+        abort()
+        return false
+      }
+      committed = true
+      // Atomic swap + bind: no awaits below. Retire old children,
+      // restore staging materials/hooks/visibility, repoint the
+      // shared texture entries, then bind collision so breakables'
+      // fixed-identity signal and traffic.seed() see the new tile
+      // with its final visuals already in place.
+      for (let i = 0; i < liveGroups.length; i++) {
+        const group = liveGroups[i]
+        const old = new Set(oldChildren[i])
+        group.children = group.children.filter((child) => !old.has(child))
+        for (const child of oldChildren[i]) this.disposeQueue.push(child)
+      }
+      this.drainDisposal()
+      for (const [child] of pending) {
+        const mesh = child as T.Mesh
+        const original = originals.get(child)
+        if (mesh.isMesh && original) mesh.material = original
+        const range = ranges.get(child)
+        if (range !== undefined) mesh.geometry.drawRange.count = range
+        child.onBeforeRender = () => {}
+        child.onAfterRender = () => {}
+        child.visible = true
+      }
+      for (const clone of prewarm.values()) clone.dispose()
+      if (shopTex) {
+        const entry = this.material.uniforms.localShops
+        ;(entry.value as T.Texture).dispose()
+        entry.value = shopTex
+        this.lastShopKey = scene.namesKey
+      }
+      if (signTex) {
+        const entry = this.material.uniforms.streetAtlas
+        ;(entry.value as T.Texture).dispose()
+        entry.value = signTex
+        this.lastSignKey = scene.signsKey
+      }
+      this.coastal = coastal
+      this.lights = scene.lights
+      this.windows = scene.windows
+      this.bitmap?.close()
+      this.bitmap = bitmap
+      if (!bitmap) {
+        // Ping-pong: the previously live canvas becomes the next
+        // staging canvas; maskStaging is now cutTex's image.
+        const oldCanvas = this.ctx.canvas,
+          oldCtx = this.ctx
+        this.ctx = this.maskStagingCtx
+        this.maskStaging = oldCanvas
+        this.maskStagingCtx = oldCtx
+      }
+      this.cuts.dispose()
+      this.cuts = cutTex
+      this.city.shared.cutMap.value = cutTex
+      this.city.shared.cut.value.set(x, z, 798)
+      this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
+      this.courts = scene.courts
+      this.amenities = scene.amenities
+      const table = this.city.shared.fieldFrames.value as Float32Array
+      table.fill(0)
+      for (const [i, row] of scene.courts.entries()) {
+        const [px, pz, angle, l, w, sport] = row
+        table.set([px, pz, Math.cos(angle), Math.sin(angle), l, w, sport, courtPaint(row)], i * 8)
+      }
+    } catch (err) {
+      // Past the commit point the old scene is already retired;
+      // aborting would dispose the live staging tile instead.
+      if (!committed) abort()
+      throw err
+    }
     this.traffic.seed(segments, x, z)
-    this.cuts.needsUpdate = true
-    this.city.shared.cut.value.set(x, z, 798)
     return true
   }
 }
