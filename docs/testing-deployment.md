@@ -32,6 +32,7 @@ no network.
 | `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions, plus pure audio-parameter mappings (ambient levels, footsteps, horn, voice-cap planning). |
 | `tests/settings.mjs` | Settings/save parse, merge, migration, storage failure. |
 | `tests/walkGraph.mjs` | Sidewalk graph build, routing, crossing signal/gap logic. |
+| `tests/pedestrians.mjs` | Live pedestrian crossing recovery, overlap separation and walking step-height regressions. |
 | `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling, fixed-1× resolution defaults/override. |
 | `tests/basepath.mjs` | Subpath-hosting invariant: no root-absolute `/data/` or `/materials/` literals in `src/`; asset resolver + Pages build wiring. |
 | `tests/breakables.mjs` | Pure breakable-prop math (`src/breakableMath.ts`): specs, scrape/bend/break thresholds, graze immunity, prior-damage weakening, fall curve, spark/debris parameters. |
