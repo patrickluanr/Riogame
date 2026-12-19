@@ -1,6 +1,12 @@
 import { RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
-import type { GpuTimer, PerfContext, PerfFlags } from './perf'
+import type {
+  CpuSectionTracker,
+  DrawStatsTracker,
+  GpuTimer,
+  PerfContext,
+  PerfFlags,
+} from './perf'
 import { ipanemaWalk } from './showroom'
 import { rioSun } from './solar'
 import { pitch, stadium } from './maracana'
@@ -154,6 +160,14 @@ export class World {
   private lastFrame = 0
   private waterOnly = new T.Scene()
   private invalidShadow = true
+  // Scene matrix updates are gated (see updateMatrices): the city is
+  // static between streaming swaps, so a full scene traversal per pass
+  // is wasted CPU on the A54. matrixDirty forces one full update after
+  // any streaming/content change; drawSeq caps it at once per frame
+  // even when shadow+mirror+main all run.
+  private matrixDirty = true
+  private drawSeq = 0
+  private matrixFullSeq = -1
   private pending = false
   private contextLost = false
   private contextOverlay?: HTMLDivElement
@@ -248,6 +262,16 @@ export class World {
   private gpuEnd() {
     this.gpuTimer?.end()
   }
+  // Per-pass draw totals + CPU section distributions (perf.ts trackers,
+  // created when the lazy chunk lands; undefined in normal play).
+  // renderer.info auto-resets per render(), so each pass must be
+  // snapshotted right after it runs — reading it after present would
+  // report the 1-draw blit as the scene cost.
+  private drawStats?: DrawStatsTracker
+  private cpuSections?: CpuSectionTracker
+  private recordPass(name: string) {
+    if (this.perfEnabled) this.drawStats?.recordPass(name, this.renderer.info.render)
+  }
   // The PerfMonitor (ui.ts, also lazy) may start before or after the
   // timer exists; attach whenever both are present. ?perf only.
   private attachGpuTimer() {
@@ -263,6 +287,8 @@ export class World {
   private perfWindow: Record<string, number> = {}
   /** Snapshot for the ?perf monitor: CPU buckets, scene size, ratios. */
   perfSnapshot(): PerfContext {
+    const draw = this.drawStats?.snapshot()
+    const hasDraw = !!draw && Object.keys(draw.passes).length > 0
     return {
       renderBuffer: [this.fsr.sceneTarget.width, this.fsr.sceneTarget.height],
       renderRatio: this.resolution.ratio,
@@ -277,15 +303,21 @@ export class World {
       // renderer.info describes the last (present) pass, not the scene.
       lastPassDrawCalls: this.renderer.info.render.calls,
       lastPassTriangles: this.renderer.info.render.triangles,
+      drawCalls: hasDraw ? draw.drawCalls : undefined,
+      triangles: hasDraw ? draw.triangles : undefined,
+      passDraws: hasDraw ? draw.passes : undefined,
       cpu: Object.keys(this.perfWindow).length ? { ...this.perfWindow } : undefined,
+      cpuStats: this.cpuSections?.stats(),
     }
   }
   private perfOverlay?: HTMLDivElement
   private perfStamp = 0
   private mark(name: string, start: number) {
     if (!this.perfEnabled) return
-    this.perf[name] = (this.perf[name] ?? 0) + (performance.now() - start)
+    const ms = performance.now() - start
+    this.perf[name] = (this.perf[name] ?? 0) + ms
     this.perfCounts[name] = (this.perfCounts[name] ?? 0) + 1
+    this.cpuSections?.add(name, ms)
   }
   private showPerf(now: number) {
     if (!this.perfEnabled || now - this.perfStamp < 500) return
@@ -308,11 +340,20 @@ export class World {
       .map((k) => `${k} ${this.perfWindow[k].toFixed(2)}ms`)
     const mem = this.renderer.info.memory
     lines.push(`geometries ${mem.geometries} textures ${mem.textures}`)
-    lines.push(`lastPassDraws ${this.renderer.info.render.calls} tris ${this.renderer.info.render.triangles}`)
+    const draw = this.drawStats?.snapshot()
+    lines.push(
+      draw && Object.keys(draw.passes).length
+        ? `draws ${draw.drawCalls} tris ${draw.triangles} (` +
+            Object.entries(draw.passes)
+              .map(([k, v]) => `${k} ${v.calls}`)
+              .join(' ') +
+            ')'
+        : `lastPassDraws ${this.renderer.info.render.calls} tris ${this.renderer.info.render.triangles}`,
+    )
     lines.push(
       `render ${this.fsr.sceneTarget.width}x${this.fsr.sceneTarget.height} ` +
         `canvas ${this.renderer.domElement.width}x${this.renderer.domElement.height} ` +
-        `fsr ${this.fsr.enabled ? 'on' : 'off'}`,
+        `fsr ${this.fsr.enabled && (this.renderer.domElement.width > this.fsr.sceneTarget.width * 1.02 || this.renderer.domElement.height > this.fsr.sceneTarget.height * 1.02) ? 'on' : 'off'}`,
     )
     this.perfOverlay.textContent = lines.join('\n')
     this.perf = {}
@@ -343,13 +384,17 @@ export class World {
       new URLSearchParams(location.search).get('fsr') !== '0' && r.capabilities.isWebGL2,
     )
     if (this.perfEnabled)
-      void import('./perf').then(({ GpuTimer, parsePerfParams }) => {
-        this.perfFlags = parsePerfParams()
-        this.gpuTimerClass = GpuTimer
+      void import('./perf').then(
+        ({ CpuSectionTracker, DrawStatsTracker, GpuTimer, parsePerfParams }) => {
+          this.perfFlags = parsePerfParams()
+          this.gpuTimerClass = GpuTimer
+          this.drawStats ??= new DrawStatsTracker()
+          this.cpuSections ??= new CpuSectionTracker()
         // If the context is currently lost, the restore handler builds
         // the timer; creating one now would bind it to a dead context.
-        if (!this.contextLost) this.createGpuTimer()
-      })
+          if (!this.contextLost) this.createGpuTimer()
+        },
+      )
     const gl = r.getContext()
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
@@ -379,6 +424,7 @@ export class World {
     this.sea.renderOrder = 3
     this.waterOnly.add(this.sea.clone())
     this.scene.add(this.city.root, this.sky, this.sea)
+    this.scene.matrixWorldAutoUpdate = false
     this.pilot = new Pilot(this.camera, this.city, el)
     this.pedestrians = new Pedestrians(this.pilot.ground.avenue)
     this.breakables = new Breakables(this.pilot.ground.avenue)
@@ -789,6 +835,8 @@ export class World {
     })
   }
   private renderShadow() {
+    this.instances.restore()
+    this.updateMatrices()
     const { scene, renderer: r, sunCamera: s } = this
     const radius = clamp(this.pilot.view.distance * 1.08, 240, 6600)
     const target = new T.Vector3(this.pilot.view.x, this.pilot.view.y, this.pilot.view.z)
@@ -836,6 +884,7 @@ export class World {
       r.render(scene, s)
     } finally {
       this.gpuEnd()
+      this.recordPass('shadow')
     }
     scene.overrideMaterial = null
     for (const obj of trees.children)
@@ -849,6 +898,8 @@ export class World {
     this.shadowRadius = radius
   }
   private reflection() {
+    this.instances.restore()
+    this.updateMatrices()
     const { scene, renderer: r, camera: cam, bounce: b } = this
     b.copy(cam)
     b.position.y *= -1
@@ -858,6 +909,7 @@ export class World {
     b.updateMatrixWorld()
     this.uniforms.mirrorVP.value.multiplyMatrices(b.projectionMatrix, b.matrixWorldInverse)
     this.sky.position.copy(b.position)
+    this.sky.updateMatrixWorld()
     this.uniforms.reflecting.value = 1
     this.uniforms.grading.value = 0
     this.sea.visible = false
@@ -891,6 +943,7 @@ export class World {
       r.render(scene, b)
     } finally {
       this.gpuEnd()
+      this.recordPass('mirror')
     }
     hide.forEach((o) => (o.visible = true))
     this.drops.visible = rain
@@ -904,6 +957,8 @@ export class World {
   // A dedicated, low-cost reflection of nearby geometry across the local road.
   // Projective lookup preserves parallax when the chase camera moves.
   private wetReflection() {
+    this.instances.restore()
+    this.updateMatrices()
     const { renderer: r, scene, camera: cam, wetCamera: b, uniforms: u } = this
     const g = this.pilot.ground,
       plane = g.pos.y
@@ -931,16 +986,19 @@ export class World {
     const skyZ = this.sky.position.clone()
     this.sky.position.copy(b.position)
     this.sky.scale.setScalar(0.002)
+    this.sky.updateMatrixWorld()
     u.grading.value = 0
     this.gpuBegin('wet')
     try {
       r.render(scene, b)
     } finally {
       this.gpuEnd()
+      this.recordPass('wet')
     }
     u.grading.value = 1
     this.sky.scale.setScalar(1)
     this.sky.position.copy(skyZ)
+    this.sky.updateMatrixWorld()
     hidden.forEach((o) => (o.visible = true))
     u.wetMirror.value = this.wetTarget.texture
     u.wetPlane.value = plane
@@ -949,9 +1007,59 @@ export class World {
   private occlusion = new Visibility()
   private frustum = new T.Frustum()
   private vp = new T.Matrix4()
+  // Cached list of city objects carrying userData.bounds, with flat
+  // centre/extents + min/max, so drawCity does not traverseVisible the
+  // whole city (closure + userData lookup per object) every frame.
+  // Rebuilt on streaming changes and periodically; a stale entry can
+  // only toggle a detached/invisible object or miss culling a new one
+  // for a few frames — never change what is drawn.
+  private boundsCache: {
+    o: T.Object3D
+    cx: number; cy: number; cz: number
+    ex: number; ey: number; ez: number
+    minX: number; minY: number; minZ: number
+    maxX: number; maxY: number; maxZ: number
+  }[] = []
+  private boundsAge = Infinity
+  private hidden: T.Object3D[] = []
+  private rebuildBounds() {
+    this.boundsCache.length = 0
+    this.city.root.traverse((o) => {
+      const b = o.userData.bounds as T.Box3 | undefined
+      if (!b) return
+      this.boundsCache.push({
+        o,
+        cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, cz: (b.min.z + b.max.z) / 2,
+        ex: (b.max.x - b.min.x) / 2, ey: (b.max.y - b.min.y) / 2, ez: (b.max.z - b.min.z) / 2,
+        minX: b.min.x, minY: b.min.y, minZ: b.min.z,
+        maxX: b.max.x, maxY: b.max.y, maxZ: b.max.z,
+      })
+    })
+    this.boundsAge = 0
+  }
+  // Full scene matrix update only after streaming/content changes
+  // (city.changed/dirty, at most once per frame); otherwise update
+  // just the subtrees that actually move: sky (follows camera), the
+  // player car + wheels, breakable copies, and the Cessna + control
+  // surfaces. Everything else is world-baked static geometry whose
+  // matrixWorld was set by the last full update. Camera matrices are
+  // maintained by ground/flight updateMatrixWorld() calls.
+  private updateMatrices() {
+    if ((this.matrixDirty || this.city.changed || this.dirty) && this.matrixFullSeq !== this.drawSeq) {
+      this.matrixFullSeq = this.drawSeq
+      this.matrixDirty = false
+      this.scene.updateMatrixWorld()
+      this.boundsAge = Infinity
+      return
+    }
+    this.sky.updateMatrixWorld()
+    this.pilot.ground.car.group.updateMatrixWorld()
+    this.breakables.group.updateMatrixWorld()
+    this.pilot.ground.flight.model?.plane.updateMatrixWorld()
+  }
   private drawCity() {
     const cam = this.camera
-    const hidden: T.Object3D[] = []
+    this.updateMatrices()
     this.occlusion.prepare(
       cam.position,
       this.pilot.ground.avenue,
@@ -960,15 +1068,36 @@ export class World {
     this.frustum.setFromProjectionMatrix(
       this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
     )
+    if (this.boundsAge > 240) this.rebuildBounds()
+    this.boundsAge++
+    const planes = this.frustum.planes,
+      occluding = this.occlusion.active,
+      hidden = this.hidden
+    hidden.length = 0
     // Bounding spheres are a poor fit for long streets and low, broad tiles.
     // Only the primary pass is culled this way, leaving off-camera casters intact.
-    this.city.root.traverseVisible((o) => {
-      const bounds = o.userData.bounds
-      if (bounds && (!this.frustum.intersectsBox(bounds) || this.occlusion.hides(bounds))) {
-        o.visible = false
-        hidden.push(o)
+    for (const e of this.boundsCache) {
+      if (!e.o.visible) continue
+      let outside = false
+      for (let i = 0; i < 6; i++) {
+        const p = planes[i],
+          nx = p.normal.x, ny = p.normal.y, nz = p.normal.z
+        if (
+          nx * e.cx + ny * e.cy + nz * e.cz + p.constant <
+          -(Math.abs(nx) * e.ex + Math.abs(ny) * e.ey + Math.abs(nz) * e.ez)
+        ) {
+          outside = true
+          break
+        }
       }
-    })
+      if (
+        outside ||
+        (occluding && this.occlusion.hidesBox(e.minX, e.minY, e.minZ, e.maxX, e.maxY, e.maxZ))
+      ) {
+        e.o.visible = false
+        hidden.push(e.o)
+      }
+    }
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
     this.gpuBegin('main')
@@ -976,11 +1105,16 @@ export class World {
       this.renderer.render(this.scene, cam)
     } finally {
       this.gpuEnd()
-      this.instances.restore()
+      this.recordPass('main')
+      // Instances stay packed for the next main pass; restore() runs
+      // before shadow/mirror/wet, which must see the full set.
       for (const o of hidden) o.visible = true
+      hidden.length = 0
     }
   }
   private draw = (now: number) => {
+    this.drawSeq++
+    if (this.perfEnabled) this.drawStats?.beginFrame()
     if (this.contextLost) {
       this.last = now
       return
@@ -1252,6 +1386,7 @@ export class World {
           this.renderer.render(this.waterOnly, this.camera)
         } finally {
           this.gpuEnd()
+          this.recordPass('main')
         }
         this.renderer.autoClear = true
       }
@@ -1261,6 +1396,7 @@ export class World {
         this.fsr.present(this.renderer)
       } finally {
         this.gpuEnd()
+        this.recordPass('present')
       }
       this.mark('present', presentStart)
       if (!this.frames++) this.onReady()

@@ -958,9 +958,15 @@ export class Breakables {
     if (this.propsMaterial || this.materialFailed) return
     const src = this.avenue.material
     const frag = src.fragmentShader
-    const marker = 'void main(){'
-    const at = frag.indexOf(marker)
-    if (at < 0 || !frag.includes('varying vec3 P') || frag.includes('brokenSegA')) {
+    // Anchor robustly: the atmosphere chunk declares P with an explicit
+    // precision qualifier ('varying highp vec3 P;'), and formatting may
+    // drift again — match the declaration/main shapes, not exact strings.
+    const main = /void\s+main\s*\(\s*\)\s*\{/.exec(frag)
+    const marker = main?.[0] ?? ''
+    const at = main?.index ?? -1
+    const declaresP =
+      /(?:^|\n)\s*varying\s+(?:(?:highp|mediump|lowp)\s+)?vec3\s+P\s*(?:;|,)/.test(frag)
+    if (at < 0 || !declaresP || frag.includes('brokenSegA')) {
       this.materialFailed = true
       this.materialError = 'props fragment shader shape unexpected; originals stay drawn'
       return

@@ -100,7 +100,9 @@ void main(){
     if(k<12.5){
       vec2 p=P.xz*.168;
       vec3 textureColor=texture2D(asphalt,p).rgb;
-      vec3 bump=texture2D(asphalt_n,p).rgb;
+      // Normal-map bump only perturbs norm; past ~140 m its mip chain has
+      // averaged to the flat .5 centre, so skip the fetch there.
+      vec3 bump=d<140.?texture2D(asphalt_n,p).rgb:vec3(.5);
       if(d<80.){
         float fade=1.-smoothstep(26.,80.,d);
         vec2 secondary=mat2(.8,.6,-.6,.8)*p*2.27;
@@ -183,7 +185,8 @@ void main(){
           arrow=0.;
         }
         float track=1.-smoothstep(.105,.35,abs(abs(centerLane)-min(.82,.243*laneWidth)));
-        float aggregate=texture2D(noiseTex,P.xz*.86).b;
+        // .86-scale aggregate is sub-pixel past ~90 m (mip mean .5).
+        float aggregate=d<90.?texture2D(noiseTex,P.xz*.86).b:.5;
         col*=.90+.20*aggregate-.101*track;
         col+=vec3(.048,.034,.016)*(1.-smoothstep(.29,.92,margin))*tar.a;
         roughness=mix(.78,.46,track)-.17*weather.y;
@@ -224,7 +227,7 @@ void main(){
     }else{
       vec2 uv=P.xz*.32;
       vec3 pavement=texture2D(paving,uv).rgb;
-      vec2 bump=texture2D(paving_n,uv).rg-.5;
+      vec2 bump=d<140.?texture2D(paving_n,uv).rg-.5:vec2(0.);
       norm=normalize(norm+vec3(bump.x,0.,bump.y)*.92);
       col=pavement*vec3(paint.rg,k<13.5?1.:paint.b)*1.32;
       if(k>13.01&&k<13.5){
@@ -529,11 +532,11 @@ void main(){
   }
   #endif
   vec3 dir=normalize(P-cameraPosition);
-  vec3 ref=reflect(dir,norm);
   float shadow=occult(P,norm);
   vec3 result=lit(col,norm,shadow)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
+    vec3 ref=reflect(dir,norm);
     float grazing=max(0.,1.-abs(dot(dir,norm)));grazing*=grazing;
     vec3 skyValue=skySample(ref);
     float skyline=smoothstep(-.18,.25,ref.y);
@@ -560,6 +563,7 @@ void main(){
       float standing=smoothstep(.42,.642,puddle.x*.64+puddle.y*.2+.16*textureMask);
       float align=smoothstep(.002,.66,abs(dot(-dir,norm)));
       float fresnel=((1.-align)*.29+.082+standing*.29)*(.68+.32*standing);
+      vec3 ref=reflect(dir,norm);
       vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49);
       float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
       if(weight>.001){

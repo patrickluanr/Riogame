@@ -3,7 +3,7 @@
 // blocks.worker.ts (buildings) and relief.worker.ts (terrain). Street
 // masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
-import { asset, elevation, fetchJson, file, read } from './data'
+import { asset, elevation, fetchJson, file, readView } from './data'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
 import { yieldFrame } from './trees'
@@ -166,6 +166,65 @@ export class City {
   private disposeAt = 0
   private disposing = false
   private colourBusy = 0
+  // Worker-reply integration queue. A54 log (130 km/h drive): p95 frame
+  // 83 ms, 44% of frames >25 ms, ~10 s of long tasks in 22 s - while
+  // mean CPU frame was only ~13 ms. The spikes are integration frames:
+  // building chunks, terrain geometry, street masks and colour tiles
+  // all attached the moment their async work landed, so their first
+  // render uploaded every buffer/texture (plus mip generation) in one
+  // frame, often several cells at once. Replies now enqueue an attach
+  // job with a byte cost; a drain loop runs jobs under a per-frame
+  // budget (~2 ms CPU and ~1.2 MB of uploads, always at least one job
+  // so progress is guaranteed), nearest cell first. Steady-state
+  // visuals are identical; detail lands a few frames later instead of
+  // hitching. Jobs re-validate their cell at run time (visibility,
+  // threshold, slot identity) and dispose anything superseded.
+  private integrateQueue: { cost: number; cell: Cell; queuedAt: number; seq: number; run: () => void }[] = []
+  private integrating = false
+  private integrateSeq = 0
+  private enqueueIntegrate(cost: number, cell: Cell, run: () => void) {
+    this.integrateQueue.push({ cost, cell, queuedAt: performance.now(), seq: this.integrateSeq++, run })
+    if (this.integrating) return
+    this.integrating = true
+    void (async () => {
+      try {
+        while (this.integrateQueue.length) {
+          // Nearest first, recomputed at drain time: the priority a
+          // job was enqueued with is stale within a second at speed
+          // (the cell behind was near when its reply landed, the cell
+          // ahead is near now), so rank by the cell's CURRENT
+          // refresh() priority - invisible cells sink below every
+          // visible one. Aging (200 priority units/s, capped at
+          // 3000) keeps a far cell's job from being overtaken forever
+          // by a stream of nearer replies while driving; seq breaks
+          // ties FIFO so same-cell chunks attach in reply order.
+          // Queue is short (tens), sorting per frame is cheaper than
+          // the uploads it paces.
+          const now = performance.now()
+          const rank = (job: (typeof this.integrateQueue)[number]) =>
+            (job.cell.visible ? job.cell.priority : 1_000_000 + job.cell.distance) -
+            Math.min(3000, (now - job.queuedAt) * 0.2)
+          this.integrateQueue.sort((a, b) => rank(a) - rank(b) || a.seq - b.seq)
+          const start = performance.now()
+          let bytes = 0
+          while (this.integrateQueue.length) {
+            const job = this.integrateQueue[0]!
+            if (bytes && (bytes + job.cost > 1_200_000 || performance.now() - start > 2)) break
+            this.integrateQueue.shift()
+            bytes += job.cost
+            try {
+              job.run()
+            } catch (err) {
+              console.warn('integration failed:', err)
+            }
+          }
+          if (this.integrateQueue.length) await yieldFrame()
+        }
+      } finally {
+        this.integrating = false
+      }
+    })()
+  }
   private groundCell?: Cell
   private queueDispose(item: { dispose(): void }) {
     this.disposeQueue.push(item)
@@ -322,6 +381,17 @@ export class City {
       }
       if (!c.visible || ceiling !== c.threshold || c.goal === Infinity) return
       const m = c.buildings ?? new T.Group()
+      m.position.set(c.x, 0, c.z)
+      m.scale.setScalar(0.1)
+      if (!c.buildings) this.blocks.add(m)
+      c.buildings = m
+      c.threshold = threshold
+      // Attach chunks through the integration queue: each chunk's
+      // buffers upload on its first render, and a whole cell landing
+      // at once was a multi-MB upload in one frame. A chunk whose
+      // band was evicted (threshold rose past it) or whose group was
+      // dropped before its turn is disposed instead of attached.
+      let pending = chunks.length
       for (const { axis, p, u, ix, band, bounds } of chunks) {
         const g = new T.BufferGeometry()
         g.setAttribute('position', new T.BufferAttribute(p, 3))
@@ -342,13 +412,16 @@ export class City {
           new T.Vector3(bounds[0] * 0.1 + c.x, bounds[1] * 0.1, bounds[2] * 0.1 + c.z),
           new T.Vector3(bounds[3] * 0.1 + c.x, bounds[4] * 0.1, bounds[5] * 0.1 + c.z),
         )
-        m.add(chunk)
+        const cost = p.byteLength + axis.byteLength + u.byteLength + ix.byteLength
+        this.enqueueIntegrate(cost, c, () => {
+          if (c.buildings === m && band >= c.threshold) {
+            m.add(chunk)
+            this.changed = true
+          } else this.queueDispose(chunk.geometry)
+          if (--pending === 0) queueMicrotask(() => this.stream())
+        })
       }
-      m.position.set(c.x, 0, c.z)
-      m.scale.setScalar(0.1)
-      if (!c.buildings) this.blocks.add(m)
-      c.buildings = m
-      c.threshold = threshold
+      if (!pending) queueMicrotask(() => this.stream())
       this.changed = true
     }
   }
@@ -387,10 +460,24 @@ export class City {
         return
       }
       if (!c.visible) return
-      if (c.surface.geometry !== c.base) this.queueDispose(c.surface.geometry)
-      c.surface.geometry = geometry(e.data)
+      // Height data is CPU-side and ground() wants it now; only the
+      // geometry swap (GPU upload on next render) goes through the
+      // integration queue. Tolerance settles immediately so stream()
+      // does not re-post the cell while the swap waits its turn.
       c.tolerance = tolerance
       c.data = heights
+      const geo = geometry(e.data)
+      const cost =
+        (e.data.p?.byteLength ?? 0) + (e.data.normal?.byteLength ?? 0) + (e.data.ix?.byteLength ?? 0)
+      this.enqueueIntegrate(cost, c, () => {
+        if (!c.visible || c.data !== heights) {
+          this.queueDispose(geo)
+          return
+        }
+        if (c.surface.geometry !== c.base) this.queueDispose(c.surface.geometry)
+        c.surface.geometry = geo
+        this.changed = true
+      })
       this.changed = true
     }
   }
@@ -523,8 +610,14 @@ export class City {
     // re-scan every cell every frame while it moves. Gates shift <4%
     // per 2 degrees, and lastFov only updates on a scan, so cumulative
     // drift past 2 degrees still re-ranks.
+    // 9 m gate (was 2 m): at 130 km/h the old gate re-scanned every
+    // cell essentially every frame - frustum tests, stride checks and
+    // unload sweeps over the whole map at 60 Hz. Streaming ranks are
+    // kilometre-scale; 9 m of travel (0.25 s at 130 km/h, far less in
+    // flight where gates are wider) cannot change a correct decision,
+    // and direction/aspect/FOV changes still re-scan immediately.
     if (
-      pos.distanceToSquared(this.lastScan) < 4 &&
+      pos.distanceToSquared(this.lastScan) < 81 &&
       this.lastDirection.dot(looking) > 0.99991 &&
       camera.aspect === this.lastAspect &&
       Math.abs(camera.fov - this.lastFov) <= 2
@@ -600,20 +693,51 @@ export class City {
           // cached geometry is byte-identical (same grid() inputs).
           const old = c.base
           c.bases ??= new Map([[current, old]])
-          let next = c.bases.get(stride)
-          if (!next) {
-            next = geometry(
-              grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40),
-            )
-            next.userData.stride = stride
-            c.bases.set(stride, next)
+          const cached = c.bases.get(stride)
+          if (cached) {
+            c.base = cached
+            if (c.surface.geometry === old) c.surface.geometry = c.base
+          } else {
+            // First build of this stride: grid() CPU plus upload on
+            // next render go through the integration queue instead of
+            // landing inside refresh() - a ring crossing at speed used
+            // to build several cells' grids in one scan. Placeholder
+            // entry stops later scans re-queueing it.
+            const placeholder = old
+            c.bases.set(stride, placeholder)
+            this.enqueueIntegrate(200_000, c, () => {
+              if (c.bases?.get(stride) !== placeholder) return
+              // Desired-check at run time: the queue can lag several
+              // frames behind refresh(), by which time the camera may
+              // have crossed back over the stride ring (or the cell
+              // left the frustum). Building/swapping the obsolete
+              // stride would waste the upload and then need undoing;
+              // drop the placeholder so the next scan re-queues
+              // whatever stride is actually wanted then.
+              const desired = c.distance < 7400 ? 1 : c.distance < 14800 ? 2 : 5
+              if (!c.visible || desired !== stride) {
+                c.bases.delete(stride)
+                return
+              }
+              const next = geometry(
+                grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40),
+              )
+              next.userData.stride = stride
+              c.bases.set(stride, next)
+              const prev = c.base
+              c.base = next
+              if (c.surface.geometry === prev) c.surface.geometry = next
+              this.changed = true
+            })
           }
-          c.base = next
-          if (c.surface.geometry === old) c.surface.geometry = c.base
         }
         active.push(c)
       }
-      if ((!visible && this.sequence - c.lastSeen > 6) || d > 10000) this.unload(c)
+      if (
+        ((!visible && this.sequence - c.lastSeen > 6) || d > 10000) &&
+        (c.buildings || c.street || c.image || c.data || c.bases)
+      )
+        this.unload(c)
       else {
         if (d > 4150 && c.street) this.dropStreets(c)
         if (d > 6700 && c.data) this.dropLand(c)
@@ -735,7 +859,7 @@ export class City {
     this.streetBusy++
     c.streetBusy = true
     try {
-      const src = new Uint8Array(await read(file('streets', c.id)))
+      const src = new Uint8Array(await readView(file('streets', c.id)))
       if (!c.visible) return
       // Validate before indexing: a truncated tile would otherwise
       // read undefined past the end and silently produce a black
@@ -772,9 +896,17 @@ export class City {
       t.generateMipmaps = true
       t.anisotropy = 4
       t.needsUpdate = true
-      c.surface.material.uniforms.streets.value = t
-      c.surface.material.uniforms.roads.value = 1
-      this.changed = true
+      // Bind through the queue: 1 MB upload + mip chain generation on
+      // first render must not share a frame with building uploads.
+      this.enqueueIntegrate(pixels.byteLength, c, () => {
+        if (c.street !== t) {
+          this.queueDispose(t)
+          return
+        }
+        c.surface.material.uniforms.streets.value = t
+        c.surface.material.uniforms.roads.value = 1
+        this.changed = true
+      })
     } catch {
       c.canRoad = false
     } finally {
@@ -830,9 +962,18 @@ export class City {
           return
         }
         tex.anisotropy = 4
-        c.surface.material.uniforms.tileColor.value = tex
-        c.surface.material.uniforms.detail.value = 1
-        this.changed = true
+        // Same pacing as street masks: decode finished off-thread, but
+        // the upload + mips happen on first render in this frame.
+        const img = tex.image as { width?: number; height?: number } | undefined
+        this.enqueueIntegrate((img?.width ?? 512) * (img?.height ?? 512) * 4, c, () => {
+          if (c.image !== tex) {
+            this.queueDispose(tex)
+            return
+          }
+          c.surface.material.uniforms.tileColor.value = tex
+          c.surface.material.uniforms.detail.value = 1
+          this.changed = true
+        })
       },
       undefined,
       (err) => {
@@ -854,9 +995,17 @@ export class City {
     c.image = img
   }
   stream() {
-    for (let i = 0; i < Math.min(42, this.active.length); i++) {
+    // Start budget: stream() runs every frame, but a cell entering
+    // range used to start terrain + colour + street + buildings for
+    // several cells in the same frame, and their completions then
+    // bunched. At most two new starts per call (loop order is
+    // priority order); next frame starts the next pair, staggering
+    // worker replies and uploads naturally.
+    let starts = 0
+    for (let i = 0; i < Math.min(42, this.active.length) && starts < 2; i++) {
       const c = this.active[i]
       if (
+        starts < 2 &&
         !c.landBusy &&
         this.landBusy < 3 &&
         c.tolerance > c.precision &&
@@ -864,14 +1013,23 @@ export class City {
       ) {
         c.landBusy = true
         this.landBusy++
+        starts++
         this.terrainSlot.worker!.postMessage({ id: c.id, tolerance: c.precision })
       }
       // Cap concurrent colour tiles at 2: each completion uploads a
       // texture on its first render, and a teleport used to land a
       // dozen uploads on one frame. stream() re-runs on completion,
       // so queued cells load in priority order, just staggered.
-      if (c.precision < Infinity && !c.image && this.colourBusy < 2 && Date.now() >= (c.imageRetry ?? 0))
+      if (
+        starts < 2 &&
+        c.precision < Infinity &&
+        !c.image &&
+        this.colourBusy < 2 &&
+        Date.now() >= (c.imageRetry ?? 0)
+      ) {
+        starts++
         this.loadColour(c)
+      }
       if (
         this.roads &&
         i < 10 &&
@@ -879,10 +1037,16 @@ export class City {
         c.canRoad &&
         !c.street &&
         !c.streetBusy &&
-        this.streetBusy < 2
-      )
+        // One mask slicing at a time: two concurrent 2 ms slices plus
+        // the frame's own work was a measurable slice of the hitch.
+        this.streetBusy < 1 &&
+        starts < 2
+      ) {
+        starts++
         this.street(c)
+      }
       if (
+        starts < 2 &&
         this.blocks.visible &&
         c.canBuild &&
         !c.cityBusy &&
@@ -892,6 +1056,7 @@ export class City {
       ) {
         c.cityBusy = true
         this.cityBusy++
+        starts++
         // The worker returns only [goal, current threshold): resident
         // bands are kept and approaching appends the lower bands.
         this.buildingSlot.worker!.postMessage({ id: c.id, threshold: c.goal, ceiling: c.threshold })
