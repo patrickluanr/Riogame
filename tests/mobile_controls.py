@@ -104,5 +104,62 @@ with sync_playwright() as p:
  }""")
     print("Re-entry", await_mode, errors, flush=True)
     assert await_mode[:2] == ["drive", "true"]
-    assert not errors
+    # Portrait walking knob must start at the centre, not at flex-end.
+    page.locator("#walk").tap()
+    page.wait_for_function("g.mode === 'walk' && av.ready")
+    stick = page.locator("#stick")
+    knob = stick.locator("i")
+
+    def centre(locator):
+        box = locator.bounding_box()
+        assert box
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def centred():
+        sx, sy = centre(stick)
+        kx, ky = centre(knob)
+        assert abs(sx - kx) < 1 and abs(sy - ky) < 1, (sx, sy, kx, ky)
+        return sx, sy
+
+    def drag(kind, x, y):
+        client.send(
+            "Input.dispatchTouchEvent",
+            dict(type="touch" + kind, touchPoints=[dict(x=x, y=y, id=1)]),
+        )
+
+    def neutral():
+        page.wait_for_function("world.pilot.move.lengthSq() === 0 && !g.keys.has('ShiftLeft')")
+        centred()
+
+    sx, sy = centred()
+    drag("Start", sx, sy)
+    page.wait_for_function("world.pilot.move.lengthSq() < .001")
+    drag("Move", sx, sy + 50)
+    page.wait_for_function("world.pilot.move.z < -.99 && g.keys.has('ShiftLeft')")
+    kx, ky = centre(knob)
+    assert abs(kx - sx) < 1 and abs(ky - sy - 34) < 1
+    outer, inner = stick.bounding_box(), knob.bounding_box()
+    assert inner["y"] + inner["height"] <= outer["y"] + outer["height"] + 1
+    drag("Move", sx + 18, sy)
+    page.wait_for_function("world.pilot.move.x > .45 && world.pilot.move.x < .55 && !g.keys.has('ShiftLeft')")
+    touch("End")
+    neutral()
+
+    # An active touch cannot retain an obsolete portrait anchor on rotation.
+    drag("Start", sx, sy)
+    drag("Move", sx, sy - 50)
+    page.wait_for_function("world.pilot.move.z > .99 && g.keys.has('ShiftLeft')")
+    page.set_viewport_size({"width": 844, "height": 390})
+    neutral()
+    touch("End")
+    sx, sy = centred()
+    drag("Start", sx, sy)
+    drag("Move", sx + 50, sy)
+    page.wait_for_function("world.pilot.move.x > .99")
+    touch("End")
+    neutral()
+    page.set_viewport_size({"width": 360, "height": 780})
+    centred()
+    print("Portrait/landscape walking joystick centred, clamped and released", flush=True)
+    assert not errors, errors
     b.close()

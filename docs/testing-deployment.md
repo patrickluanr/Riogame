@@ -48,7 +48,7 @@ server on port 3000; screenshots in `/tmp/rio-check`):
 | Suite | Covers |
 | --- | --- |
 | `tests/game.py` | Driving/walking/collision state in the built app. |
-| `tests/mobile_controls.py` | Multi-touch input, fixed timesteps, real WebGL 2 context. |
+| `tests/mobile_controls.py` | Multi-touch input, portrait walking joystick centring/drag/release/rotation, fixed timesteps, real WebGL 2 context. |
 | `tests/weather.py` | Wet-road/night passes, second neighbourhood. |
 | `tests/browser.py` | Entry points, pause menu, business search. |
 | `tests/frames.py` | Helper: manual frame stepping so software rendering doesn't queue redraws. |
