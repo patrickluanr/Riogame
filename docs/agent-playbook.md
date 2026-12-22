@@ -87,9 +87,9 @@ render after the first break — that is the shader-discard failure mode.
   (never clamp — clamping creates phantom crossings). Signal phase: peds
   cross on the crossed road's vehicle red; use `pedSignal`/`gapAcceptable`
   from `src/walkGraph.ts`, do not re-derive.
-- Age-gate roles: children never vendor/delivery/commuter, never lead a
-  group, and are not insult targets. Clothing/complexion must never map to
-  district or income.
+- Spawn adults and elderly only, including all group members and scenario re-rolls.
+  Keep the legacy age gate for unexpected invalid ages. Complexion is independent
+  of location/occupation; wardrobe can respond to activity and weather, not income.
 - Publish positions via the obstacles accessor for traffic yielding; keep
   the reused-array contract (entries mutate on later calls).
 
@@ -166,7 +166,7 @@ render after the first break — that is the shader-discard failure mode.
 | Attractor registry re-merge per street swap (~165 ms hitch) | `src/world.ts` | Sample registries separately, cache by position bucket |
 | Density 0 cleared crowd, restore never respawned stationary | `src/pedestrians.ts` | Cap changes must trigger refresh, not only movement |
 | Save overwritten by pause autosave; mute two sources of truth | `src/ui.ts`, `src/audio.ts` | One owner per state; manual save only |
-| Child vendors / insultable children | `src/pedestrians.ts` | Age-gate roles at spawn, re-roll, and archetype |
+| Child pedestrians | `src/pedestrians.ts` | Adult-only spawn for every member; retain defensive interaction age gate |
 | Wall-clock refresh budget broke determinism | `src/pedestrians.ts` | Slice-count budgets; admit distance recheck |
 | Traffic yield braking for sidewalk walkers | `src/traffic.ts` | Yield only crossing/entering-carriageway pedestrians |
 | Near-miss routed as crash (30 m flee radius) | `src/world.ts` | Separate startle channel, small radius |
