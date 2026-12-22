@@ -42,7 +42,7 @@ no network.
 | `tests/urban.mjs` | Contextual building tiles decode in height order (winding/holes/material IDs), parcel replacements, rotated-body collision, bridge profile breaks, sidewalk/control records, PARE traffic, instance-culling upload stability, pitched roofs. |
 | `tests/controls.js` | **Not** in `npm test` but run in CI: `node --experimental-transform-types tests/controls.js` — vehicle/flight controls, both tree LODs (18 original forms; 22 style ids sampled), storefront materials. |
 
-Playwright suites (Python; `pip install playwright`; run against preview
+Playwright suites (Python; `pip install playwright pillow`; run against preview
 server on port 3000; screenshots in `/tmp/rio-check`):
 
 | Suite | Covers |
@@ -50,6 +50,8 @@ server on port 3000; screenshots in `/tmp/rio-check`):
 | `tests/game.py` | Driving/walking/collision state in the built app. |
 | `tests/mobile_controls.py` | Multi-touch input, portrait walking joystick centring/drag/release/rotation, fixed timesteps, real WebGL 2 context. |
 | `tests/weather.py` | Wet-road/night passes, second neighbourhood. |
+| `tests/graphics_ui.py` | Graphics pause panel, portrait/short-landscape touch targets, preference migration, persistence, and return to walking. |
+| `tests/graphics_render.py` | Matched day/night/rain captures, exact neutral present, measurable effect pixels, and real AA/capture tier changes after resuming. Set `RIO_GRAPHICS_OUT` to save paired images. |
 | `tests/browser.py` | Entry points, pause menu, business search. |
 | `tests/frames.py` | Helper: manual frame stepping so software rendering doesn't queue redraws. |
 
@@ -345,6 +347,27 @@ timer queries; draw counts in the overlay/export are last-pass
 measuring individual passes on a real device (they ride along with
 `?perf`): `?noShadow`, `?noMirror`, `?noWet`. Resolution A/B is the
 `?resolution=` override above (`?ratio=` alias). `?perf=0` disables.
+
+## Graphics verification
+
+In Pause → Graphics, Quality preserves the pre-effects 4× MSAA and
+capture sizes (subject to GPU support); Balanced uses 2× MSAA and
+smaller, less frequent capture passes. Performance disables MSAA and
+skips sun-shadow, planar ocean and wet-road captures. It does not change
+world data, weather shading, the fallback sky in water, or 1× CSS
+resolution. If captures are re-enabled, cold passes regenerate before
+their textures can be sampled.
+
+Bloom/Vignette are opt-in at all presets and don't count toward the
+quality preset match. With both Off there are no extra intermediate
+targets or draws. Bloom uses two quarter-size RGBA8 colour targets,
+capped at 480px on the long edge, and three prepasses; vignette alone
+just replaces the final copy shader. For manual A/B, keep the same
+camera, time and weather, compare clear day/clear night/rain, and use
+`?postfx=0` to force the bypass without changing saved choices. The
+`?perf=1` overlay and export include actual capture sizes, scene target
+MSAA and post-effect state. Measure a hardware phone before making
+frame-rate claims; software Chromium can only verify functionality.
 
 ## Performance constants (tune with evidence, not vibes)
 

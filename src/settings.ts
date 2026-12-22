@@ -14,65 +14,48 @@
 
 export const SETTINGS_KEY = 'rio.settings.v1'
 export const SAVE_KEY = 'rio.save.v1'
-export const SETTINGS_VERSION = 1
+// Keep the storage key stable; the v1 build protects a v2 envelope on rollback.
+export const SETTINGS_VERSION = 2
 export const SAVE_VERSION = 1
 
 export type Language = 'pt' | 'en'
-export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom'
-export type NamedGraphicsPreset = Exclude<GraphicsPreset, 'custom'>
-export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra'
+export const GRAPHICS_SCHEMA = 2
+export type GraphicsPreset = 'low' | 'medium' | 'high'
+export type GraphicsQuality = 'off' | 'medium' | 'high'
 export type MsaaSamples = 0 | 2 | 4
 
-/** Industry-standard graphics/post-FX block. All effect strengths are
- *  normalized 0..1; exposure/saturation/contrast are multipliers around 1. */
-export interface GraphicsSettings {
-  preset: GraphicsPreset
-  /** Master post-processing switch; individual strengths are retained. */
-  postFx: boolean
-  bloom: number
-  vignette: number
-  grain: number
-  chromaticAberration: number
-  sharpen: number
-  /** Exposure multiplier, 0.5..1.5. */
-  exposure: number
-  /** Saturation multiplier, 0..2. */
-  saturation: number
-  /** Contrast multiplier, 0.5..1.5. */
-  contrast: number
+interface RenderQuality {
   msaa: MsaaSamples
-  shadowQuality: QualityLevel
-  reflectionQuality: QualityLevel
+  shadowQuality: GraphicsQuality
+  reflectionQuality: GraphicsQuality
 }
 
-const freezeGraphics = (g: GraphicsSettings): Readonly<GraphicsSettings> => Object.freeze(g)
+export interface GraphicsSettings extends RenderQuality {
+  schema: typeof GRAPHICS_SCHEMA
+  /** Optional display effects; 0 preserves the authored look. */
+  bloom: number
+  vignette: number
+}
 
-/** Pure preset table (custom is derived, never a stored recipe). */
-export const GRAPHICS_PRESETS: Readonly<Record<NamedGraphicsPreset, Readonly<GraphicsSettings>>> =
+export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPreset, Readonly<RenderQuality>>> =
   Object.freeze({
-    low: freezeGraphics({
-      preset: 'low', postFx: false, bloom: 0.15, vignette: 0.15, grain: 0,
-      chromaticAberration: 0, sharpen: 0.2, exposure: 1, saturation: 1,
-      contrast: 1, msaa: 0, shadowQuality: 'low', reflectionQuality: 'low',
-    }),
-    medium: freezeGraphics({
-      preset: 'medium', postFx: true, bloom: 0.25, vignette: 0.2, grain: 0.05,
-      chromaticAberration: 0.08, sharpen: 0.3, exposure: 1, saturation: 1.02,
-      contrast: 1.01, msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium',
-    }),
-    high: freezeGraphics({
-      preset: 'high', postFx: true, bloom: 0.35, vignette: 0.25, grain: 0.08,
-      chromaticAberration: 0.15, sharpen: 0.35, exposure: 1, saturation: 1.05,
-      contrast: 1.03, msaa: 4, shadowQuality: 'high', reflectionQuality: 'high',
-    }),
-    ultra: freezeGraphics({
-      preset: 'ultra', postFx: true, bloom: 0.45, vignette: 0.3, grain: 0.1,
-      chromaticAberration: 0.2, sharpen: 0.45, exposure: 1, saturation: 1.08,
-      contrast: 1.05, msaa: 4, shadowQuality: 'ultra', reflectionQuality: 'ultra',
-    }),
+    low: Object.freeze({ msaa: 0, shadowQuality: 'off', reflectionQuality: 'off' }),
+    medium: Object.freeze({ msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium' }),
+    high: Object.freeze({ msaa: 4, shadowQuality: 'high', reflectionQuality: 'high' }),
   })
 
-export const DEFAULT_GRAPHICS: Readonly<GraphicsSettings> = GRAPHICS_PRESETS.high
+export const DEFAULT_GRAPHICS: Readonly<GraphicsSettings> = Object.freeze({
+  schema: GRAPHICS_SCHEMA, ...GRAPHICS_PRESETS.high, bloom: 0, vignette: 0,
+})
+
+export function graphicsPreset(g: Readonly<RenderQuality>): GraphicsPreset | 'custom' {
+  for (const key of ['low', 'medium', 'high'] as const) {
+    const p = GRAPHICS_PRESETS[key]
+    if (p.msaa === g.msaa && p.shadowQuality === g.shadowQuality &&
+      p.reflectionQuality === g.reflectionQuality) return key
+  }
+  return 'custom'
+}
 
 /** 'system' follows prefers-reduced-motion; on/off override it. */
 export type ReducedMotion = 'system' | 'on' | 'off'
@@ -95,7 +78,7 @@ export interface Settings {
   reducedMotion: ReducedMotion
   /** Camera shake strength 0..1; 0 disables shake entirely. */
   cameraShake: number
-  graphics: GraphicsSettings
+  graphics: Readonly<GraphicsSettings>
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -109,7 +92,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   language: 'pt',
   reducedMotion: 'system',
   cameraShake: 1,
-  graphics: { ...DEFAULT_GRAPHICS },
+  graphics: DEFAULT_GRAPHICS,
 })
 
 export type SaveMode = 'walk' | 'drive' | 'flight'
@@ -213,100 +196,37 @@ function unwrap(
 
 // --------------------------------------------------------------- graphics
 
-const GRAPHICS_KEYS = [
-  'postFx', 'bloom', 'vignette', 'grain', 'chromaticAberration', 'sharpen',
-  'exposure', 'saturation', 'contrast', 'msaa', 'shadowQuality', 'reflectionQuality',
-] as const
-
-function presetName(value: unknown): GraphicsPreset | undefined {
-  return value === 'low' || value === 'medium' || value === 'high' ||
-    value === 'ultra' || value === 'custom' ? value : undefined
-}
-function qualityLevel(value: unknown): QualityLevel | undefined {
-  if (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra') return value
-  if (typeof value === 'number' && Number.isFinite(value))
-    return (['low', 'medium', 'high', 'ultra'] as const)[Math.min(3, Math.max(0, Math.round(value)))]
-  return undefined
-}
-function msaaSamples(value: unknown): MsaaSamples | undefined {
-  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
-  if (typeof n !== 'number' || !Number.isFinite(n)) return undefined
-  return n <= 1 ? 0 : n <= 3 ? 2 : 4
-}
-function graphicsEqual(a: GraphicsSettings, b: Readonly<GraphicsSettings>): boolean {
-  return GRAPHICS_KEYS.every((k) => a[k] === b[k])
-}
-function detectPreset(g: GraphicsSettings): GraphicsPreset {
-  for (const name of ['low', 'medium', 'high', 'ultra'] as const)
-    if (graphicsEqual(g, GRAPHICS_PRESETS[name])) return name
-  return 'custom'
+function graphicsQuality(value: unknown): GraphicsQuality | undefined {
+  return value === 'off' || value === 'medium' || value === 'high' ? value : undefined
 }
 
-/** Apply a named preset purely. Accepts a full Settings (returns Settings,
- *  other fields untouched) or a GraphicsSettings block (returns that block).
- *  'custom' is a no-op label: current values are kept and re-detected. */
-export function applyPreset(base: Readonly<Settings>, preset: GraphicsPreset): Settings
-export function applyPreset(base: Readonly<GraphicsSettings>, preset: GraphicsPreset): GraphicsSettings
-export function applyPreset(
-  base: Readonly<Settings> | Readonly<GraphicsSettings>,
-  preset: GraphicsPreset,
-): Settings | GraphicsSettings {
-  const isSettings = 'graphics' in base || 'pedestrianDensity' in base
-  const current: GraphicsSettings = isSettings
-    ? { ...DEFAULT_GRAPHICS, ...(base as Readonly<Settings>).graphics }
-    : { ...DEFAULT_GRAPHICS, ...(base as Readonly<GraphicsSettings>) }
-  const next: GraphicsSettings = preset === 'custom'
-    ? { ...current, preset: detectPreset(current) }
-    : { ...GRAPHICS_PRESETS[preset] }
-  return isSettings ? { ...(base as Readonly<Settings>), graphics: next } : next
-}
-
-function mergeGraphics(
-  base: Readonly<GraphicsSettings> | undefined,
-  patch: unknown,
-): GraphicsSettings {
-  let next: GraphicsSettings = { ...DEFAULT_GRAPHICS, ...base }
-  // Sanitize base itself (callers may hand in a pre-graphics/partial object).
-  next = {
-    ...next,
-    bloom: clamped(next.bloom, 0, 1) ?? DEFAULT_GRAPHICS.bloom,
-    vignette: clamped(next.vignette, 0, 1) ?? DEFAULT_GRAPHICS.vignette,
-    grain: clamped(next.grain, 0, 1) ?? DEFAULT_GRAPHICS.grain,
-    chromaticAberration: clamped(next.chromaticAberration, 0, 1) ?? DEFAULT_GRAPHICS.chromaticAberration,
-    sharpen: clamped(next.sharpen, 0, 1) ?? DEFAULT_GRAPHICS.sharpen,
-    exposure: clamped(next.exposure, 0.5, 1.5) ?? 1,
-    saturation: clamped(next.saturation, 0, 2) ?? DEFAULT_GRAPHICS.saturation,
-    contrast: clamped(next.contrast, 0.5, 1.5) ?? DEFAULT_GRAPHICS.contrast,
-    msaa: msaaSamples(next.msaa) ?? DEFAULT_GRAPHICS.msaa,
-    shadowQuality: qualityLevel(next.shadowQuality) ?? DEFAULT_GRAPHICS.shadowQuality,
-    reflectionQuality: qualityLevel(next.reflectionQuality) ?? DEFAULT_GRAPHICS.reflectionQuality,
-    postFx: bool(next.postFx) ?? DEFAULT_GRAPHICS.postFx,
+function mergeGraphics(base: Readonly<GraphicsSettings>, patch: unknown): GraphicsSettings {
+  const fields = isRecord(patch) ? patch : {}
+  const samples = fields.msaa
+  return {
+    schema: GRAPHICS_SCHEMA,
+    msaa: samples === 0 || samples === 2 || samples === 4 ? samples : base.msaa,
+    shadowQuality: graphicsQuality(fields.shadowQuality) ?? base.shadowQuality,
+    reflectionQuality: graphicsQuality(fields.reflectionQuality) ?? base.reflectionQuality,
+    bloom: clamped(fields.bloom, 0, 1) ?? base.bloom,
+    vignette: clamped(fields.vignette, 0, 1) ?? base.vignette,
   }
-  next.preset = detectPreset(next)
-  const record = coerce(patch)
-  if (!record) return next
-  const requested = presetName(record.preset)
-  if (requested && requested !== 'custom') next = { ...GRAPHICS_PRESETS[requested] }
-  let touched = false
-  const setNum = (key: 'bloom'|'vignette'|'grain'|'chromaticAberration'|'sharpen'|'exposure'|'saturation'|'contrast', min: number, max: number) => {
-    const v = clamped(record[key], min, max)
-    if (v !== undefined) { next[key] = v; touched = true }
-  }
-  const postFx = bool(pick(record, 'postFx', 'postFX', 'postProcessing'))
-  if (postFx !== undefined) { next.postFx = postFx; touched = true }
-  setNum('bloom', 0, 1); setNum('vignette', 0, 1); setNum('grain', 0, 1)
-  setNum('chromaticAberration', 0, 1); setNum('sharpen', 0, 1)
-  setNum('exposure', 0.5, 1.5); setNum('saturation', 0, 2); setNum('contrast', 0.5, 1.5)
-  const msaa = msaaSamples(record.msaa)
-  if (msaa !== undefined) { next.msaa = msaa; touched = true }
-  const shadow = qualityLevel(record.shadowQuality)
-  if (shadow !== undefined) { next.shadowQuality = shadow; touched = true }
-  const reflection = qualityLevel(record.reflectionQuality)
-  if (reflection !== undefined) { next.reflectionQuality = reflection; touched = true }
-  // Any individual override re-derives the label: exact preset match keeps
-  // that name, anything else is custom. A bare preset request stays named.
-  if (touched || requested === 'custom' || !requested) next.preset = detectPreset(next)
-  return next
+}
+
+function readGraphics(raw: unknown): GraphicsSettings {
+  if (!isRecord(raw)) return { ...DEFAULT_GRAPHICS }
+  if (raw.schema === GRAPHICS_SCHEMA) return mergeGraphics(DEFAULT_GRAPHICS, raw)
+  if (raw.schema !== undefined) return { ...DEFAULT_GRAPHICS }
+  // Original values forced several display effects even on users who
+  // never visited Graphics. Do not infer a choice from those values.
+  // Preserve valid MSAA and coarse capture quality; the previous Low
+  // still rendered those passes, so it maps to Medium, never Off.
+  const legacyTier = (tier: unknown) => tier === 'low' ? 'medium' : tier === 'ultra' ? 'high' :
+    tier === 'medium' || tier === 'high' ? tier : undefined
+  return mergeGraphics(DEFAULT_GRAPHICS, {
+    msaa: raw.msaa, shadowQuality: legacyTier(raw.shadowQuality),
+    reflectionQuality: legacyTier(raw.reflectionQuality),
+  })
 }
 
 // --------------------------------------------------------------- settings
@@ -320,7 +240,7 @@ export function mergeSettings(
   base: Readonly<Settings>,
   patch: unknown,
 ): Settings {
-  const next: Settings = { ...base, graphics: mergeGraphics(base.graphics, undefined) }
+  const next: Settings = { ...base, graphics: { ...(base.graphics ?? DEFAULT_GRAPHICS) } }
   const record = coerce(patch)
   if (!record) return next
   // Unwrap a versioned envelope; a newer-version envelope is refused
@@ -351,14 +271,7 @@ export function mergeSettings(
     next.reducedMotion = motion ? 'on' : 'off'
   const shake = clamped(fields.cameraShake, 0, 1)
   if (shake !== undefined) next.cameraShake = shake
-  // Nested graphics block; flat graphics keys at top level also accepted
-  // (UI patches / hand-edited storage). Pre-graphics v1 saves simply keep
-  // the high/postFx-on defaults filled in above.
-  const flat: Record<string, unknown> = {}
-  for (const key of ['preset', ...GRAPHICS_KEYS] as const)
-    if (fields[key] !== undefined) flat[key] = fields[key]
-  if (isRecord(fields.graphics) || Object.keys(flat).length)
-    next.graphics = mergeGraphics(next.graphics, { ...flat, ...(isRecord(fields.graphics) ? fields.graphics : {}) })
+  if (isRecord(fields.graphics)) next.graphics = mergeGraphics(next.graphics, fields.graphics)
   return next
 }
 
@@ -367,7 +280,11 @@ export function mergeSettings(
  * into a complete, valid Settings. Never throws; junk yields defaults.
  */
 export function parseSettings(raw: unknown): Settings {
-  return mergeSettings(DEFAULT_SETTINGS, raw)
+  const next = mergeSettings(DEFAULT_SETTINGS, raw)
+  const record = coerce(raw)
+  const fields = record && unwrap(record, 'settings', SETTINGS_VERSION)
+  next.graphics = readGraphics(fields?.graphics)
+  return next
 }
 
 export function serializeSettings(settings: Readonly<Settings>): string {

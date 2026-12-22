@@ -1,6 +1,7 @@
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
 import { RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
+import { NEUTRAL_EFFECTS } from './postfx'
 import type {
   CpuSectionTracker,
   DrawStatsTracker,
@@ -23,8 +24,8 @@ import { surfaces } from './physical'
 import { asset, read } from './data'
 import { sharedAudio, stepInterval, type FootSurface } from './audio'
 import {
-  SettingsStore, createSave, loadSave, writeSave, SETTINGS_KEY,
-  type GraphicsSettings, type QualityLevel, type Settings,
+  SettingsStore, createSave, graphicsPreset, loadSave, writeSave,
+  type GraphicsQuality, type GraphicsSettings, type MsaaSamples, type Settings,
 } from './settings'
 import { AttractorRegistry, buildAttractors, type ShopRow, type FacilityRow, type CourtRow } from './attractors'
 import { reactToPlayer, clampReputation, type BarkArchetype } from './barks'
@@ -78,6 +79,7 @@ export class World {
     shadowMapRio: { value: null as T.Texture | null },
     bias: { value: 1 },
     mirrorVP: { value: new T.Matrix4() },
+    mirrorReady: { value: 0 },
     mirror: { value: null as T.Texture | null },
     shore: { value: null as T.Texture | null },
     reflecting: { value: 0 },
@@ -313,31 +315,21 @@ export class World {
       cpu: Object.keys(this.perfWindow).length ? { ...this.perfWindow } : undefined,
       cpuStats: this.cpuSections?.stats(),
     }
-    // Graphics/post-FX state rides along for A/B logs (extra key; the
-    // monitor exports context verbatim). postFxActive is derived from
-    // the live chain config, not the menu switch alone.
-    const fx = this.fsr.postFxConfig
+    const fx = this.fsr.effects
     snapshot.graphics = {
-      preset: this.graphics?.preset,
-      postFx: this.graphics?.postFx,
-      postFxOverride: this.postFxOverride,
-      postFxActive:
-        fx.enabled &&
-        (fx.bloom > 0.001 || fx.vignette > 0.001 || fx.grain > 0.001 ||
-          fx.ca > 0.001 || fx.sharpen > 0.001 ||
-          Math.abs(fx.exposure - 1) > 0.001 ||
-          Math.abs(fx.saturation - 1) > 0.001 ||
-          Math.abs(fx.contrast - 1) > 0.001),
-      bloom: fx.bloom, vignette: fx.vignette, grain: fx.grain, ca: fx.ca,
-      sharpen: fx.sharpen, exposure: fx.exposure,
-      saturation: fx.saturation, contrast: fx.contrast,
+      preset: this.graphics ? graphicsPreset(this.graphics) : undefined,
+      postFxActive: this.fsr.effectsActive,
+      postFxBypassed: this.bypassPostFx,
+      bloom: fx.bloom,
+      vignette: fx.vignette,
+      postIntermediatePixels: this.fsr.postIntermediatePixels,
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
       shadowQuality: this.shadowQuality,
-      shadowSize: this.shadow.width,
+      shadowSize: this.shadowQuality === 'off' ? 0 : this.shadow.width,
       reflectionQuality: this.reflectionQuality,
-      mirrorSize: [this.mirror.width, this.mirror.height],
-      wetSize: [this.wetTarget.width, this.wetTarget.height],
+      mirrorSize: this.reflectionQuality === 'off' ? [0, 0] : [this.mirror.width, this.mirror.height],
+      wetSize: this.reflectionQuality === 'off' ? [0, 0] : [this.wetTarget.width, this.wetTarget.height],
     }
     return snapshot
   }
@@ -386,11 +378,11 @@ export class World {
         `canvas ${this.renderer.domElement.width}x${this.renderer.domElement.height} ` +
         `fsr ${this.fsr.enabled && (this.renderer.domElement.width > this.fsr.sceneTarget.width * 1.02 || this.renderer.domElement.height > this.fsr.sceneTarget.height * 1.02) ? 'on' : 'off'}`,
     )
-    const fx = this.fsr.postFxConfig
+    const fx = this.fsr.effects
     lines.push(
-      `gfx ${this.graphics?.preset ?? '?'} postfx ${fx.enabled ? 'on' : 'off'} ` +
+      `gfx ${this.graphics ? graphicsPreset(this.graphics) : '?'} postfx ${this.fsr.effectsActive ? 'on' : 'off'} ` +
         `bloom ${fx.bloom} msaa ${this.fsr.sceneTarget.samples} ` +
-        `shadow ${this.shadowQuality}/${this.shadow.width} refl ${this.reflectionQuality}`,
+        `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.width} refl ${this.reflectionQuality}`,
     )
     this.perfOverlay.textContent = lines.join('\n')
     this.perf = {}
@@ -402,19 +394,15 @@ export class World {
   // the canvas with a 1:1 blit. The retained target replaces
   // preserveDrawingBuffer for water-only frames.
   private fsr: FsrPipeline
-  // Live graphics state (settings.graphics applied in applyGraphics).
-  // ?postfx=0 is a hard A/B override over the menu switch; ?msaa= keeps
-  // its existing A/B precedence over the menu (fsr.ts reads it too).
-  private readonly postFxOverride =
-    new URLSearchParams(location.search).get('postfx') !== '0'
-  private readonly msaaOverride = ((): 0 | 2 | 4 | undefined => {
+  // Diagnostic query switches override rendering, never stored choices.
+  private readonly bypassPostFx = new URLSearchParams(location.search).get('postfx') === '0'
+  private readonly msaaOverride = ((): MsaaSamples | undefined => {
     const raw = new URLSearchParams(location.search).get('msaa')
-    const n = raw === null ? NaN : Number(raw)
-    return n === 0 || n === 2 || n === 4 ? n : undefined
+    return raw === '0' ? 0 : raw === '2' ? 2 : raw === '4' ? 4 : undefined
   })()
-  private graphics: GraphicsSettings | undefined
-  private shadowQuality: QualityLevel = 'high'
-  private reflectionQuality: QualityLevel = 'high'
+  private graphics: Readonly<GraphicsSettings> | undefined
+  private shadowQuality: GraphicsQuality = 'high'
+  private reflectionQuality: GraphicsQuality = 'high'
   constructor(el: HTMLCanvasElement) {
     // Display-referred custom shaders throughout: no tone mapping, output
     // colour space or post composer (see docs/shaders.md). The scene
@@ -432,6 +420,7 @@ export class World {
     }))
     this.fsr = new FsrPipeline(
       new URLSearchParams(location.search).get('fsr') !== '0' && r.capabilities.isWebGL2,
+      Math.min(r.capabilities.maxSamples, this.msaaOverride ?? this.settings.settings.graphics.msaa),
     )
     if (this.perfEnabled)
       void import('./perf').then(
@@ -455,7 +444,6 @@ export class World {
     this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     this.shadow.depthTexture.compareFunction = T.LessEqualCompare
     this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = T.LinearFilter
-    this.uniforms.mirror.value = this.mirror.texture
     void this.loadShore()
     const skyMat = new T.ShaderMaterial({
       uniforms: this.uniforms,
@@ -509,18 +497,6 @@ export class World {
       })
       this.redraw = true
     }
-    // Device-aware first-run preset (only when nothing is stored yet;
-    // a stored choice always wins): touch starts High — the A54's
-    // 360x629 1x buffer makes half-res post-FX cheap — desktop starts
-    // Ultra, software rendering starts Low. Persisted via the store so
-    // the options menu shows the same preset the renderer uses.
-    try {
-      if (!localStorage.getItem(SETTINGS_KEY) && !this.settings.persistenceBlocked) {
-        const touch = matchMedia('(pointer: coarse)').matches
-        if (this.slow) this.settings.update({ graphics: { preset: 'low' } })
-        else if (!touch) this.settings.update({ graphics: { preset: 'ultra' } })
-      }
-    } catch { /* storage unavailable: stored/default High stands */ }
     this.applySettings(this.settings.settings)
     this.settings.subscribe((next) => this.applySettings(next))
     const ground0 = this.pilot.ground
@@ -582,12 +558,6 @@ export class World {
       this.captures.invalidate()
       this.lastView.identity()
       this.fsr.invalidate()
-      // invalidate() recreates the scene target with the pipeline's
-      // construction-time samples; re-assert the menu/override MSAA.
-      if (this.graphics) {
-        const msaa = this.msaaOverride ?? this.graphics.msaa
-        if (this.fsr.sceneTarget.samples !== msaa) this.setSceneMsaa(msaa)
-      }
       this.applyResize(true)
       console.warn('WebGL context restored')
     })
@@ -690,24 +660,32 @@ export class World {
     // touch, software rendering, and CSS area by design.
     this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow, w, h)
     this.resizeMainBuffer()
-    // Reflection resolution by quality tier (High = the historical
-    // sizes, so the authored look is unchanged at the default tier).
-    const refl = this.reflectionQuality
-    const wetCap = refl === 'low' ? 320 : refl === 'medium' ? 480 : refl === 'ultra' ? 960 : 640
-    const wetScale = Math.min(1, wetCap / Math.max(w, h))
-    const wetW = Math.max(2, Math.round(w * wetScale)),
-      wetH = Math.max(2, Math.round(h * wetScale))
-    if (this.wetTarget.width !== wetW || this.wetTarget.height !== wetH)
-      this.wetTarget.setSize(wetW, wetH)
-    const mirrorCapW = refl === 'low' ? 384 : refl === 'medium' ? 640 : refl === 'ultra' ? 1152 : 900
-    const mirrorCapH = refl === 'low' ? 256 : refl === 'medium' ? 448 : refl === 'ultra' ? 768 : 650
-    const mirrorW = Math.min(mirrorCapW, w),
-      mirrorH = Math.min(mirrorCapH, h)
-    if (this.mirror.width !== mirrorW || this.mirror.height !== mirrorH)
-      this.mirror.setSize(mirrorW, mirrorH)
-    this.captures.invalidate(Mirror | Wet)
+    this.resizeShadow()
+    this.resizeReflections(w, h)
     this.dirty = this.redraw = true
   }
+
+  private resizeReflections(w: number, h: number) {
+    const refl = this.reflectionQuality
+    const wetCap = refl === 'medium' ? 384 : 640
+    const wetScale = Math.min(1, wetCap / Math.max(w, h))
+    const mirrorCapW = refl === 'medium' ? 512 : 900
+    const mirrorCapH = refl === 'medium' ? 360 : 650
+    const wetW = refl === 'off' ? 2 : Math.max(2, Math.round(w * wetScale))
+    const wetH = refl === 'off' ? 2 : Math.max(2, Math.round(h * wetScale))
+    const mirrorW = refl === 'off' ? 2 : Math.max(2, Math.min(mirrorCapW, w))
+    const mirrorH = refl === 'off' ? 2 : Math.max(2, Math.min(mirrorCapH, h))
+    if (this.wetTarget.width !== wetW || this.wetTarget.height !== wetH)
+      this.wetTarget.setSize(wetW, wetH)
+    if (this.mirror.width !== mirrorW || this.mirror.height !== mirrorH)
+      this.mirror.setSize(mirrorW, mirrorH)
+    this.uniforms.mirrorReady.value = 0
+    this.uniforms.mirror.value = null
+    this.uniforms.wetPlane.value = -1000
+    this.uniforms.wetMirror.value = null
+    this.captures.invalidate(Mirror | Wet)
+  }
+
   private mainBufferKey = ''
   private resizeMainBuffer() {
     // Render and output ratios are identical (1 by default), so scene
@@ -737,90 +715,45 @@ export class World {
     sharedAudio.setMuted(settings.muted)
     const ground = this.pilot?.ground
     if (ground) ground.avenue.traffic.setDensity(settings.trafficDensity, ground.pos.x, ground.pos.z)
-    if (settings.graphics) this.applyGraphics(settings.graphics)
   }
 
-  // Apply the graphics block live. Cheap paths (post-FX uniforms) run
-  // on any change; target recreations (MSAA/shadow/reflection sizes)
-  // run only when their tier actually changed, so dragging an audio
-  // slider never reallocates GPU targets.
+  // Pause retains the last frame. Apply graphics changes only at the next
+  // rendered frame, coalescing settings edits into a single allocation.
   private applyGraphics(g: Readonly<GraphicsSettings>) {
     const prev = this.graphics
-    this.graphics = { ...g }
-    this.fsr.setPostFx({
-      enabled: g.postFx && this.postFxOverride,
-      bloom: g.bloom,
-      vignette: g.vignette,
-      grain: g.grain,
-      ca: g.chromaticAberration,
-      sharpen: g.sharpen,
-      exposure: g.exposure,
-      saturation: g.saturation,
-      contrast: g.contrast,
-    })
-    const msaa = this.msaaOverride ?? g.msaa
-    if (this.fsr.sceneTarget.samples !== msaa) this.setSceneMsaa(msaa)
-    if (g.shadowQuality !== this.shadowQuality || !prev) {
+    if (g === prev) return
+    this.graphics = g
+    if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
+      g.reflectionQuality === prev.reflectionQuality && g.bloom === prev.bloom &&
+      g.vignette === prev.vignette) return
+    this.fsr.setEffects(this.bypassPostFx ? NEUTRAL_EFFECTS : g)
+    this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
+    if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality
       this.resizeShadow()
     }
-    if (g.reflectionQuality !== this.reflectionQuality || !prev) {
+    if (g.reflectionQuality !== this.reflectionQuality) {
       this.reflectionQuality = g.reflectionQuality
-      // Re-run sizing at the current viewport; applyResize early-outs
-      // on unchanged CSS size, so force it.
-      if (this.viewWidth && this.viewHeight) this.applyResize(true)
-      this.captures.invalidate(Mirror | Wet)
+      this.resizeReflections(this.viewWidth || innerWidth, this.viewHeight || innerHeight)
     }
     this.dirty = this.redraw = true
   }
 
-  // MSAA lives on the retained scene target; changing it means a new
-  // target (samples are immutable per allocation). Prefer a pipeline
-  // setter if fsr.ts grows one; otherwise recreate identically here
-  // (same size/filters/depth contract as fsr.ts target()).
-  private setSceneMsaa(samples: 0 | 2 | 4) {
-    const pipeline = this.fsr as unknown as {
-      setMsaa?: (samples: 0 | 2 | 4) => void
-    }
-    if (pipeline.setMsaa) {
-      pipeline.setMsaa(samples)
-      return
-    }
-    const old = this.fsr.sceneTarget
-    const next = new T.WebGLRenderTarget(old.width, old.height, {
-      samples,
-      depthBuffer: true,
-      stencilBuffer: false,
-    })
-    next.texture.minFilter = T.LinearFilter
-    next.texture.magFilter = T.LinearFilter
-    next.texture.wrapS = next.texture.wrapT = T.ClampToEdgeWrapping
-    next.texture.generateMipmaps = false
-    this.fsr.sceneTarget = next
-    old.dispose()
-  }
-
-  // Shadow map size by tier (High keeps the historical device split:
-  // 1536 on narrow screens, 2048 otherwise). Recreates target + depth
-  // texture and re-points the shared uniform (mutate .value only).
   private resizeShadow() {
     const narrow = (this.viewWidth || innerWidth) < 650
-    const size =
-      this.shadowQuality === 'low' ? 512
-      : this.shadowQuality === 'medium' ? 1024
-      : this.shadowQuality === 'ultra' ? 2048
-      : narrow ? 1536 : 2048
+    const size = this.shadowQuality === 'off' ? 2 : this.shadowQuality === 'medium' ? 1024 : narrow ? 1536 : 2048
     if (this.shadow.width === size) return
     const old = this.shadow
     this.shadow = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
     this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     this.shadow.depthTexture.compareFunction = T.LessEqualCompare
     this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = T.LinearFilter
-    this.uniforms.shadowMapRio.value = this.shadow.depthTexture
-    old.depthTexture?.dispose()
+    this.uniforms.shadowMapRio.value = null
+    this.uniforms.bias.value = 0
     old.dispose()
     this.captures.invalidate(Shadow)
   }
+
   private async loadAttractors() {
     try {
       const [shops, spaces] = await Promise.all([read('data/lojas.bin'), read('data/espacos.bin')])
@@ -1133,6 +1066,8 @@ export class World {
       this.uniforms.reflecting.value = 0
       this.uniforms.grading.value = 1
     }
+    this.uniforms.mirror.value = this.mirror.texture
+    this.uniforms.mirrorReady.value = 1
   }
   // A dedicated, low-cost reflection of nearby geometry across the local road.
   // Projective lookup preserves parallax when the chase camera moves.
@@ -1327,6 +1262,7 @@ export class World {
       this.perfStamp = now
       return
     }
+    this.applyGraphics(this.settings.settings.graphics)
     for (const tick of this.ticks) {
       tick(dt)
       this.redraw = true
@@ -1515,8 +1451,12 @@ export class World {
     }
     const change = this.dirty || moved || this.city.changed
     const v = this.pilot.view
-    const sun = !this.perfFlags.noShadow && env.sunDir.value.y > 0 && env.weather.value.x < .999
-    const wet = !sheltered && !this.perfFlags.noWet && !!ground.mode && !ground.flying && ground.avenue.ready && env.weather.value.y > .4
+    const sun = this.shadowQuality !== 'off' && !this.perfFlags.noShadow &&
+      env.sunDir.value.y > 0 && env.weather.value.x < .999
+    const reflections = this.reflectionQuality !== 'off'
+    const mirror = reflections && !this.perfFlags.noMirror
+    const wet = reflections && !sheltered && !this.perfFlags.noWet &&
+      !!ground.mode && !ground.flying && ground.avenue.ready && env.weather.value.y > .4
     const passes = this.captures.next({
       now,
       moved,
@@ -1529,16 +1469,16 @@ export class World {
       shadowMoved:
         Math.hypot(v.x - this.shadowTarget.x, v.z - this.shadowTarget.z) >
           this.shadowRadius *
-            (this.shadowQuality === 'low' ? .35 : this.shadowQuality === 'medium' ? .22 : this.shadowQuality === 'ultra' ? .08 : .15) ||
+            (this.shadowQuality === 'medium' ? .24 : .15) ||
         Math.abs(clamp(v.distance * 1.08, 240, 6600) - this.shadowRadius) > this.shadowRadius * .3,
-      mirror: !this.perfFlags.noMirror,
+      mirror,
       // Reflection cadence by tier, scaling the historical intervals.
       mirrorInterval:
         (ground.flying || !ground.mode ? 160 : ground.avenue.coastal ? 650 : 5500) *
-        (this.reflectionQuality === 'low' ? 3 : this.reflectionQuality === 'medium' ? 1.5 : this.reflectionQuality === 'ultra' ? .5 : 1),
+        (this.reflectionQuality === 'medium' ? 1.8 : 1),
       wet,
       // Wet capture uses the slow cadence below High.
-      slow: this.slow || this.reflectionQuality === 'low' || this.reflectionQuality === 'medium',
+      slow: this.slow || this.reflectionQuality === 'medium',
     })
     // Reflections, the dome and street shading must agree on the time
     // even on the first frame after a pause or a jump.
@@ -1552,6 +1492,10 @@ export class World {
     if (!sun) {
       env.bias.value = 0
       env.shadowMapRio.value = null
+    }
+    if (!mirror) {
+      env.mirrorReady.value = 0
+      env.mirror.value = null
     }
     if (!wet) {
       env.wetPlane.value = -1000
@@ -1593,7 +1537,7 @@ export class World {
       const presentStart = this.perfEnabled ? performance.now() : 0
       this.gpuBegin('present')
       try {
-        this.fsr.present(this.renderer, now * 0.001)
+        this.fsr.present(this.renderer)
       } finally {
         this.gpuEnd()
         this.recordPass('present')

@@ -813,7 +813,7 @@ details[open] summary {
     grid-area: 2/1;
     margin: 3px 0 9px;
   }
-  section > .row {
+  section > .pause-actions {
     grid-area: 3/1;
   }
   .conditions {
@@ -1061,26 +1061,82 @@ details[open] summary {
   will-change: opacity;
 }
 
-/* Graphics menu: preset segmented control + sliders, 44px touch targets. */
-.preset-row { display: flex; gap: 4px; margin-bottom: 12px; }
-.preset-row button {
-  flex: 1; min-height: 44px; padding: 6px 2px; text-transform: capitalize;
-  background: #ffffff12; border: 1px solid #fff2; border-radius: 0;
-  font-size: 12px; font-weight: 700; cursor: pointer; touch-action: manipulation;
+
+/* Graphics is a separate page of the pause dialog, not another
+   competing grid item in the compact landscape pause menu. */
+#graphicsOpen {
+  display: flex;
+  justify-content: space-between;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 0 12px;
+  background: #ffffff18;
+  border: 1px solid #fff2;
+  font-size: 14px;
 }
-.preset-row button.active, .preset-row button[aria-pressed='true'] {
-  background: var(--paper); color: #101011;
+#shade section.graphics-open {
+  display: block;
+  width: min(100%, 620px);
 }
-.graphics-grid label { position: relative; }
-.graphics-grid input[type='range'] { min-height: 44px; }
-.graphics-grid select { min-height: 44px; }
-.graphics-grid .check { min-height: 44px; }
-.gfx-value {
-  position: absolute; right: 0; top: 0; font-variant-numeric: tabular-nums;
-  color: #cfcfd2; font-weight: 600;
+#shade section.graphics-open > :not(header, .wave, #graphicsPanel) { display: none; }
+#graphicsOpen, #graphicsBack, .graphics-footer button { touch-action: manipulation; }
+#graphicsPanel { margin-top: 16px; }
+.graphics-heading { display: flex; align-items: center; justify-content: space-between; }
+.graphics-heading h2 { margin: 0; font-size: 16px; }
+#graphicsBack {
+  min-height: 44px;
+  padding: 0 12px;
+  background: #ffffff18;
+  font-size: 14px;
 }
-.graphics-grid.postfx-off label:not(:first-child) { opacity: 0.55; }
-@media (max-width: 520px) {
-  .preset-row button { font-size: 11px; }
-  .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#graphicsApplyNote { color: #e0e1de; margin: 4px 0 16px; font-size: 13px; }
+.graphics-fields { display: grid; gap: 14px; }
+.video-group {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #fff3;
+  padding: 4px 12px 10px;
+  background: #070b0c80;
+}
+.video-group legend { padding: 0 6px; color: var(--signal); font-size: 13px; font-weight: 750; }
+.video-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(102px, auto);
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+}
+.video-field + .video-field { border-top: 1px solid #fff2; }
+.video-field b, .video-slider label { font-size: 14px; font-weight: 680; }
+.video-group small { display: block; color: #d0d5d1; margin-top: 3px; font-size: 12px; line-height: 1.35; }
+.video-field select {
+  box-sizing: border-box;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 7px;
+  border: 1px solid #fff4;
+  background: #1b2223;
+  color: var(--paper);
+  font: inherit;
+  font-size: 13px;
+  color-scheme: dark;
+  touch-action: manipulation;
+}
+.video-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 9px 0;
+  align-items: center;
+}
+.video-slider + .video-slider { border-top: 1px solid #fff2; }
+.video-slider output { font-size: 13px; font-variant-numeric: tabular-nums; }
+.video-slider input, .video-slider small { grid-column: 1 / -1; }
+.video-slider input { width: 100%; min-height: 44px; margin: 0; touch-action: pan-y; }
+.graphics-footer { margin-top: 14px; }
+.graphics-footer button { min-height: 44px; }
+#gfxResume { color: #101011; background: var(--paper); }
+@media (min-width: 620px) {
+  #shade section.graphics-open { width: min(100%, 700px); }
+  .graphics-fields { grid-template-columns: minmax(0, 1.18fr) minmax(0, .82fr); align-items: start; }
 }

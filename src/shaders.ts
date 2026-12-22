@@ -1177,6 +1177,7 @@ export const ocean =
 uniform sampler2D mirror;
 uniform sampler2D shore;
 uniform mat4 mirrorVP;
+uniform float mirrorReady;
 uniform float clock;
 void main(){
   vec3 ray=normalize(P-cameraPosition);
@@ -1199,9 +1200,17 @@ void main(){
   vec3 normal=normalize(vec3(ripples.x*.13,1.,ripples.y*.16));
   vec3 r=reflect(ray,normal);
   float fresnel=clamp(1.+dot(ray,normal),0.,1.);fresnel*=fresnel;fresnel*=fresnel;
-  vec4 projected=mirrorVP*vec4(P,1.);
-  vec2 coord=projected.xy/max(.001,projected.w)*.5+.5;
-  vec3 reflected=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
+  // Reflections Off (or a cold capture) uses the existing procedural
+  // horizon, keeping water shading intact without sampling a stale FBO.
+  vec3 reflected=horizon(r);
+  if(mirrorReady>.5){
+    vec4 projected=mirrorVP*vec4(P,1.);
+    vec2 coord=projected.xy/max(.001,projected.w)*.5+.5;
+    vec2 frameEdge=min(coord,1.-coord);
+    float capture=step(.01,projected.w)*smoothstep(.0,.073,min(frameEdge.x,frameEdge.y));
+    vec3 planar=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
+    reflected=mix(reflected,planar,capture);
+  }
   float shelf=1.-smoothstep(.0,.43,depth+.04*(n.r-.5));
   // Smaller protected ripples and a greener attenuation in the inner bay.
   float openSea=oceanExposure;
@@ -1221,9 +1230,6 @@ void main(){
   lights+=vec3(.4,.64,.72)*speck*1.3*day;
   base=mix(base,vec3(.836,.948,.901),foam*.9*(1.-smoothstep(6500.,19500.,dist)));
   base*=mix(.68,1.,shadow)*(.25+.75*day);
-  vec2 frameEdge=min(coord,1.-coord);
-  float capture=step(.01,projected.w)*smoothstep(.0,.073,min(frameEdge.x,frameEdge.y));
-  reflected=mix(horizon(r),reflected,capture);
   vec3 col=mix(base,reflected,.114+.71*fresnel);
   col+=lights*shadow*(1.-weather.x*.94)*(1.-smoothstep(4800.,21000.,dist));
   gl_FragColor=vec4(aerial(col),1.);

@@ -163,6 +163,14 @@ The road builder preserves mapped junction vertices and fits tangent arcs to eli
 
 The scene renders at fixed 1× (see above) into a retained MSAA target and is presented to the canvas with a 1:1 blit. The FSR 1 EASU+RCAS code in `src/fsr.ts` remains in the pipeline, but the current policy always sets render and output ratios equal, so no upscale or sharpening pass runs and the EASU target is not retained; `?fsr=0` is still accepted and takes the same blit path. Append `?perf` for frame-time percentiles, hitch counts and a copyable session log (frame distribution, world CPU buckets, scene render size/ratio, device/connection details, a first-vs-last-minute p95 thermal trend, and per-pass GPU ms where the timer extension exists); with it, `?noShadow`, `?noMirror` and `?noWet` isolate individual pass costs on a real device.
 
+In **Pause → Graphics**, select Performance, Balanced or Quality, or tune
+MSAA, sun shadows and captured reflections individually. Performance skips
+the shadow and reflection captures, retaining the procedural water horizon
+and wet-surface shading. Bloom and Vignette are optional and start Off; the
+default Quality preset preserves the authored look at one pixel per CSS
+pixel. Changes take effect on resume and persist locally. Reset graphics
+does not change gameplay, audio, or saves.
+
 The renderer staggers recurring auxiliary captures, culls each view independently and uses GPU depth comparison for filtered sun shadows. It skips the sun pass at night and in full rain. Solar and approximate lunar direction follow Rio civil time. The drifting cloud layer also casts soft shade, with stronger lowland haze in damp weather. Try `?start=ipanema&date=2024-08-19&time=17.21&weather=clearing` or look east at 19:00 on the same date to see the full moon.
 
 Additional optimizations include pooled/scratch buffers and fewer per-frame allocations in pedestrians, traffic, flight, ground movement, audio and UI; spatial indexes instead of quadratic scans in breakables and paving; partial GPU uploads (populated prefixes, static attributes only on slot change) and skipped re-stamps between simulation ticks; cached gradients, geometries and static-pose queries; time-sliced GPU disposal and at most two concurrent colour-tile loads so eviction/teleports do not land on one frame; parallel cell fetches in the street worker; integer-power shader terms rewritten as multiplications and expensive light/cloud terms gated to when they can contribute; and unchanged audio parameters, DOM writes and buffer resizes suppressed. These are code-level reductions, not measured frame-rate claims: real-device GPU/thermal results still require a phone run with `?perf`.
