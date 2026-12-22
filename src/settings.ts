@@ -14,12 +14,12 @@
 
 export const SETTINGS_KEY = 'rio.settings.v1'
 export const SAVE_KEY = 'rio.save.v1'
-// Keep the storage key stable; the v1 build protects a v2 envelope on rollback.
-export const SETTINGS_VERSION = 2
+// Keep the stable storage key; older builds protect newer envelopes on rollback.
+export const SETTINGS_VERSION = 3
 export const SAVE_VERSION = 1
 
 export type Language = 'pt' | 'en'
-export const GRAPHICS_SCHEMA = 2
+export const GRAPHICS_SCHEMA = 3
 export type GraphicsPreset = 'low' | 'medium' | 'high'
 export type GraphicsQuality = 'off' | 'medium' | 'high'
 export type MsaaSamples = 0 | 2 | 4
@@ -30,11 +30,56 @@ interface RenderQuality {
   reflectionQuality: GraphicsQuality
 }
 
-export interface GraphicsSettings extends RenderQuality {
+export const DISPLAY_RANGES = {
+  bloom: [0, 1], bloomThreshold: [.35, .95], bloomRadius: [.5, 2.5],
+  vignette: [0, 1], grain: [0, 1], chromaticAberration: [0, 1], sharpen: [0, 1],
+  brightness: [-.5, .5], contrast: [.5, 1.5], saturation: [0, 2],
+} as const
+export type DisplayValue = keyof typeof DISPLAY_RANGES
+const displayValues = Object.keys(DISPLAY_RANGES) as DisplayValue[]
+type DisplayLook = Record<DisplayValue, number>
+export type DisplayEffects = DisplayLook & { postEnabled: boolean }
+export type PostPreset = 'neutral' | 'cinematic' | 'stylized'
+
+const neutral: Readonly<DisplayLook> = Object.freeze({
+  bloom: 0, bloomThreshold: .72, bloomRadius: 1,
+  vignette: 0, grain: 0, chromaticAberration: 0, sharpen: 0,
+  brightness: 0, contrast: 1, saturation: 1,
+})
+export const POST_PRESETS: Readonly<Record<PostPreset, Readonly<DisplayLook>>> =
+  Object.freeze({
+    neutral,
+    cinematic: Object.freeze({
+      ...neutral, bloom: .32, bloomThreshold: .80, bloomRadius: 1.35,
+      vignette: .23, grain: .08, contrast: 1.04, saturation: .96,
+    }),
+    stylized: Object.freeze({
+      ...neutral, bloom: .60, bloomThreshold: .73, bloomRadius: 1.80,
+      vignette: .32, chromaticAberration: .20, sharpen: .25,
+      contrast: 1.14, saturation: 1.15,
+    }),
+  })
+
+export const NEUTRAL_EFFECTS: Readonly<DisplayEffects> = Object.freeze({ postEnabled: true, ...neutral })
+
+export interface GraphicsSettings extends RenderQuality, DisplayEffects {
   schema: typeof GRAPHICS_SCHEMA
-  /** Optional display effects; 0 preserves the authored look. */
-  bloom: number
-  vignette: number
+}
+
+export function postPreset(g: Readonly<DisplayLook>): PostPreset | 'custom' {
+  for (const key of ['neutral', 'cinematic', 'stylized'] as const)
+    if (displayValues.every(name => POST_PRESETS[key][name] === g[name])) return key
+  return 'custom'
+}
+
+export function sameDisplay(a: Readonly<DisplayEffects>, b: Readonly<DisplayEffects>) {
+  return a.postEnabled === b.postEnabled && displayValues.every(name => a[name] === b[name])
+}
+
+export function hasDisplayEffects(g: Readonly<DisplayEffects>) {
+  return g.postEnabled && (g.bloom > 0 || g.vignette > 0 || g.grain > 0 ||
+    g.chromaticAberration > 0 || g.sharpen > 0 || g.brightness !== 0 ||
+    g.saturation !== 1 || g.contrast !== 1)
 }
 
 export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPreset, Readonly<RenderQuality>>> =
@@ -45,7 +90,7 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPreset, Readonly<RenderQu
   })
 
 export const DEFAULT_GRAPHICS: Readonly<GraphicsSettings> = Object.freeze({
-  schema: GRAPHICS_SCHEMA, ...GRAPHICS_PRESETS.high, bloom: 0, vignette: 0,
+  schema: GRAPHICS_SCHEMA, ...GRAPHICS_PRESETS.high, ...NEUTRAL_EFFECTS,
 })
 
 export function graphicsPreset(g: Readonly<RenderQuality>): GraphicsPreset | 'custom' {
@@ -200,6 +245,16 @@ function graphicsQuality(value: unknown): GraphicsQuality | undefined {
   return value === 'off' || value === 'medium' || value === 'high' ? value : undefined
 }
 
+export function mergeDisplay(base: Readonly<DisplayEffects>, patch: unknown): DisplayEffects {
+  const fields = isRecord(patch) ? patch : {}
+  const next: DisplayEffects = { ...NEUTRAL_EFFECTS, postEnabled: bool(fields.postEnabled) ?? base.postEnabled }
+  for (const key of displayValues) {
+    const [lo, hi] = DISPLAY_RANGES[key]
+    next[key] = clamped(fields[key], lo, hi) ?? base[key]
+  }
+  return next
+}
+
 function mergeGraphics(base: Readonly<GraphicsSettings>, patch: unknown): GraphicsSettings {
   const fields = isRecord(patch) ? patch : {}
   const samples = fields.msaa
@@ -208,14 +263,19 @@ function mergeGraphics(base: Readonly<GraphicsSettings>, patch: unknown): Graphi
     msaa: samples === 0 || samples === 2 || samples === 4 ? samples : base.msaa,
     shadowQuality: graphicsQuality(fields.shadowQuality) ?? base.shadowQuality,
     reflectionQuality: graphicsQuality(fields.reflectionQuality) ?? base.reflectionQuality,
-    bloom: clamped(fields.bloom, 0, 1) ?? base.bloom,
-    vignette: clamped(fields.vignette, 0, 1) ?? base.vignette,
+    ...mergeDisplay(base, fields),
   }
 }
 
 function readGraphics(raw: unknown): GraphicsSettings {
   if (!isRecord(raw)) return { ...DEFAULT_GRAPHICS }
   if (raw.schema === GRAPHICS_SCHEMA) return mergeGraphics(DEFAULT_GRAPHICS, raw)
+  // PR #24's opt-in bloom/vignette are explicit preferences; preserve
+  // them and its render tiers, but initialize all new controls neutral.
+  if (raw.schema === 2) return mergeGraphics(DEFAULT_GRAPHICS, {
+    msaa: raw.msaa, shadowQuality: raw.shadowQuality, reflectionQuality: raw.reflectionQuality,
+    bloom: raw.bloom, vignette: raw.vignette,
+  })
   if (raw.schema !== undefined) return { ...DEFAULT_GRAPHICS }
   // Original values forced several display effects even on users who
   // never visited Graphics. Do not infer a choice from those values.

@@ -166,10 +166,15 @@ The scene renders at fixed 1× (see above) into a retained MSAA target and is pr
 In **Pause → Graphics**, select Performance, Balanced or Quality, or tune
 MSAA, sun shadows and captured reflections individually. Performance skips
 the shadow and reflection captures, retaining the procedural water horizon
-and wet-surface shading. Bloom and Vignette are optional and start Off; the
-default Quality preset preserves the authored look at one pixel per CSS
-pixel. Changes take effect on resume and persist locally. Reset graphics
-does not change gameplay, audio, or saves.
+and wet-surface shading. Post-processing has independent Neutral,
+Cinematic and Stylized looks, plus stronger adjustable bloom (intensity,
+threshold and spread), vignette, chromatic aberration, static grain,
+sharpening and brightness/contrast/saturation controls. With Neutral
+there are no active effects, and the master switch bypasses them while
+keeping your choices. Quality preserves one pixel per CSS pixel.
+Changes take effect on resume and persist locally. Reset post-processing
+doesn't change rendering quality; Reset graphics does not change
+gameplay, audio, or saves.
 
 The renderer staggers recurring auxiliary captures, culls each view independently and uses GPU depth comparison for filtered sun shadows. It skips the sun pass at night and in full rain. Solar and approximate lunar direction follow Rio civil time. The drifting cloud layer also casts soft shade, with stronger lowland haze in damp weather. Try `?start=ipanema&date=2024-08-19&time=17.21&weather=clearing` or look east at 19:00 on the same date to see the full moon.
 

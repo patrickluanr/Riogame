@@ -3,6 +3,20 @@
 GLSL conventions for Riogame. Read [AGENTS.md](../AGENTS.md) invariants first;
 frame/pass structure is in [architecture.md](architecture.md).
 
+## Display effects and colour space
+
+The retained scene target already contains the game's authored
+display-referred colours. The optional final present pass doesn't
+replace `grade()` or tonemap the scene again. Only bloom extraction
+and addition approximate display-to-light conversion (power 2.2), add
+the blurred highlight energy with a soft strength knee, and return to
+display code values. Threshold is measured from the encoded signal.
+The optional brightness, contrast and saturation controls operate on
+those display code values as monitor-style trims, not physical
+exposure or HDR. Optics and sharpening act on the displayed image;
+film grain is a static screen-pixel texture. DOM overlays are not
+post-processed.
+
 ## Where GLSL lives
 
 | Home | Contents |

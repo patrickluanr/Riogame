@@ -1,12 +1,6 @@
 import * as T from 'three'
 
-/** Optional display effects. The authored scene grade is always applied
- * upstream; this module never changes scene exposure or tone maps. */
-export interface DisplayEffects {
-  bloom: number
-  vignette: number
-}
-export const NEUTRAL_EFFECTS: Readonly<DisplayEffects> = Object.freeze({ bloom: 0, vignette: 0 })
+import { NEUTRAL_EFFECTS, hasDisplayEffects, mergeDisplay, sameDisplay, type DisplayEffects } from './settings'
 
 const vertex = /* glsl */ `
 varying vec2 vUv;
@@ -26,12 +20,15 @@ vec3 toDisplay(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 const extract = /* glsl */ `
 uniform sampler2D image;
 uniform vec2 extent;
+uniform float threshold;
 varying vec2 vUv;
 ${transfer}
 vec3 bright(vec2 offset) {
-  vec3 c = toLight(texture2D(image, vUv + offset * extent).rgb);
+  vec3 c = texture2D(image, vUv + offset * extent).rgb;
+  // Threshold is shown in familiar display brightness units. Only
+  // the selected highlights feed the light-space blur.
   float peak = max(c.r, max(c.g, c.b));
-  return c * smoothstep(0.56, 0.95, peak);
+  return toLight(c) * smoothstep(threshold - 0.07, threshold + 0.12, peak);
 }
 void main() {
   vec3 light = (bright(vec2(-1.0, -1.0)) + bright(vec2(1.0, -1.0)) +
@@ -40,17 +37,24 @@ void main() {
 }
 `
 
-// Separable nine-tap Gaussian using five bilinear samples per direction.
+// A contiguous 17-tap separable Gaussian. Each of four adjacent
+// texel pairs per side shares one bilinear fetch; variable spread
+// changes the weights and pair interpolation, not the texel spacing.
 const gaussian = /* glsl */ `
 uniform sampler2D image;
 uniform vec2 delta;
+uniform vec4 pairs;
+uniform vec4 offsets;
+uniform float centerWeight;
 varying vec2 vUv;
+vec3 pair(float offset, float weight) {
+  vec2 o = delta * offset;
+  return (texture2D(image, vUv + o).rgb + texture2D(image, vUv - o).rgb) * weight;
+}
 void main() {
-  vec3 v = texture2D(image, vUv).rgb * 0.227027;
-  v += (texture2D(image, vUv + delta * 1.384615).rgb +
-        texture2D(image, vUv - delta * 1.384615).rgb) * 0.316216;
-  v += (texture2D(image, vUv + delta * 3.230769).rgb +
-        texture2D(image, vUv - delta * 3.230769).rgb) * 0.070270;
+  vec3 v = texture2D(image, vUv).rgb * centerWeight;
+  v += pair(offsets.x, pairs.x) + pair(offsets.y, pairs.y) +
+       pair(offsets.z, pairs.z) + pair(offsets.w, pairs.w);
   gl_FragColor = vec4(v, 1.0);
 }
 `
@@ -58,24 +62,59 @@ void main() {
 const composite = /* glsl */ `
 uniform sampler2D image;
 uniform sampler2D glow;
-uniform vec2 amount;
+uniform vec2 sourceTexel;
+uniform vec4 lens; // bloom, vignette, chromatic aberration, sharpness
+uniform vec4 display; // brightness, contrast, saturation, grain
 varying vec2 vUv;
 ${transfer}
+
+float value(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+float grainAt(vec2 p) {
+  // Stable for each screen pixel; not clock-driven, even at full strength.
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
 void main() {
-  vec3 c = texture2D(image, vUv).rgb;
-  if (amount.x > 0.0) {
-    vec3 base = toLight(c);
-    // Bounded optical halo: lighter pixels have less headroom. No hard
-    // saturation, second grade, or darken/re-expose of the source.
-    c = toDisplay(base + (1.0 - base) * texture2D(glow, vUv).rgb * amount.x * 0.48);
+  vec3 original = texture2D(image, vUv).rgb;
+  vec3 c = original;
+  if (lens.w > 0.0) {
+    vec3 n = texture2D(image, vUv + vec2(0.0, sourceTexel.y)).rgb;
+    vec3 s = texture2D(image, vUv - vec2(0.0, sourceTexel.y)).rgb;
+    vec3 e = texture2D(image, vUv + vec2(sourceTexel.x, 0.0)).rgb;
+    vec3 w = texture2D(image, vUv - vec2(sourceTexel.x, 0.0)).rgb;
+    vec3 lo = min(c, min(min(n, s), min(e, w)));
+    vec3 hi = max(c, max(max(n, s), max(e, w)));
+    c = clamp(c + (c - (n + s + e + w) * 0.25) * lens.w * 2.0, lo, hi);
   }
-  // Ellipse in normalized viewport space: consistent at any orientation
-  // and darkens only the edge, never the centre or DOM overlays.
-  if (amount.y > 0.0) {
-    vec2 p = abs(vUv * 2.0 - 1.0);
-    c *= 1.0 - amount.y * 0.32 * smoothstep(0.62, 1.38, length(p));
+  vec2 offset = vUv * 2.0 - 1.0;
+  if (lens.z > 0.0) {
+    vec2 rays = offset * sourceTexel * (15.0 * lens.z) * min(1.0, dot(offset, offset) * 0.69);
+    vec3 shifted = vec3(texture2D(image, vUv + rays).r, c.g, texture2D(image, vUv - rays).b);
+    // Shift chroma without washing out the sharpening from the centre sample.
+    c.rb += shifted.rb - original.rb;
+    c = clamp(c, 0.0, 1.0);
   }
-  gl_FragColor = vec4(c, 1.0);
+  if (lens.x > 0.0) {
+    // Combine in light space without multiplying the halo by the base
+    // pixel's headroom. A soft knee limits the addition well before the
+    // final display clamp; brighter presets can still visibly bloom.
+    vec3 halo = texture2D(glow, vUv).rgb * lens.x;
+    c = toDisplay(toLight(c) + halo / (1.0 + halo * 0.6));
+  }
+  // Optional display adjustments, not scene exposure or a lighting/tone mapper.
+  if (display.z != 1.0) c = mix(vec3(value(c)), c, display.z);
+  if (display.y != 1.0) c = (c - 0.5) * display.y + 0.5;
+  if (display.x != 0.0) c += display.x * (display.x > 0.0 ? 1.0 - c : c);
+  c = clamp(c, 0.0, 1.0);
+  if (lens.y > 0.0) c *= 1.0 - lens.y * 0.80 * smoothstep(0.42, 1.38, length(offset));
+  if (display.w > 0.0) {
+    float weight = 0.40 + 0.60 * (1.0 - abs(value(c) * 2.0 - 1.0));
+    c += (grainAt(gl_FragCoord.xy) - 0.5) * (0.20 * display.w * weight);
+  }
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 `
 
@@ -88,10 +127,10 @@ const target = (width: number, height: number) =>
   })
 
 /** Two colour-only RGBA8 targets: one extraction, two tiny blur passes,
- * and a composite replacing the normal present. Vignette alone needs no
- * targets or prepasses. Disabled never enters this path. */
+ * and a composite replacing the normal present. Other effects need no
+ * targets or prepasses. Disabled or neutral never enters this path. */
 export class DisplayPass {
-  readonly settings: DisplayEffects = { ...NEUTRAL_EFFECTS }
+  settings: Readonly<DisplayEffects> = NEUTRAL_EFFECTS
   private targets?: BloomTargets
   private faulted = false
   private shaderFailed = false
@@ -111,10 +150,17 @@ export class DisplayPass {
       vertexShader: vertex, fragmentShader, uniforms,
       depthTest: false, depthWrite: false, blending: T.NoBlending, toneMapped: false,
     })
-  private extract = this.material(extract, { image: { value: null }, extent: { value: new T.Vector2() } })
-  private blur = this.material(gaussian, { image: { value: null }, delta: { value: new T.Vector2() } })
+  private extract = this.material(extract, {
+    image: { value: null }, extent: { value: new T.Vector2() }, threshold: { value: .72 },
+  })
+  private blur = this.material(gaussian, {
+    image: { value: null }, delta: { value: new T.Vector2() },
+    pairs: { value: new T.Vector4() }, offsets: { value: new T.Vector4() },
+    centerWeight: { value: 1 },
+  })
   private finish = this.material(composite, {
-    image: { value: null }, glow: { value: null }, amount: { value: new T.Vector2() },
+    image: { value: null }, glow: { value: null }, sourceTexel: { value: new T.Vector2() },
+    lens: { value: new T.Vector4() }, display: { value: new T.Vector4() },
   })
 
   constructor() {
@@ -124,25 +170,42 @@ export class DisplayPass {
     this.mesh = new T.Mesh(triangle, this.finish)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
+    this.setBloomKernel(this.settings.bloomRadius)
   }
 
   get active() {
-    return !this.faulted && (this.settings.bloom > 0 || this.settings.vignette > 0)
+    return !this.faulted && hasDisplayEffects(this.settings)
   }
 
   get intermediatePixels() {
     return this.targets ? 2 * this.targets[0].width * this.targets[0].height : 0
   }
 
-  setEffects({ bloom, vignette }: Readonly<DisplayEffects>) {
-    const sane = (n: number) => Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0
-    const b = sane(bloom), v = sane(vignette)
-    if (b === this.settings.bloom && v === this.settings.vignette) return
-    this.settings.bloom = b
-    this.settings.vignette = v
-    // Do not retry a broken cached program on the next slider edit.
-    // Context restoration clears the latch and WebGL program cache.
-    if (b === 0) this.releaseBloom()
+  private setBloomKernel(radius: number) {
+    const sigma = 0.55 + 1.56 * radius
+    const coefficient = -0.5 / (sigma * sigma)
+    const blur = this.blur.uniforms
+    let energy = 1
+    for (let i = 0; i < 4; i++) {
+      const x = 2 * i + 1
+      const a = Math.exp(coefficient * x * x)
+      const b = Math.exp(coefficient * (x + 1) * (x + 1))
+      const weight = a + b
+      blur.pairs.value.setComponent(i, weight)
+      blur.offsets.value.setComponent(i, x + b / weight)
+      energy += 2 * weight
+    }
+    blur.centerWeight.value = 1 / energy
+    blur.pairs.value.multiplyScalar(1 / energy)
+  }
+
+  setEffects(effects: Readonly<DisplayEffects>) {
+    const next = mergeDisplay(NEUTRAL_EFFECTS, effects)
+    if (sameDisplay(next, this.settings)) return
+    if (next.bloomRadius !== this.settings.bloomRadius) this.setBloomKernel(next.bloomRadius)
+    this.settings = next
+    if (!next.postEnabled || next.bloom === 0) this.releaseBloom()
+    // Keep a failed program bypassed until the WebGL cache is restored.
   }
 
   invalidate() {
@@ -185,15 +248,16 @@ export class DisplayPass {
     this.previousShaderError = debug.onShaderError
     debug.checkShaderErrors = true
     debug.onShaderError = this.onShaderError
-    const { bloom, vignette } = this.settings
+    const fx = this.settings
     try {
       // Every draw overwrites its entire target; never sample the
       // currently bound target or rely on the previous frame's colour.
       r.autoClear = false
       let glow: T.Texture | null = null
-      if (bloom > 0) {
+      if (fx.bloom > 0) {
         const [a, b] = this.targetsFor(width, height)
         this.extract.uniforms.image.value = source
+        this.extract.uniforms.threshold.value = fx.bloomThreshold
         this.extract.uniforms.extent.value.set(0.24 / a.width, 0.24 / a.height)
         this.draw(r, this.extract, a)
         this.blur.uniforms.image.value = a.texture
@@ -206,7 +270,10 @@ export class DisplayPass {
       }
       this.finish.uniforms.image.value = source
       this.finish.uniforms.glow.value = glow
-      this.finish.uniforms.amount.value.set(glow ? bloom : 0, vignette)
+      this.finish.uniforms.sourceTexel.value.set(1 / Math.max(1, width), 1 / Math.max(1, height))
+      const gain = glow ? fx.bloom * (1.20 + 1.60 * fx.bloom) : 0
+      this.finish.uniforms.lens.value.set(gain, fx.vignette, fx.chromaticAberration, fx.sharpen)
+      this.finish.uniforms.display.value.set(fx.brightness, fx.contrast, fx.saturation, fx.grain)
       this.draw(r, this.finish, null)
       // Three reports link failures through the debug callback rather
       // than throwing. In either mode, immediately use the plain path.
