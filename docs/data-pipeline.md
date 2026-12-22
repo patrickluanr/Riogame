@@ -28,7 +28,7 @@ workers and tests.
 | You want to… | Do this | Never do this |
 | --- | --- | --- |
 | Change how a layer is *interpreted* at runtime | Edit the consumer in `src/` (and its tests); keep the on-disk layout stable | Patch tile bytes to match new code |
-| Fix wrong/missing map content | Regenerate the layer with its `scripts/` producer, then rerun coupled layers (below) and the full test tiers | Hand-edit a `.bin`/`.webp`/JSON tile, even "just one value" — offsets, sort order and counts elsewhere assume producer output |
+| Fix wrong/missing map content | Follow the provenance hierarchy below: real data if it exists, extrapolation from real anchors if it doesn't, curated invention if neither works — implemented in the layer's `scripts/` producer (or a seeded runtime generator), then rerun coupled layers and the full test tiers | Hand-edit a `.bin`/`.webp`/JSON tile, even "just one value" — offsets, sort order and counts elsewhere assume producer output. Equally: leave a hole/void just because the source data has one |
 | Add a new data layer | Producer script + consumer + layout row in this file + tile-count/index handling + tests, in one change | Drop files into `public/data/` with no producer; the next regeneration silently deletes or desyncs them |
 | Replace a material texture | Replace the source, re-run `node scripts/encodeKtx2.mjs` for its `.ktx2` twin (flip is baked in), keep the filename stable | Ship a stale `.ktx2` beside a new original (visual bug), or rename textures casually (`src/physical.ts` references names) |
 | Shrink the repo / clean up | Ask first; the snapshot is the product | Delete "unused-looking" tiles — index JSONs, workers and tests treat the snapshot as complete; only populated tiles exist |
@@ -41,9 +41,67 @@ Terrain/buildings come from IPP (Instituto Pereira Passos) survey data
 OpenStreetMap (ODbL — derived files under `public/data` carry the same
 terms), imagery/DEM context from Copernicus Sentinel (2024 imagery),
 materials from Poly Haven (CC0) plus committed generated shop atlases.
+On top of those sources, some content is extrapolated or curated
+invention where the sources are missing/faulty/unmappable (see
+"Procedural completion" above) — per-layer provenance must say which.
 Full notices, per-layer sources and reuse terms: [DATA.md](../DATA.md).
 Attribution (pause-menu footer + DATA.md) must survive every
 regeneration and redistribution; do not strip notices to save bytes.
+
+## Procedural completion: real > extrapolated > invented
+
+This project is procedural over real data. Surveyed/mapped data is the
+backbone, but it is incomplete, dated (buildings 2013, terrain 2019) and
+sometimes simply wrong or unmappable. A hole in the data must not become
+a hole in the city. When content is missing, faulty or absent, fill it
+by the first rung that works:
+
+1. **Real data.** Survey, OSM, imagery, official records — always wins
+   when available and trustworthy. If two real sources disagree, prefer
+   the newer/more local one and note the conflict.
+2. **Extrapolation.** Derive from real anchors nearby: interpolate
+   building heights/footprints from surveyed neighbours, extend a mapped
+   alley network along terrain contours, infer lane counts/widths from
+   road class and adjacent segments, estimate occupancy/density from
+   imagery. The result should be *constrained* by the real data around
+   it, not free-floating.
+3. **Curated invention.** Where neither exists, make it up — deliberately
+   and well. Favelas are the canonical case: dense, steep, largely
+   unmapped at alley/building level, so generated becos, escadarias,
+   lajes, water tanks, wiring and small commerce are not just acceptable,
+   they are the only way the place reads as itself instead of a bald
+   hillside. The same applies to interiors, rooftop clutter, signage,
+   vegetation and any district the sources cover poorly.
+
+Rules for rungs 2–3, so invention stays honest and Rio-realistic:
+
+- **Plausible for that place.** Density, heights, materials, colours,
+  street widths and commerce must match what that neighbourhood actually
+  looks like (use the `references/` gradient photos and imagery as the
+  bar). A favela is a neighbourhood with ordinary life — homes, bars,
+  churches, football, commerce — not a crime diorama; never map
+  skin/clothing quality/body type to district or income, in data or in
+  generation parameters.
+- **Seeded and deterministic.** Generation uses seeded RNG/hash from
+  stable keys (tile, way id, decimetre position), never `Math.random` or
+  wall clock, so streamed rebuilds and every visitor see the same city.
+- **Labelled provenance.** Each layer (and, where the format allows,
+  each record) states which rung produced it — surveyed / extrapolated /
+  invented — in this file and DATA.md. Invented content is never
+  described as surveyed, in docs, UI or API responses. Provenance also
+  keeps licences clean: invention must not launder ODbL/CC-BY material
+  into supposedly original data, and attribution for the real layers
+  survives regardless.
+- **Producer-owned.** Invention lives in the `scripts/` producer or a
+  seeded runtime generator with tests — never as hand-edited tile bytes
+  (see decision table). Regeneration must reproduce it byte-for-byte
+  from the same inputs and seeds.
+- **Validated like real data.** Generated content passes the same
+  checks: rings/winding, collision sanity, no geometry in roads/water,
+  counts/density within the range of comparable real districts, and a
+  browser probe in the affected neighbourhood. If a real dataset later
+  covers the area, it replaces the invention — rung 1 always reclaims
+  its territory.
 
 ## Regeneration safety checklist
 

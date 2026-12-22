@@ -229,7 +229,7 @@ uses wall occlusion and instance packing.
 | Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
 | Wet-road reflection | ≤640 px wide | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
 | Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
-| Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. |
+| Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. A post-FX chain (bloom/SSAO/DoF/final grade) may sit between Main and Present — allowed, not yet built; see shaders.md "Post FX / HDR migration path" for the grade-once contract. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. The sky updates on full redraws with a minimum idle cadence of 8 Hz on hardware renderers.
@@ -259,8 +259,17 @@ distance/altitude dependent; unload uses hysteresis (keep resident through
 small direction changes; evict only lower building bands first). Street
 masks load within 3.4 km (max 2 concurrent), colour tiles with fine terrain.
 
-Performance shape (output-preserving; no quality knobs): the frame and
-streaming paths favour removing redundant work over reducing content —
+World-data policy: the city is procedural over real data, with a strict
+provenance hierarchy — surveyed/mapped data first, extrapolation from
+real anchors second, curated invention last where data is missing,
+faulty or unmappable (favela interiors/alleys are the canonical case).
+Invention must stay realistic for Rio, be seeded/deterministic, and be
+labelled as invented, never passed off as surveyed. Full rules:
+[data-pipeline.md](data-pipeline.md) § Procedural completion.
+
+Performance shape (redundant work first, quality tiers allowed): the
+frame and streaming paths first favour removing redundant work over
+reducing content —
 pooled/scratch buffers instead of per-frame allocations (pedestrians,
 traffic, flight, ground, audio, UI, perf stats), spatial indexes instead
 of quadratic scans (breakables, paving), partial GPU uploads (populated
@@ -276,6 +285,20 @@ lazy chunks (`ui.ts`, `game.ts` in parallel with world init; `perf.ts`
 only under `?perf`) off the entry chunk; the build targets ES2022
 without the modulepreload polyfill. None of this is a measured
 frame-rate claim — that needs a real-device `?perf` log.
+
+Quality tiers are allowed and expected as the next lever: when removing
+redundant work is not enough for a weak device, a tier may deliberately
+trade cost — shadow-map resolution/cadence, reflection target size and
+refresh rate, MSAA samples, pedestrian/traffic density, LOD distances,
+post-FX chain length (including falling back to the display-referred
+grade) — provided the top tier keeps the authored graphics, the tier is
+selected explicitly (setting and/or device capability, never silently
+mid-frame), and the trade is documented where the knob lives. What stays
+deterministic is world *content* (seeded generation, identical rebuilds);
+adaptive *load* per device is fine and preferable to a fixed-cost scene
+hitching. Resolution remains fixed 1× by policy — tiers trade effects
+and density, not sampling density, unless that policy itself is changed
+deliberately in AGENTS.md.
 
 Failure degradation (by design — a missing layer must not blank the city):
 
