@@ -11,7 +11,6 @@ import { Parking } from './vehicle'
 import { Nursery, yieldFrame } from './trees'
 import { physical, writeSigns, writeShops } from './physical'
 import { StreetMap } from './streetMap'
-import { ambientSize, ambientSpan } from './ambient'
 import type { RoadTile } from './paving.worker'
 import { mapSize, paintMask } from './streetMask'
 export class Avenue extends StreetMap {
@@ -158,13 +157,6 @@ export class Avenue extends StreetMap {
     this.trees.visible = value && this.trees.userData.on !== false
     this.cityDetail.visible = value && this.city.blocks.visible
     this.city.shared.cut.value.z = this.root.visible && this.ready ? 798 : 0
-    this.updateAmbientVisibility()
-  }
-  private updateAmbientVisibility() {
-    const u = this.city.shared
-    u.streetAoUV.value.z = this.ready && this.cityDetail.visible && u.streetAoMap.value
-      ? ambientSpan
-      : 0
   }
   // One build at a time: requests while busy or within 68 m of the
   // current centre are dropped, not queued (callers re-ask every frame).
@@ -222,18 +214,6 @@ export class Avenue extends StreetMap {
       if (!(await this.rebuild(tile, x, z, version))) return
       this.center.set(x, z)
       this.ready = true
-      // Accept the field atomically with the new street tile, never while
-      // geometry is staging. The separate 64 KiB texture leaves the sliced
-      // RGB lamp/contact canvas and its publication timing untouched.
-      const u = this.city.shared
-      const { cx, cz, pixels } = tile.ambient
-      const map = new T.DataTexture(pixels, ambientSize, ambientSize, T.RedFormat, T.UnsignedByteType)
-      map.magFilter = map.minFilter = T.LinearFilter
-      map.needsUpdate = true
-      u.streetAoMap.value?.dispose()
-      u.streetAoMap.value = map
-      u.streetAoUV.value.set(cx, cz, 0)
-      this.updateAmbientVisibility()
       this.city.changed = true
     } catch (err) {
       console.warn(err)
@@ -248,10 +228,6 @@ export class Avenue extends StreetMap {
     this.version++
     this.center.set(Infinity, Infinity)
     this.ready = false
-    const u = this.city.shared
-    u.streetAoUV.value.z = 0
-    u.streetAoMap.value?.dispose()
-    u.streetAoMap.value = null
   }
   private drainDisposal() {
     if (this.disposing || this.disposeAt >= this.disposeQueue.length) return
