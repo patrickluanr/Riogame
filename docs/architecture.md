@@ -139,7 +139,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
-| `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit and the EASU target is freed/not retained. |
+| `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
 | `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. Lazy chunk, loaded in parallel with world boot. |
 | `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement, horn/impact/near-miss stimulus bus, player-state snapshot for pedestrian reactions. |
@@ -156,6 +156,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
 | `pedestrians.ts` | Animated instanced pedestrians: corridor steering, states, mapped crossings (signal/gap helpers from the walk graph module), groups/scenarios, trait/pose shader; publishes obstacle positions for traffic yielding. |
 | `perf.ts` | `?perf` instrumentation (lazy chunk, only with the flag): frame percentiles/hitches, long tasks, session log export incl. device details and first-vs-last-minute p95 thermal trend, GPU timer queries, pass-disable flags. |
+| `postfx.ts` | Post-FX chain in the present path, after the display-referred grade (grade-once): soft-knee mip bloom (half-res, capped), vignette, film grain, chromatic aberration, sharpen, exposure/saturation/contrast trim. Config via `FsrPipeline.setPostFx`; disabled/neutral = exact plain blit, targets freed. |
 | `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry (KTX2/Basis variants with original-image fallback), sign/shop atlases. |
 | `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
 | `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |

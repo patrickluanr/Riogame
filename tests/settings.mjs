@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  DEFAULT_GRAPHICS,
   DEFAULT_SETTINGS,
+  GRAPHICS_PRESETS,
+  applyPreset,
   SAVE_KEY,
   SETTINGS_KEY,
   SettingsStore,
@@ -282,4 +285,60 @@ test('reducedMotionActive resolves system/on/off', () => {
   assert.equal(reducedMotionActive(at('system'), false), false)
   assert.equal(reducedMotionActive(at('on'), false), true)
   assert.equal(reducedMotionActive(at('off'), true), false)
+})
+
+test('graphics: defaults high + postFx on, old v1 save migrates', () => {
+  assert.equal(DEFAULT_SETTINGS.graphics.preset, 'high')
+  assert.equal(DEFAULT_SETTINGS.graphics.postFx, true)
+  assert.deepEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS)
+  assert.notEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS) // mutable copy
+  const old = parseSettings(JSON.stringify({ version: 1, settings: { muted: true, language: 'en' } }))
+  assert.equal(old.muted, true)
+  assert.deepEqual(old.graphics, DEFAULT_GRAPHICS)
+  assert.deepEqual(parseSettings({ pedDensity: 0.5 }).graphics, DEFAULT_GRAPHICS)
+})
+
+test('graphics: presets table + applyPreset pure for Settings and block', () => {
+  for (const name of ['low', 'medium', 'high', 'ultra']) {
+    assert.equal(GRAPHICS_PRESETS[name].preset, name)
+    assert.ok(Object.isFrozen(GRAPHICS_PRESETS[name]))
+  }
+  assert.equal(GRAPHICS_PRESETS.low.postFx, false)
+  assert.equal(GRAPHICS_PRESETS.low.msaa, 0)
+  assert.equal(GRAPHICS_PRESETS.medium.msaa, 2)
+  assert.equal(GRAPHICS_PRESETS.ultra.shadowQuality, 'ultra')
+  const base = parseSettings({ muted: true })
+  const ultra = applyPreset(base, 'ultra')
+  assert.deepEqual(ultra.graphics, GRAPHICS_PRESETS.ultra)
+  assert.equal(ultra.muted, true)
+  assert.equal(base.graphics.preset, 'high') // pure
+  assert.deepEqual(applyPreset(DEFAULT_GRAPHICS, 'low'), GRAPHICS_PRESETS.low)
+  assert.equal(applyPreset({ ...DEFAULT_GRAPHICS, bloom: 0.9 }, 'custom').preset, 'custom')
+})
+
+test('graphics: merge clamps, preset request, override becomes custom', () => {
+  assert.deepEqual(parseSettings({ graphics: { preset: 'medium' } }).graphics, GRAPHICS_PRESETS.medium)
+  const custom = parseSettings({ graphics: { preset: 'ultra', bloom: 9, grain: -1, exposure: 99, saturation: -2, contrast: 0, msaa: 3, shadowQuality: 'bogus', reflectionQuality: 0, postFx: 'yes' } }).graphics
+  assert.equal(custom.preset, 'custom')
+  assert.equal(custom.bloom, 1); assert.equal(custom.grain, 0)
+  assert.equal(custom.exposure, 1.5); assert.equal(custom.saturation, 0); assert.equal(custom.contrast, 0.5)
+  assert.equal(custom.msaa, 2); assert.equal(custom.shadowQuality, 'ultra'); assert.equal(custom.reflectionQuality, 'low')
+  assert.equal(custom.postFx, true)
+  // Individual tweak from high -> custom; tweaking back -> high again.
+  const tweaked = mergeSettings(DEFAULT_SETTINGS, { graphics: { bloom: 0.5 } })
+  assert.equal(tweaked.graphics.preset, 'custom')
+  assert.equal(mergeSettings(tweaked, { graphics: { bloom: DEFAULT_GRAPHICS.bloom } }).graphics.preset, 'high')
+  // Flat keys accepted too.
+  assert.equal(parseSettings({ postFx: false, msaa: '4' }).graphics.postFx, false)
+  assert.equal(parseSettings({ graphics: 'junk' }).graphics.preset, 'high')
+})
+
+test('graphics: serialize round-trips inside v1 envelope', () => {
+  const custom = applyPreset(parseSettings({ graphics: { bloom: 0.11 } }), 'custom')
+  const envelope = JSON.parse(serializeSettings(custom))
+  assert.equal(envelope.version, 1)
+  assert.deepEqual(parseSettings(serializeSettings(custom)), custom)
+  const storage = fakeStorage()
+  assert.equal(saveSettings(custom, storage), true)
+  assert.deepEqual(loadSettings(storage), custom)
 })
