@@ -94,12 +94,12 @@ uniform highp vec3 streetUV;
 uniform mediump sampler2D cityLight;
 uniform highp vec4 lantern;
 uniform mediump float nightDrive;
-mediump vec3 radialLight(highp vec3 pos){
-  if(streetUV.z<.1)return vec3(0.);
+mediump vec4 radialLight(highp vec3 pos){
+  if(streetUV.z<.1)return vec4(0.);
   highp vec2 q=(pos.xz-streetUV.xy)/streetUV.z+.5;
   mediump float rim=float(max(abs(q.x-.5),abs(q.y-.5)));
-  if(rim>=.5)return vec3(0.);
-  return texture2D(cityLight,q).rgb*(1.-smoothstep(.4,.5,rim));
+  if(rim>=.5)return vec4(0.);
+  return texture2D(cityLight,q)*(1.-smoothstep(.4,.5,rim));
 }
 mediump float afterDark(){return 1.-smoothstep(.1,.85,day-weather.x*.32);}
 mediump vec3 lampColor(mediump vec3 lux){
@@ -145,13 +145,43 @@ mediump vec3 skySample(mediump vec3 dir){
   mediump vec3 overcast=mix(vec3(.358,.426,.507),vec3(.73,.751,.762),.71*silver+.22*(1.-elev));
   return mix(clearSky,overcast,weather.x);
 }
+// The receiving surface grades the reflected composite only once.
+uniform mediump float grading;
+uniform mediump float streetReflections;
+uniform highp sampler2D urbanProbe;
+// Trace a short, rough reflected ray through the local survey. The grid
+// contains static opaque footprints only. Missing data keeps the sky sample.
+// Each step skips the empty space to the next possible wall, bounded to six
+// taps in the near field on High. No extra scene capture or history buffer.
+mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dist, mediump vec3 sky){
+  if(streetReflections<.5||dist>72.||streetUV.z<.1||grading<.5||ray.y<-.29||ray.y>.88)return sky;
+  highp vec2 origin=(P.xz-streetUV.xy+normal.xz*1.64)/streetUV.z+.5;
+  highp float t=2.32;
+  for(int i=0;i<6;i++){
+    highp vec2 uv=origin+ray.xz*(t/streetUV.z);
+    if(t>58.||max(abs(uv.x-.5),abs(uv.y-.5))>.49)break;
+    highp vec4 sampleRoof=textureLod(urbanProbe,uv,0.);
+    highp float roof=dot(sampleRoof.rg,vec2(16320.,63.75))/max(.01,sampleRoof.b);
+    highp float ht=P.y+ray.y*t;
+    if(sampleRoof.b>.24 && roof>ht-.85){
+      mediump float occlusion=smoothstep(.24,.78,sampleRoof.b)*smoothstep(-.85,1.05,roof-ht);
+      occlusion*=1.-smoothstep(33.,58.,t);
+      highp float floorNo=(roof-ht)*.319;
+      mediump float pane=smoothstep(.095,.28,fract(floorNo))*(1.-smoothstep(.73,.96,fract(floorNo)));
+      mediump float variation=textureLod(noiseTex,(P.xz+ray.xz*t)*.047,2.).r;
+      mediump vec3 masonry=mix(vec3(.356,.342,.318),vec3(.723,.685,.621),variation);
+      mediump vec3 opposite=mix(masonry,vec3(.139,.215,.26)+.15*variation,pane*.79);
+      opposite*=mix(vec3(.73,.81,.96),vec3(1.,.87,.69),warmth);
+      return mix(sky,opposite,occlusion*.84*(1.-smoothstep(34.,72.,dist)));
+    }
+    t+=max(2.1,sampleRoof.a*120.-.87);
+  }
+  return sky;
+}
 uniform highp sampler2DShadow shadowMapRio;
 uniform highp mat4 sunVP;
 uniform mediump float bias;
 uniform mediump float reflecting;
-// 1 on the main pass, 0 while rendering a planar reflection: the receiving
-// surface grades the reflected composite once, so mirrors must not grade.
-uniform mediump float grading;
 mediump vec3 horizon(mediump vec3 dir){
   mediump float toward=max(0.,dot(dir,vec3(sunDir)));mediump float toward2=toward*toward;toward*=toward2*toward2;
   mediump vec3 cool=mix(vec3(.80,.865,.905),vec3(.99,.913,.8),toward*.8+warmth*.25);
@@ -230,11 +260,14 @@ mediump vec3 aerial(mediump vec3 color){
 }
 mediump float occult(highp vec3 pos,mediump vec3 normal){
   if(bias<=0.||reflecting>.5)return 1.;
-  highp vec3 q=(sunVP*vec4(pos+vec3(normal)*bias*1.4,1.)).xyz*.5+.5;
+  // Offset receivers in shadow texels. Perpendicular surfaces need only a
+  // depth epsilon, grazing ones need room for the hardware PCF footprint.
+  mediump float facing=clamp(dot(normal,vec3(sunDir)),0.,1.);
+  mediump float slope=sqrt(max(0.,1.-facing*facing));
+  highp vec3 q=(sunVP*vec4(pos+vec3(normal)*bias*(.14+1.14*slope),1.)).xyz*.5+.5;
   highp float edge=max(abs(q.x-.5),abs(q.y-.5));
   if(edge>=.5||q.z<=0.||q.z>=1.)return 1.;
-  mediump float grazing=1.-clamp(dot(normal,vec3(sunDir)),0.,1.);
-  q.z-=.000055*bias*(1.+.55*grazing);
+  q.z-=(.026+bias*(.16+.29*slope))/17970.;
   // WebGL2 linear comparison filtering interpolates four depth tests.
   return mix(texture(shadowMapRio,q),1.,smoothstep(.42,.5,edge));
 }
@@ -254,17 +287,31 @@ mediump float cloudShadow(){
   mediump float cover=smoothstep(.545-.22*weather.x,.741-.17*weather.x,textureLod(noiseTex,cloudUV(P,sunDir),.6).r);
   return 1.-.46*cover*fade;
 }
-mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec3 lux){
+mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux){
   mediump vec3 sd=vec3(sunDir);
   mediump float facing=clamp(.5+.5*normal.y,.0,1.);
-  mediump vec3 light=mix(groundFill,skyFill,facing);
+  mediump float wall=1.-abs(normal.y);
+  mediump vec3 indirect=mix(groundFill,skyFill,facing);
+  mediump float ground=1.-smoothstep(3.,14.,float(abs(P.y-lantern.w)));
+  mediump float canyon=lux.a*ground*day;
+  // Local sky view is the alpha of the existing lamp lookup. Warm light
+  // returned by opposite walls replaces some of the lost cool sky fill.
+  indirect*=1.-canyon*vec3(.38,.43,.49);
+  indirect+=wall*day*(vec3(.065,.057,.039)+vec3(.073,.042,.018)*canyon*(1.-weather.x));
   mediump float wrap=clamp((dot(normal,sd)+.058)/1.058,.0,1.);
+  mediump vec3 light=indirect;
   if(beamColor.r*wrap*shadow>.001)light+=beamColor*wrap*shadow*cloudShadow();
-  light+=vec3(.092,.073,.044)*day*(1.-abs(normal.y));
-  if(streetUV.z>.1&&distance(cameraPosition,P)<289.){
-    mediump float ground=1.-smoothstep(3.,14.,float(abs(P.y-lantern.w)));
-    light*=(1.-lux.b*mix(.46,.60,day*(1.-weather.x*.5))*ground);
-    mediump float dark=afterDark();if(dark>.001)light+=dark*(ground*lampColor(lux)*1.85+beams(P)*1.88);
+  highp vec3 localDelta=P-cameraPosition;
+  if(streetUV.z>.1&&dot(localDelta,localDelta)<83521.){
+    light*=(1.-lux.b*mix(.42,.53,day*(1.-weather.x*.5))*ground);
+    mediump float dark=afterDark();
+    if(dark>.001){
+      // Downward luminaires favour the road. Let the two colour channels
+      // overlap without clipping pale walls to saturated yellow or white.
+      mediump float strength=.95+.46*max(0.,normal.y);
+      mediump vec3 pools=lampColor(lux.rgb)*strength/(1.+.31*min(lux.r,lux.g));
+      light+=dark*(ground*pools+beams(P)*1.88);
+    }
   }
   return base*light;
 }
@@ -752,12 +799,29 @@ void main(){
   vec3 norm=normalize(cross(dFdx(P),dFdy(P)));
   float h=dim.x;
   float kind=dim.z;
+  #ifdef INFRASTRUCTURE
   // Green is the footprint of active street-level bridge strips. Suppress
   // just the approximate aerial deck here, preserving the separate piers.
   if(abs(kind-5.25)<.01&&cut.z>0.&&norm.y>.6){
     vec2 uv=(P.xz-cut.xy)/cut.z+.5;
     if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))&&texture2D(cutMap,uv).g>.35)discard;
   }
+  float dist=length(cameraPosition-P);
+  float close=1.-smoothstep(150.,800.,dist);
+  vec3 color;
+    color=kind>7.5?vec3(.22,.42,.49):kind>6.5?vec3(.16):kind>5.5?vec3(.94,.94,.88):vec3(.60,.605,.585);
+    if(kind<5.51 && close>.0){
+      // Formwork seams, aggregate, rain streaks and salt deposits on viaducts.
+      vec2 plane=abs(norm.y)>.68?P.xz:vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
+      vec2 joints=abs(fract(plane/vec2(2.44,1.22))-.5);
+      vec3 concrete=texture2D(wall,plane*.35).rgb;
+      float weep=texture2D(noiseTex,plane*vec2(.31,.021)).r;
+      float seam=1.-smoothstep(.002,.01+min(.1,dist*.00023),min(joints.x,joints.y));
+      color*=mix(vec3(1.),(.64+.72*concrete)*(.9+.23*weep)*(1.-.16*seam),close);
+      color*=1.-.247*(1.-smoothstep(.1,2.4,P.y));
+    }
+  gl_FragColor=vec4(aerial(lit(color,norm,occult(P,norm))),1.);
+  #else
   float v=variant;
   float style=floor(v*11.);
   vec3 paint=mix(vec3(.87,.81,.675),vec3(1.,1.,.965),v);
@@ -824,7 +888,11 @@ void main(){
   if(curtainWall)trim=mix(vec3(.091,.268,.407),vec3(.183,.209,.214),materialSeed);
   vec3 color=paint;
   float dist=length(cameraPosition-P);
+  #ifdef DISTANT
+  const float close=0.;
+  #else
   float close=1.-smoothstep(150.,800.,dist);
+  #endif
   vec3 reflections=vec3(0.);
   float glassAmount=0.;
   if(kind<4.){
@@ -839,19 +907,7 @@ void main(){
   float shadow=occult(P,norm);
   float glow=0.;
   vec3 transmitted=vec3(0.);
-  if(kind>4.){
-    color=kind>7.5?vec3(.22,.42,.49):kind>6.5?vec3(.16):kind>5.5?vec3(.94,.94,.88):vec3(.60,.605,.585);
-    if(kind<5.51 && close>.0){
-      // Formwork seams, aggregate, rain streaks and salt deposits on viaducts.
-      vec2 plane=abs(norm.y)>.68?P.xz:vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
-      vec2 joints=abs(fract(plane/vec2(2.44,1.22))-.5);
-      vec3 concrete=texture2D(wall,plane*.35).rgb;
-      float weep=texture2D(noiseTex,plane*vec2(.31,.021)).r;
-      float seam=1.-smoothstep(.002,.01+min(.1,dist*.00023),min(joints.x,joints.y));
-      color*=mix(vec3(1.),(.64+.72*concrete)*(.9+.23*weep)*(1.-.16*seam),close);
-      color*=1.-.247*(1.-smoothstep(.1,2.4,P.y));
-    }
-  }else if(abs(norm.y)>.72){
+  if(abs(norm.y)>.72){
     bool clay=kind>2.5||varanda&&profile==4.&&v<.44||!shed&&!laje&&(h<13.||oldQuarter)&&v<(profile==6.||profile==7.?.76:.53)&&kind<1.5;
     bool metal=shed||(!laje&&!clay&&(kind>1.5||v>.85));
     vec2 roofGrid=(materialSeed<.5?P.xz:P.zx);
@@ -1171,7 +1227,7 @@ void main(){
       vec3 facadeNormal=normalize(norm+vec3(norm.z,0.,-norm.x)*(.009*(room-.5)+.002*sin(8.*coords.x)));
       vec3 refl=reflect(ray,facadeNormal);
       float grazing=max(0.,1.-facing);grazing*=grazing*grazing;
-      reflections=skySample(refl)*mix(.119,.53,smoothstep(-.12,.256,refl.y));
+      reflections=streetReflection(refl,facadeNormal,dist,skySample(refl))*mix(.119,.53,smoothstep(-.12,.256,refl.y));
       reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
       float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*day*(1.-weather.x);
       }
@@ -1181,10 +1237,15 @@ void main(){
       }
     }
   }
-  color=lit(color,norm,shadow)+vec3(.085,.081,.065)*day*smoothstep(.0,12.,h);
+  vec4 lightField=radialLight(P);
+  // Suppress ground-level contact shading on roofs and higher floors.
+  lightField.ba*=1.-smoothstep(2.,11.,dim.y);
+  color=surfaceLight(color,norm,shadow,lightField);
+  color+=vec3(.055,.053,.047)*day*smoothstep(.0,12.,h)*(1.-lightField.a);
   color+=(reflections*day+transmitted)*glassAmount;
   color+=glow*mix(vec3(1.34,.845,.465),vec3(.848,.984,1.122),step(.72,materialSeed));
   gl_FragColor=vec4(aerial(color),1.);
+  #endif
 }`
 export const ocean =
   atmosphere +

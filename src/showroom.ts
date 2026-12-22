@@ -282,10 +282,11 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
   float edge=pow(1.-facing,4.);
   vec3 reflected=reflect(eyeRay,normal);
   vec3 glass=mix(vec3(.136,.176,.177),skySample(reflected),smoothstep(-.13,.35,reflected.y));
+  glass=streetReflection(reflected,normal,dist,glass);
   float smudge=textureLod(noiseTex,uv*size*.31,lod).a;
   color*=.59+.41*smoothstep(0.,.096,lip);
   color*=mix(lamp,vec3(1.),.6+.25*day);
-  color=mix(color,glass*(.21+.79*day),.051+.76*edge+.034*smudge);
+  color=mix(color,glass*(.21+.79*day),.056+.76*edge+.034*smudge+.067*day);
   return color+vec3(.024,.031,.029)*(.46+smudge);
 }
 #endif

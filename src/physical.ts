@@ -699,13 +699,15 @@ void main(){
   // Negative material codes are tunnel paving. Keep ambient and local
   // lights without sunlight leaking through the mountain.
   float shadow=tag.x<0.?0.:occult(P,norm);
-  vec3 lux=radialLight(P);
+  vec4 lux=radialLight(P);
   vec3 result=surfaceLight(col,norm,shadow,lux)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
     vec3 ref=reflect(dir,norm);
     float grazing=max(0.,1.-abs(dot(dir,norm)));grazing*=grazing;
-    vec3 skyValue=skySample(ref);
+    // Nearby paint and glass see less sky inside a city block.
+    vec3 skyValue=skySample(ref)*(1.-lux.a*.35*(1.-smoothstep(.0,.73,ref.y)));
+    if(enamel>.3)skyValue=streetReflection(ref,norm,d,skyValue);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
     if(k<1.5){
@@ -715,13 +717,13 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
-    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*vec3(.33,.279,.214);
+    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*shadow*vec3(.33,.279,.214);
   }
   #else
   if(norm.y>.4){
     vec2 roadUV=P.xz;
     float dusk=afterDark();
-    result+=dusk*lampColor(lux)*.147;
+    result+=dusk*lampColor(lux.rgb)*.147;
     if(wet>.01){
       vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
       float textureMask=texture2D(noiseTex,roadUV*.245).b;
@@ -729,7 +731,7 @@ void main(){
       float align=smoothstep(.002,.66,abs(dot(-dir,norm)));
       float fresnel=((1.-align)*.29+.082+standing*.29)*(.68+.32*standing);
       vec3 ref=reflect(dir,norm);
-      vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49);
+      vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49)*(1.-lux.a*.52);
       float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
       if(weight>.001){
         vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
@@ -741,7 +743,7 @@ void main(){
       }
       result*=1.-.42*wet;
       result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
-      result+=wet*lampColor(lux)*(.08+standing*.21)*dusk;
+      result+=wet*lampColor(lux.rgb)*(.08+standing*.21)*dusk;
       if(weather.z>.1&&d<21.&&standing>.01){
         vec2 u=P.xz*2.3;
         vec3 seed=textureLod(noiseTex,(floor(u)+.5)/512.,0.).rgb;
@@ -749,7 +751,7 @@ void main(){
         vec2 center=.32+.36*fract(seed.rg*47.);
         float fall=length(fract(u)-center)-phase*.31;
         float ripple=(1.-smoothstep(.005,.045,abs(fall)))*(1.-phase)*standing*(1.-smoothstep(4.,21.,d));
-        result+=ripple*(.064+.152*day+.34*dusk*lampColor(lux));
+        result+=ripple*(.064+.152*day+.34*dusk*lampColor(lux.rgb));
       }
     }
   }

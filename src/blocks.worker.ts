@@ -18,6 +18,7 @@ type BlocksChunk = {
   ix: Uint16Array | Uint32Array
   band: number
   bounds: number[]
+  spans: Int32Array
 }
 type BlocksReply =
   | { id: number; threshold: number; ceiling: number; chunks: BlocksChunk[] }
@@ -60,7 +61,14 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
   let at = 0
   const bins = new Map<
     number,
-    { band: number; bounds: number[]; axes: number[]; points: number[]; indices: number[]; uv: number[] }
+    {
+      band: number
+      bounds: number[]
+      axes: number[]
+      points: number[]
+      pages: { indices: number[]; box: number[] }[]
+      uv: number[]
+    }
   >()
 
   // Records arrive sorted by descending height (scripts/buildings.py), so
@@ -74,8 +82,8 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
       type = category & 3,
       profile = category >> 2
     if (h < threshold * 10) break
-    // One dedicated stadium shell replaces this surveyed extrusion at every LOD.
-    // Keep its ring in the collision survey, including the open pitch.
+    // Bespoke models replace selected survey shells at every LOD.
+    // For Maracanã keep the collision ring, including the open pitch.
     // The signature (tile 470 = 30_11, ring count, base, height, first
     // points) must be re-derived whenever the IPP survey tile is rebuilt,
     // or the surveyed shell reappears inside maracana.ts's stadium.
@@ -108,12 +116,22 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
         bounds: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
         axes: [],
         points: [],
-        indices: [],
+        pages: [],
         uv: [],
       })
-    const { points, indices, uv, axes, bounds } = bins.get(cell)!
-    bounds[1] = Math.min(bounds[1], base - 32)
-    bounds[4] = Math.max(bounds[4], base + h)
+    // Keep the same GPU buffers and one draw per chunk. Group only the indices
+    // by a 4x4 Morton grid so opposite edges of the chunk can be trimmed
+    // independently. A roof and every wall of a parcel always travel together.
+    const { points, pages, uv, axes } = bins.get(cell)!
+    const col = Math.floor((src[at + 1] * 4) / size) & 3
+    const row = Math.floor((src[at + 2] * 4) / size) & 3
+    const key = (col & 1) | ((row & 1) << 1) | ((col & 2) << 1) | ((row & 2) << 2)
+    const { indices, box } = (pages[key] ??= {
+      indices: [],
+      box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity],
+    })
+    box[1] = Math.min(box[1], base - 32)
+    box[4] = Math.max(box[4], base + h)
     const start = points.length / 3
     const outline: number[] = [],
       holes: number[] = []
@@ -125,10 +143,10 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
         const x = src[at++],
           z = src[at++]
         outline.push(x, z)
-        bounds[0] = Math.min(bounds[0], x)
-        bounds[2] = Math.min(bounds[2], z)
-        bounds[3] = Math.max(bounds[3], x)
-        bounds[5] = Math.max(bounds[5], z)
+        box[0] = Math.min(box[0], x)
+        box[2] = Math.min(box[2], z)
+        box[3] = Math.max(box[3], x)
+        box[5] = Math.max(box[5], z)
         const next = p == count - 1 ? first : at
         const sx = src[next],
           sz = src[next + 1]
@@ -173,13 +191,30 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
   }
   const transfers: ArrayBuffer[] = []
   const chunks: BlocksChunk[] = []
-  for (const { points, indices, uv, axes, band, bounds } of bins.values()) {
+  for (const { points, pages, uv, axes, band, bounds } of bins.values()) {
     const axis = new Int16Array(axes),
       p = new Int16Array(points),
       u = new Int16Array(uv)
-    const ix = points.length < 196600 ? new Uint16Array(indices) : new Uint32Array(indices)
-    chunks.push({ axis, p, u, ix, band, bounds })
-    transfers.push(axis.buffer, p.buffer, u.buffer, ix.buffer)
+    const live = pages.filter(Boolean)
+    const count = live.reduce((sum, page) => sum + page.indices.length, 0)
+    const ix = points.length < 196600 ? new Uint16Array(count) : new Uint32Array(count)
+    const spans = new Int32Array(live.length > 1 && count >= 360 ? 7 * live.length : 0)
+    let cursor = 0
+    for (let i = 0; i < live.length; i++) {
+      const { indices, box } = live[i]
+      ix.set(indices, cursor)
+      cursor += indices.length
+      for (let k = 0; k < 3; k++) {
+        bounds[k] = Math.min(bounds[k], box[k])
+        bounds[k + 3] = Math.max(bounds[k + 3], box[k + 3])
+      }
+      if (spans.length) {
+        spans[7 * i] = cursor
+        spans.set(box, 7 * i + 1)
+      }
+    }
+    chunks.push({ axis, p, u, ix, band, bounds, spans })
+    transfers.push(axis.buffer, p.buffer, u.buffer, ix.buffer, spans.buffer)
   }
   post({ id, threshold, ceiling, chunks }, transfers)
 }

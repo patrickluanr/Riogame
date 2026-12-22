@@ -177,6 +177,9 @@ function target(width: number, height: number, samples: number, depth: boolean) 
   const rt = new T.WebGLRenderTarget(width, height, {
     samples,
     depthBuffer: depth,
+    // Presentation only reads colour. Retain the multisample depth attachment
+    // for water-only draws without copying it into the resolved framebuffer.
+    resolveDepthBuffer: false,
     stencilBuffer: false,
   })
   rt.texture.minFilter = T.LinearFilter
@@ -204,7 +207,9 @@ export class FsrPipeline {
   private outputWidth = 0
   private outputHeight = 0
 
-  constructor(readonly enabled: boolean, samples: number) {
+  readonly enabled: boolean
+  constructor(enabled: boolean, samples: number) {
+    this.enabled = enabled
     this.samples = samples
     this.sceneTarget = target(2, 2, this.samples, true)
     const geometry = new T.BufferGeometry()
