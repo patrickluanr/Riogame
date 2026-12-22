@@ -17,14 +17,24 @@ Architecture: [architecture.md](architecture.md). Shaders:
    presented as a feature is the most common failure mode in this repo's
    history (`src/walkGraph.ts` A* routing is still not agent-live; only its
    signal/gap helpers are).
-3. **Determinism is a feature.** No `Math.random` for world content, no
-   wall-clock budgets deciding *what* spawns (slice counts, not
-   `performance.now()`), seeded hashes for variation. Streamed rebuilds must
-   be identical.
-4. **Docs in the same change.** Module table, repo map, uniform registry,
+3. **Determinism is a feature.** No `Math.random` for world content,
+   seeded hashes for variation; streamed rebuilds must be identical.
+   That binds world *content*, not device *load*: quality tiers may
+   adapt density/effects to the hardware (see architecture.md), as long
+   as the city itself doesn't change between devices.
+4. **Fill data holes procedurally.** Real data first, extrapolation from
+   real anchors second, curated invention last (favelas are the canonical
+   case) — seeded, Rio-plausible, labelled as invented, never passed off
+   as surveyed. A data hole is not a licence to ship a city hole. Full
+   hierarchy: [data-pipeline.md](data-pipeline.md) § Procedural completion.
+5. **Post FX is allowed.** Composer/HDR/ACES/bloom/SSAO are welcome via
+   the grade-once migration in [shaders.md](shaders.md); what is banned
+   is double-grading or flipping renderer flags and hoping raw
+   ShaderMaterials notice.
+6. **Docs in the same change.** Module table, repo map, uniform registry,
    README limits. `npm run check:docs` enforces links/paths/module coverage;
    it cannot enforce truth — that is on you.
-5. **Mark unverified as unverified.** SwiftShader proves geometry/interaction,
+7. **Mark unverified as unverified.** SwiftShader proves geometry/interaction,
    never GPU perf, thermals, touch feel, or audio quality. Real-device items
    stay listed as open until a human checks on hardware.
 
@@ -167,7 +177,9 @@ render after the first break — that is the shader-discard failure mode.
 | Density 0 cleared crowd, restore never respawned stationary | `src/pedestrians.ts` | Cap changes must trigger refresh, not only movement |
 | Save overwritten by pause autosave; mute two sources of truth | `src/ui.ts`, `src/audio.ts` | One owner per state; manual save only |
 | Child pedestrians | `src/pedestrians.ts` | Adult-only spawn for every member; retain defensive interaction age gate |
-| Wall-clock refresh budget broke determinism | `src/pedestrians.ts` | Slice-count budgets; admit distance recheck |
+| Wall-clock refresh budget broke determinism | `src/pedestrians.ts` | Content generation seeded/slice-count; device load may adapt via quality tiers |
+| Missing source data shipped as a visible hole (bald favela hillside, missing alleys) | data layers | Procedural completion hierarchy: real > extrapolated > curated invention, labelled |
+| Post FX double-graded (composer grade over `aerial()` grade) | `src/shaders.ts` | Grade exactly once; final pass owns it after migration, reflections never grade |
 | Traffic yield braking for sidewalk walkers | `src/traffic.ts` | Yield only crossing/entering-carriageway pedestrians |
 | Near-miss routed as crash (30 m flee radius) | `src/world.ts` | Separate startle channel, small radius |
 | Docs claiming unwired systems as live | `README.md` | Caveat in docs until wired; reviewers check claims |

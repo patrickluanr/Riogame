@@ -24,8 +24,9 @@ from scratch; the pitfalls section below lists traps that already bit us.
 | Driving/walking/camera | `src/ground.ts`, `src/navigation.ts` | `src/collision.ts`, `src/vehicle.ts` | controls |
 | Streets/sidewalks/props geometry | `src/streetscape.ts`, `src/paving.ts`, `src/furniture.ts` | `src/surface.ts`, `src/roads.ts`, paving worker | `npm test`, districts, browser |
 | Buildings/terrain streaming | `src/city.ts`, workers | `src/data.ts`, docs/data-pipeline.md | `npm test`, districts |
-| Shading/sky/water/grade | `src/shaders.ts`, `src/physical.ts` | docs/shaders.md uniform registry | browser screenshots |
-| Performance/frame cost | `src/perf.ts`, `src/world.ts`, `src/resolution.ts`, `src/fsr.ts` | Fixed 1× policy (below); `?perf` overlay; SwiftShader is never perf evidence | build sizes, real device |
+| Shading/sky/water/grade/post-FX | `src/shaders.ts`, `src/physical.ts`, `src/fsr.ts`, `src/world.ts` passes | docs/shaders.md uniform registry; colour-pipeline rules below | browser A/B screenshots, `?perf` |
+| Performance/frame cost | `src/perf.ts`, `src/world.ts`, `src/resolution.ts`, `src/fsr.ts` | Fixed 1× + quality tiers (below); `?perf` overlay; SwiftShader is never perf evidence | build sizes, real device |
+| Missing/faulty map data, procedural fill | `scripts/`, `src/typology.ts`, `src/pracas.ts`, street-layer modules | Data policy (below); docs/data-pipeline.md; DATA.md provenance | districts, browser screenshots of the filled area |
 | Deployment/base path/cache | `src/data.ts`, `src/main.ts` | docs/testing-deployment.md | `npm run build:pages`, basepath suite |
 | Public API | `src/game.ts` | README API section | `npm test`, browser console |
 
@@ -36,6 +37,11 @@ Three.js + WebGL 2, strict TypeScript, Vite, no backend and no remote tile
 service. Terrain, ~2.28M surveyed building roof polygons, streets, names,
 materials and fonts are bundled under `public/` (~251 MB) and streamed by tile.
 Custom `ShaderMaterial`s everywhere; almost no stock Three.js materials.
+The world is **procedural on top of real geography**: surveyed/mapped data
+anchors it, and where that data is missing, faulty or too coarse the game
+repairs, extrapolates or invents plausible Rio detail (see Data policy).
+Empty, broken or obviously fake beats nothing only when invention would be
+worse — which is rare; a believable street beats a hole in the map.
 
 ## Commands (Node 24, npm; run from repo root)
 
@@ -126,23 +132,104 @@ Every module, one line each: docs/architecture.md.
 - Building geometry is scaled ×0.1 at draw time (decimetre records); do not
   "fix" coordinates in the data to metres.
 
+## Data policy: real first, then extrapolate, then invent — never leave holes
+
+This project must stay procedural and geographically honest, but real data
+is incomplete: OSM coverage is uneven, surveyed footprints age, interiors,
+alleys, stairs, informal housing, shopfronts, vegetation and street
+furniture are patchy or absent. **Missing/faulty data is not a reason to
+ship emptiness, floating geometry, dead streets or missing neighbourhoods.**
+Fill the gap at the highest tier available:
+
+1. **Real, accurate data wins.** Surveyed footprints, mapped roads/names,
+   measured terrain, documented landmarks. Never override, move or
+   "improve" good data with invention; if sources conflict, prefer the
+   more recent/surveyed one and note the conflict.
+2. **Repair and extrapolate.** Fix faulty records (broken rings, wrong
+   heights, disconnected ways) and infer missing values from neighbours,
+   the same street/block, building typology, land use, terrain, district
+   statistics and known Rio patterns — e.g. heights from adjacent
+   footprints, sidewalk/furniture from street class, vegetation from
+   slope/land cover, shop kinds from the surrounding mix.
+3. **Curated procedural invention.** When no extrapolation is available,
+   make it up — deliberately, in the best curated way possible: seeded,
+   typology-driven generation that looks like what Rio would actually
+   have there. Favelas are the canonical case: alleys (becos), stairways,
+   stacked self-built housing, water tanks, wiring and small commerce are
+   hard to map and largely absent from source data, so inventing them
+   procedurally is expected and correct, not a fallback to apologise for.
+   Same for interiors behind glass, courtyards, beach furniture, market
+   stalls, church/school yards and other unmapped everyday detail.
+
+Rules for tiers 2–3, all mandatory:
+
+- **Deterministic:** seeded `rng`/hash only (see Determinism invariant);
+  the same tile rebuilds identically on every device and visit.
+- **Labelled provenance:** code, generator comments and docs/DATA.md must
+  say what is surveyed, repaired, extrapolated or invented, and from what
+  evidence/typology. Invented data is never presented — in UI, docs or
+  commit messages — as surveyed or real. New generators document their
+  inputs, parameters and failure modes in docs/data-pipeline.md.
+- **Plausible, then pretty:** validate against reality — heights, widths,
+  densities, materials and mixes must sit inside ranges observed in
+  comparable real Rio districts (use `references/` photos and mapped
+  neighbours as the check). No generic-city filler, no imported
+  first-world suburbia, no impossible slopes/structures.
+- **Respectful, not stereotyped:** favelas and poorer districts are
+  ordinary neighbourhoods with ordinary life — homes, commerce, churches,
+  football, people going about their day. Never encode crime, danger,
+  decay-as-spectacle or poverty porn; never map skin tone, clothing
+  quality, body type or behaviour to district/income. Invention quality
+  (geometry, materials, care) is the same in Alemão as in Leblon.
+- **Gameplay-safe:** invented geometry gets collision, walkability and
+  streaming behaviour like real geometry; invented routes must connect
+  (or visibly dead-end), never strand agents or block real roads.
+- **Replaceable:** structure generators so better real data can supersede
+  invention later without code surgery — invention fills gaps, it does
+  not entrench itself against future surveys.
+
 ## Invariants (breaking these breaks the game silently)
 
-- **Determinism:** no `Math.random` for world content (currently zero uses in
-  `src/`). Use seeded `rng(seed)` in `src/roads.ts` (Park–Miller) or integer
-  hash styles, so streamed rebuilds are identical.
+- **Determinism of content, not of load:** no `Math.random` for world
+  content (currently zero uses in `src/`). Use seeded `rng(seed)` in
+  `src/roads.ts` (Park–Miller) or integer hash styles, so streamed
+  rebuilds — including extrapolated/invented detail — are identical.
+  How much of that content a device simulates/renders at once (agent
+  counts, shadow size, reflection cadence) is a quality-tier decision
+  and may adapt to the device; *what exists* may not.
 - **Strict TS, no `any`:** `tsconfig.json` is `strict`; keep `tsc --noEmit`
   clean and do not introduce `any` casts.
-- **Display-referred colour:** no ACES/renderer tone mapping, no
-  `EffectComposer`, no sRGB output conversion. Raw `ShaderMaterial`s ignore
-  renderer tone mapping anyway; the palette is authored display-referred and
-  the single tone grade is `grade()` inside `aerial()` in `src/shaders.ts`
-  (see docs/shaders.md). The scene renders into a retained MSAA target
-  (`src/fsr.ts`) presented with a 1:1 blit at fixed 1×; the default
-  framebuffer keeps `antialias: false` and
+- **Colour pipeline — post-FX is allowed, double-grading is not.** Current
+  implementation (not an invariant): palette authored display-referred,
+  single tone grade `grade()` inside `aerial()` in `src/shaders.ts`,
+  scene rendered into a retained MSAA target (`src/fsr.ts`) and presented
+  with a 1:1 blit at fixed 1×. Evolving this is welcome: `EffectComposer`,
+  HDR render targets, ACES/filmic tone mapping, sRGB output, bloom, SSAO,
+  depth of field, vignette/grain and similar post-FX may be added when
+  they make Rio look more like Rio. Rules for any such change:
+  (a) exactly one tone grade in the chain — if a composer/ACES stage
+  grades, `grade()` in `aerial()` must be removed, bypassed or reduced to
+  the atmospheric blend only; never grade twice;
+  (b) know which space each stage works in (linear HDR vs display) and
+  convert once, explicitly — raw `ShaderMaterial`s ignore renderer tone
+  mapping/colour space, so every custom shader's output space must be
+  stated in docs/shaders.md;
+  (c) reflections/mirror/wet/shadow auxiliary passes must not be graded
+  as if they were the final image (grade once, at present);
+  (d) perf budget stated up front and measured with `?perf` on a real
+  device — post passes are fragment cost at fixed 1×, and lower quality
+  tiers may reduce/disable them (see Performance notes);
+  (e) A/B screenshots (same camera/time/weather, before/after, day +
+  night + rain) in the PR/report; a post chain that only looks good at
+  noon is not done;
+  (f) graceful fallback: if the chain fails (context loss, unsupported
+  float targets), fall back to the direct present path, never a black
+  screen.
+  The default framebuffer keeps `antialias: false` and
   `preserveDrawingBuffer: false` (`src/world.ts`) — the retained target's
   colour+depth is what water-only frames redraw over. Do not re-enable
-  preserve/MSAA on the canvas.
+  preserve/MSAA on the canvas; MSAA belongs on the scene target and is a
+  quality-tier knob there.
 - **Fixed 1× resolution:** render and canvas are one pixel per CSS pixel
   by default, regardless of DPR, touch, window size or frame cadence. No
   dynamic scaling, no megapixel cap, no DPR-triggered reallocations.
@@ -184,6 +271,10 @@ Every module, one line each: docs/architecture.md.
   clamping out-of-range neighbouring-strip crossings creates phantom
   crossings — drop out-of-range entries, never clamp. Convert explicitly
   at the boundary and name variables `localStation`/`globalStation`.
+  Preferred long-term fix: branded types (`type LocalStation = number &
+  { readonly __station: 'local' }`, likewise `GlobalStation`) so mixing
+  them is a compile error, not a naming convention — adopt incrementally
+  in new/touched code rather than a flag-day rewrite.
 - **Signal phase:** pedestrians cross a road during that road's vehicle
   red. Use `pedSignal`/`gapAcceptable` from `src/walkGraph.ts`; do not
   reimplement phase math (the first live version was inverted).
@@ -201,22 +292,34 @@ Every module, one line each: docs/architecture.md.
   after each tile swap;
   a broken prop must lose BOTH its visual and its hitbox, across swaps
   and until repair.
-- **Determinism vs wall clock:** refresh/spawn budgets must be slice
-  counts, not `performance.now()` budgets, or different devices admit
-  different agents. Stimulus timestamps are session timing, not world
-  content — keep that boundary.
+- **Determinism vs wall clock:** world *content* (what spawns where, with
+  what identity) must be seeded/slice-count based so rebuilds match.
+  Load *pacing* (how much integration/upload work lands per frame, how
+  many agents a weak device simulates) may use wall-clock budgets and
+  quality tiers — a slow phone admitting fewer pedestrians is correct
+  behaviour, a slow phone inventing different streets is not. Stimulus
+  timestamps are session timing, not world content — keep that boundary.
 - **Settings single source of truth:** mute/volumes/language live in the
   settings store; the M key routes through it. A second toggle path
   desyncs checkbox, engine and persistence.
 - **Audio singleton:** flight and ground share one `sharedAudio` engine.
   Constructing a second `FlightAudio` double-toggles mute and splits buses.
 - **Approval batching (shipping):** finish and verify everything locally
-  first, then GitHub writes back-to-back in grouped `push_files` batches
-  (~55 KB JSON each; larger payloads hit argument limits), binaries via
-  one web upload per folder, one approval each for branch/PR/merge.
-  Never per-file commits. Merge only on explicit user approval —
-  implementation approval is not merge approval. The GitHub App cannot
-  write workflow files; disclose that instead of promising CI changes.
+  first, state the expected approval count up front, then GitHub writes
+  back-to-back: branch (1) + **one snapshot push** of all changed text
+  files via `/opt/hatch/bin/github push-files` with a NUL-delimited
+  `--paths-file` manifest outside the source dir (1; up to 2,000 files /
+  16 MiB UTF-8) + PR (1) + merge (1, only on explicit user approval —
+  implementation approval is not merge approval). Never assemble local
+  file contents into JSON `push_files` batches and never per-file
+  commits; both caused approval fatigue and are superseded. Binaries
+  (JPG/KTX2) cannot ride the snapshot: one GitHub web upload per
+  destination folder on the working branch, verify branch/folder before
+  committing, compare names/sizes after. Verify the pushed branch is
+  byte-identical to local (`git diff HEAD origin/<branch>` empty) before
+  opening the PR. The GitHub App cannot write workflow files; disclose
+  that instead of promising CI changes (Dependabot workflow PRs are the
+  sanctioned route around it).
 
 ## Working in a swarm (multi-agent changes)
 
@@ -274,11 +377,21 @@ Every module, one line each: docs/architecture.md.
 - WebGL 2 + hardware acceleration required; no server-side code, tokens or
   remote tiles at runtime. Checklist: docs/testing-deployment.md.
 
-## Performance notes (output-preserving by construction)
+## Performance notes (authored top tier, adaptive load)
 
-- Perf changes must not change authored graphics, shader maths, effects
-  or simulation outcomes; the fixed 1× sampling density is the stated
-  policy exception. Prefer removing redundant work: allocation pooling,
+- The authored look is the top quality tier and must not be degraded to
+  make weak devices fast. Below it, **explicit quality tiers are allowed
+  and encouraged**: shadow-map size/cadence, MSAA samples on the scene
+  target, mirror/wet reflection cadence and resolution, post-FX
+  presence/resolution, pedestrian/traffic density and tick rates, LOD
+  distances, texture mip floors. Tier selection may probe the device
+  (GPU, cores, memory, measured frame times) and adapt at runtime with
+  hysteresis; it must be inspectable (`?perf` shows the tier) and
+  overridable (`?quality=` or settings) for A/B. Fixed 1× resolution
+  stays fixed across tiers — tiers change work per pixel and agent load,
+  not sampling density.
+- Within a tier, prefer removing redundant work before cutting features:
+  allocation pooling,
   spatial indexes over quadratic scans, partial buffer uploads, cached
   static queries/gradients/geometries, sliced disposal, bounded upload
   concurrency, parallel fetches, gated shader terms, suppressed no-op
@@ -301,7 +414,10 @@ Every module, one line each: docs/architecture.md.
 2. `npm test` — docs check + types + Node suites (geometry, tiles, rings,
    pedestrians-adjacent pure modules, breakables, settings, barks…).
    Note: live wiring (world/ui/pedestrian behaviour) has no Node coverage;
-   green `npm test` does not prove behaviour.
+   green `npm test` does not prove behaviour. Closing that gap is valued
+   work: extract pure decision logic from `world.ts`/`ui.ts` into tested
+   modules, add telemetry assertions to browser probes, and treat every
+   escaped regression as a missing test to add, not just a bug to fix.
 3. `node --experimental-transform-types tests/controls.js` — controls/LOD/
    flight. Add `tests/districts.js` for streaming/street changes.
 4. `npm run build:pages`, serve `dist/` under `/Riogame/`, then Playwright
