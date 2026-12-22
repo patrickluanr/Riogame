@@ -1135,24 +1135,6 @@ details[open] summary {
   color-scheme: dark;
   touch-action: manipulation;
 }
-.video-field input[type='checkbox'] {
-  justify-self: end;
-  width: 44px;
-  height: 44px;
-  margin: 0;
-  accent-color: var(--signal);
-  touch-action: manipulation;
-}
-.video-range {
-  display: grid;
-  grid-template-columns: minmax(90px, 1fr) 42px;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-}
-.video-range input[type='range'] { width: 100%; min-height: 44px; margin: 0; accent-color: var(--signal); }
-.video-range output { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
-.video-field-off { opacity: .55; }
 .graphics-footer { margin-top: 14px; }
 .graphics-footer button { min-height: 44px; }
 #gfxResume { color: #101011; background: var(--paper); }
