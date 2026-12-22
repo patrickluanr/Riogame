@@ -139,7 +139,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `decks.ts` | Bridge deck profiles from `decks.bin`; station profile lookup shared by physics/AI/rendering. |
 | `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
-| `environment.ts` | Weather presets (`climates`), street-light pool texture + lamp points, rain particles. |
+| `environment.ts` | Weather presets (`climates`), street-light texture coordinates and lamp points, rain particles. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
@@ -175,6 +175,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
 | `showroom.ts` | Shared ray-box intersection, storefront interior GLSL, aperture packing and Ipanema walk start. |
 | `solar.ts` | Rio solar and approximate lunar directions from civil time and date (UTC−3), sky and ground irradiance. |
+| `streetLight.ts` | Bakes lamp, contact, diffuse sky obstruction and local reflection textures in the paving worker. |
 | `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
 | `pracas.ts` | Indexes OSM open spaces. Builds nearby water basins, newsstands, playgrounds, kerb furniture and undergrowth with local clearance checks. |
@@ -188,7 +189,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. Lazy chunk, loaded in parallel with world boot. |
 | `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
-| `visibility.ts` | Conservative angular wall-occlusion test for culling distant packets. |
+| `visibility.ts` | Angular building occlusion and frustum tests trim contiguous index ranges for each camera. |
 | `walkGraph.ts` | Pure sidewalk graph: nodes/edges, A* routing, destination weighting, crossing signal/gap logic. Only the signal-phase (`pedSignal`) and gap-acceptance (`gapAcceptable`) helpers are wired into live pedestrians; graph construction/routing is not yet used by agents. |
 | `world.ts` | Renderer, shared uniforms, sky/sea, frame loop, shadow/reflection/wet passes, weather/time; wires settings, attractor density, pedestrian context/stimuli, traffic obstacles, ambient audio and barks. |
 
@@ -230,9 +231,9 @@ uses wall occlusion and instance packing.
 | Pass | Target | When | Notes |
 | --- | --- | --- | --- |
 | Sun shadow | Depth texture 1536²/2048² | Sun above the horizon outside full rain. Movement beyond 15% of the radius or radius change above 30%, streamed edits throttled to 350 ms | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
-| Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
+| Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror at Y=0 with the street layer hidden. High includes the 32 m skyline band with distant shading. Uses base terrain beyond 1.9 km and disables grading. |
 | Wet-road reflection | ≤640 px wide | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
-| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
+| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Only colour is resolved for presentation. |
 | Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. A post-FX chain (bloom/SSAO/DoF/final grade) may sit between Main and Present — allowed, not yet built; see shaders.md "Post FX / HDR migration path" for the grade-once contract. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
@@ -251,14 +252,19 @@ Four module workers build geometry and return transferable buffers.
 - **Buildings** (City → blocks worker): per tile, records sorted by height;
   request carries `threshold` (goal) and `ceiling` (already resident), worker
   returns only missing height bands (0/8/15/32 m). Decoded tile cache capped
-  at ~42 tiles. Max 2 concurrent requests.
+  at ~42 tiles. Max 2 concurrent requests. Inside each batch the worker
+  groups whole parcels into a Morton-ordered 4×4 grid. The renderer checks
+  exact bounds and skips an invisible prefix and suffix of the index buffer.
+  Interior gaps stay in the draw, preserving one submission per batch.
+  Only the main camera tests nearby wall occlusion. Each view reselects
+  the shader and index range, including reflections and the sun pass.
 - **Terrain** (City → relief worker): fine 5 m tile mesh at tolerance 3/8
   (Delatin) plus decoded heights for ground queries. LRU of 20 decoded tiles.
   Max 3 concurrent. Coarse base geometry from the regional grid is always
   available as fallback.
 - **Streets** (Avenue → paving worker): 384 m radius neighbourhood; refresh
   triggered after 68 m movement, lead-shifted ahead of a moving car. Builds
-  pavement, facades, props, trees, collision and the terrain cut mask
+  pavement, facades, props, trees, collision, local light and roof fields, and the terrain cut mask
   (OffscreenCanvas bitmap when available, else raw cut polygons for the main
   thread to paint). Elevation cache capped at 16 tiles. One request at a
   time; a version counter discards stale replies.
@@ -285,7 +291,7 @@ traffic, flight, ground, audio, UI, perf stats), spatial indexes instead
 of quadratic scans (breakables, paving), partial GPU uploads (populated
 prefixes; static pedestrian/traffic attributes only when a slot's
 occupant/style changes; no pedestrian re-stamp between 30 Hz ticks when
-nothing moved), cached gradients/geometries/static-pose queries,
+nothing moved), cached falloff tables, geometry and static-pose queries,
 time-sliced GPU disposal on cell eviction, at most two concurrent
 colour-tile uploads, parallel cell fetches in the street worker, bulk
 reparenting on neighbourhood swap, integer-power shader terms as

@@ -39,7 +39,7 @@ and provides:
 - `skySample(dir)` / `horizon(dir)` — single weather/illumination model for
   sky, glazing and water reflections. **Ungraded by design** (see below).
 - `radialLight`, `lampColor`, `beams`, `afterDark` — local light texture
-  (`cityLight` R=warm pools, G=cool pools, B=ambient contact shading) and
+  (`cityLight` R=warm pools, G=cool pools, B=contact shading, A=diffuse sky obstruction) and
   coupe head/tail-light beams.
 - `grade(c)` + `aerial(color)` — tone grade and aerial perspective; every
   opaque fragment ends in `gl_FragColor = vec4(aerial(color), 1.)`
@@ -150,6 +150,7 @@ tileColor/streets/atlas` in City).
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
 | `reflecting` | float | 1 inside reflection passes (disables shadow lookup etc.). |
 | `grading` | float | 1 main pass, 0 in reflection passes (see grade design). |
+| `urbanProbe`, `streetReflections` | sampler2D/float | World-aligned roof field and High-quality reflection switch. Uses the same frame as cityLight. |
 | `streetUV`, `cityLight`, `lantern`, `nightDrive` | vec3/sampler/vec4/float | Local light-pool texture frame, car light frame, driving flag. |
 | `cut`, `cutMap`, `fieldFrames` | vec3/sampler/vec4[88] | Terrain cut-mask frame (z=798 m span when active), mask texture, court frames (2 vec4 × 44 courts). |
 | `showRoads`, `imagery` | float | Distant road paint / imagery toggles. |
@@ -321,3 +322,23 @@ animated surface normals and an analytic approximation of the reflected
 canopy, avoiding another scene capture. The plaza treatment lives in the
 terrain shader. Test the landmark variant both with and without
 `USE_INSTANCING` as the wheel cabins share the material.
+
+## Building variants and indirect light
+
+The INFRASTRUCTURE variant alone checks the bridge cut mask and can discard
+fragments. Survey shading has no discard. DISTANT fixes the close-detail
+weight to zero for packets wholly beyond 801 m, past the 800 m fade. It
+also handles the skyline in High water reflections. All variants share
+the same exposure, aerial perspective, shadow comparison and light entries.
+
+A 1024² RGBA8 light field covers 560 m. The alpha channel stores an estimate
+of the cosine-weighted fraction of sky obscured by buildings, computed in
+eight directions. This attenuates diffuse sky light and adds warm wall
+bounce. Sunlight and lamp emission remain independent. Normal bias follows
+the shadow texel footprint and surface angle. The depth epsilon assumes
+the sun camera's 30 m to 18000 m range.
+
+High uses a 256² roof field for short reflected rays within 72 m of the
+camera. Each ray takes at most six samples and stops at 58 m. The static
+roof field supplies the silhouette. Reflected colour and floor bands are
+illustrative. The probe fades to the sky and runs only on the main view.

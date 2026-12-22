@@ -243,3 +243,20 @@ can overlap the model. Inspect the old and new outlines before updating the
 signatures. Run `node --test tests/landmarks.mjs` to check the replacement
 counts and walk the clearance samples. Inspect all six starts from the pause
 menu in daylight and rain, including the transition between plaza and pier.
+
+## Transient rendering data
+
+Building worker `spans` are Int32 records of seven words. Each holds an
+exclusive index end, minimum XYZ and maximum XYZ in tile-local decimetres.
+City offsets X and Z to world decimetres once on receipt. Small batches
+can have an empty span array. These records do not change the survey files.
+
+The street worker scan-converts footprint rings with even-odd fill at
+2.1875 m spacing, including courtyard holes, and uses eave or roof height
+above the terrain datum. The probe stores quarter-metre elevation, high
+byte first in RG, occupancy in B and chamfer clearance in A (four units
+per orthogonal cell). The worker transfers both lighting textures and lamp
+buffers. Avenue stages their GPU uploads and swaps them with the matching
+street geometry. An aborted tile retains the previous fields. Both
+textures use linear filtering, no mipmaps and increasing world Z down the
+grid. See [shader details](shaders.md#building-variants-and-indirect-light).

@@ -36,11 +36,24 @@ test('Incremental skyline and low-rise geometry reproduce a full tile without du
   const build = async (threshold, ceiling) => {
     await self.onmessage({ data: { id: 632, threshold, ceiling } })
     assert(!output.error, output.error)
-    return output.chunks.map(({ p, axis, u, ix, bounds, band }) => {
+    return output.chunks.map(({ p, axis, u, ix, bounds, band, spans }) => {
+      let cursor = 0
+      for (let i = 0; i < spans.length; i += 7) {
+        const end = spans[i]
+        assert(end >= cursor && end <= ix.length && end % 3 === 0)
+        for (; cursor < end; cursor++) {
+          for (let k = 0; k < 3; k++) {
+            const coordinate = p[ix[cursor] * 3 + k]
+            if (coordinate < spans[i + 1 + k] || coordinate > spans[i + 4 + k])
+              assert.fail('subrange bounds cut off a facade or roof')
+          }
+        }
+      }
+      if (spans.length) assert.equal(cursor, ix.length)
       assert(band >= threshold && band < ceiling)
       assert(ix.every((x) => x < p.length / 3))
       assert(p.every((x, i) => x >= bounds[i % 3] && x <= bounds[(i % 3) + 3]))
-      return createHash('sha256').update(p).update(axis).update(u).update(ix).digest('hex')
+      return createHash('sha256').update(p).update(axis).update(u).update(ix).update(spans).digest('hex')
     })
   }
   const full = await build(0, Infinity)

@@ -256,6 +256,8 @@ export class City {
   atlas!: T.Texture
   shared: Record<string, T.IUniform>
   buildingMat: T.ShaderMaterial
+  surveyMat: T.ShaderMaterial
+  distantMat: T.ShaderMaterial
   private buildingSlot: WorkerSlot = { generation: 0, respawns: 0, respawnAfter: 0 }
   private terrainSlot: WorkerSlot = { generation: 0, respawns: 0, respawnAfter: 0 }
   // Respawn discipline, shared with avenue.ts: at most 5 consecutive
@@ -336,13 +338,19 @@ export class City {
   constructor(uniforms: Record<string, T.IUniform>) {
     this.shared = uniforms
     this.root.add(this.blocks)
-    this.buildingMat = new T.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: facade,
-      defines: { BUILDINGS: 1 },
-      uniforms: { ...uniforms },
-      side: T.FrontSide,
-    })
+    // Only the viaduct shader needs to discard pixels under local road
+    // meshes. Survey geometry stays eligible for early depth rejection.
+    const material = (defines: Record<string, number>) =>
+      new T.ShaderMaterial({
+        vertexShader: vertex,
+        fragmentShader: facade,
+        defines: { BUILDINGS: 1, ...defines },
+        uniforms: { ...uniforms },
+        side: T.FrontSide,
+      })
+    this.buildingMat = material({ INFRASTRUCTURE: 1 })
+    this.surveyMat = material({})
+    this.distantMat = material({ DISTANT: 1 })
     this.spawnBuildingWorker()
     this.spawnTerrainWorker()
   }
@@ -392,7 +400,7 @@ export class City {
       // band was evicted (threshold rose past it) or whose group was
       // dropped before its turn is disposed instead of attached.
       let pending = chunks.length
-      for (const { axis, p, u, ix, band, bounds } of chunks) {
+      for (const { axis, p, u, ix, band, bounds, spans } of chunks) {
         const g = new T.BufferGeometry()
         g.setAttribute('position', new T.BufferAttribute(p, 3))
         g.setAttribute('axis', new T.BufferAttribute(axis, 2))
@@ -403,8 +411,18 @@ export class City {
           new T.Vector3(bounds[3], bounds[4], bounds[5]),
         )
         g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
-        const chunk = new T.Mesh(g, this.buildingMat)
+        const chunk = new T.Mesh(g, this.surveyMat)
         chunk.userData.band = band
+        if (spans.length) {
+          // World decimetres. No per-frame transforms or new GPU attributes.
+          for (let k = 0; k < spans.length; k += 7) {
+            spans[k + 1] += c.x * 10
+            spans[k + 3] += c.z * 10
+            spans[k + 4] += c.x * 10
+            spans[k + 6] += c.z * 10
+          }
+          chunk.userData.spans = spans
+        }
         // World bounds = decimetre bounds scaled x0.1, translated to the
         // cell origin; written directly instead of clone+Matrix4+Vector3
         // temporaries per chunk on the reply frame.

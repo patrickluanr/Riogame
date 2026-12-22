@@ -1,3 +1,4 @@
+import { bakeLight } from './streetLight'
 import { footways } from './utilities'
 import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
@@ -190,7 +191,8 @@ async function build(x: number, z: number, cells: CellRef[]) {
   const coastal = g.values.some((h) => h < 0.25)
   while (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
   const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
-  return { g, segments, geo, scene, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
+  const light = bakeLight(x, z, g, scene)
+  return { g, segments, geo, scene, light, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
 }
 export type RoadTile = Awaited<ReturnType<typeof build>>
 self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
@@ -201,6 +203,10 @@ self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef
         ...buffers(tile.geo),
         ...buffers(tile.scene.props),
         ...buffers(tile.scene.facades),
+        tile.light.positions.buffer,
+        tile.light.temperature.buffer,
+        tile.light.pixels.buffer,
+        tile.light.probe.buffer,
         tile.g.values.buffer,
         tile.cuts.buffer,
         ...(tile.bitmap ? [tile.bitmap] : []),

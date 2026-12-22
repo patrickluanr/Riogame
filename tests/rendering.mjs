@@ -1,0 +1,155 @@
+import './bootstrap.mjs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+const { Visibility, trimRanges } = await import('../src/visibility.ts')
+const { bakeLight, lightSpan, lightSize, probeSize } = await import('../src/streetLight.ts')
+const { FsrPipeline } = await import('../src/fsr.ts')
+const { StreetLight } = await import('../src/environment.ts')
+
+test('MSAA keeps depth for water but never requests a second depth image', () => {
+  const p = new FsrPipeline(true, 4)
+  p.resize(960, 576, 960, 576)
+  for (const n of [4, 2, 0, 4]) {
+    p.setMsaa(n)
+    p.invalidate()
+    assert.equal(p.sceneTarget.samples, n)
+    assert.equal(p.sceneTarget.depthBuffer, true)
+    assert.equal(p.sceneTarget.resolveDepthBuffer, false)
+    assert.equal(p.sceneTarget.storeMultisampledDepthBuffer, true)
+  }
+})
+
+test('view clipping skips only fully hidden index ranges, at both ends and between views', () => {
+  const camera = new T.OrthographicCamera(-4, 4, 4, -4, 1, 90)
+  const spans = new Int32Array(
+    [-22, -2, 17, 3, 40].flatMap((x, i) => [(i + 1) * 24, x * 10, -5, -120, x * 10 + 10, 5, -100]),
+  )
+  const range = { start: 0, count: Infinity }
+  for (const [pos, start, count] of [
+    [0, 24, 72],
+    [-22, 0, 24],
+    [40, 96, 24],
+    [11, 0, 0],
+  ]) {
+    camera.position.x = pos
+    camera.updateMatrixWorld()
+    const f = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    assert.equal(trimRanges(spans, range, f), count > 0)
+    if (count > 0) assert.deepEqual(range, { start, count })
+  }
+})
+
+const ring = (x0, z0, x1, z1) => [x0, z0, x1, z0, x1, z1, x0, z1]
+const footprint = (x0, z0, x1, z1, h) => ({
+  x: (x0 + x1) / 2,
+  z: (z0 + z1) / 2,
+  h,
+  y: 0,
+  radius: Math.hypot(x1 - x0, z1 - z0) / 2,
+  v: ring(x0, z0, x1, z1),
+  holes: [],
+})
+test('sector seams respect alleys, landmark collision hulls and rooflines', () => {
+  const vis = new Visibility()
+  const eye = new T.Vector3(0, 2, 0)
+  const avenue = { ready: true, obstacles: [] }
+  const behind = () => vis.hidesBox(-255, 0, -1, -243, 17, 1)
+  function check(...buildings) {
+    avenue.obstacles = buildings
+    vis.prepare(eye, avenue, true)
+    return behind()
+  }
+  const wide = footprint(-32, -10, -20, 10, 20)
+  assert(check(wide))
+  assert(!vis.hidesBox(-255, 0, -1, -243, 295, 1))
+  assert(!vis.hidesBox(-42, 0, -1, -41, 2, 1))
+  assert(!check({ ...wide, landmark: true }))
+  assert(!check(footprint(-32, -10, -20, -0.5, 20), footprint(-32, 0.5, -20, 10, 20)))
+  assert(check({ ...wide, v: [-32, -10, -20, -10, -20, 0.001, -20, 10, -32, 10] }))
+  vis.prepare(eye, avenue, false)
+  assert(!behind())
+})
+
+test('angular bounds include every corner even across axes and the wrap seam', () => {
+  const vis = new Visibility()
+  vis.active = true
+  vis.eye = new T.Vector3()
+  const size = vis.slopes.length
+  for (let i = 0; i < 173; i++) {
+    const a = (i * 2 * Math.PI) / 173
+    const x = 400 * Math.cos(a),
+      z = 400 * Math.sin(a)
+    const rect = [x - 93, -1, z - 25, x + 93, 10, z + 25]
+    for (const u of [x - 93, x + 93])
+      for (const v of [z - 25, z + 25]) {
+        vis.slopes.fill(2)
+        vis.lower.fill(-2)
+        const k = Math.floor((Math.atan2(v, u) * size) / (2 * Math.PI)) & (size - 1)
+        vis.slopes[k] = 0
+        // Force per-sector checks even if a span crosses a whole coarse block.
+        vis.blockSlope.fill(2)
+        vis.blockSlope[Math.floor(k / 32)] = 0
+        vis.blockLower.fill(-2)
+        assert(!vis.hidesBox(...rect))
+      }
+  }
+})
+
+test('local fields respect courtyard holes, heights, lamp temperatures and stable world alignment', () => {
+  const grade = { x: -360, z: -360, n: 145, values: new Float32Array(145 * 145) }
+  const obstacle = footprint(-22, -22, 22, 22, 35)
+  obstacle.holes = [ring(-9, -9, 9, 9)]
+  const scene = {
+    lights: [
+      [0, 9, 0],
+      [37, 8, 0],
+    ],
+    fixed: [[0, 0, 0.38]],
+    windows: [],
+    obstacles: [obstacle],
+  }
+  const first = bakeLight(0, 0, grade, scene)
+  const shifted = bakeLight(69, 2, grade, scene)
+  function at(tile, x, z, map = 'pixels') {
+    const size = map === 'pixels' ? lightSize : probeSize
+    const i = Math.floor(((x - tile.cx) * size) / lightSpan + size / 2)
+    const j = Math.floor(((z - tile.cz) * size) / lightSpan + size / 2)
+    const k = 4 * (j * size + i)
+    return tile[map].slice(k, k + 4)
+  }
+  assert.deepEqual(Array.from(first.temperature), [0, 1])
+  const [warm, cool, wall, shade] = at(first, 0, 0)
+  assert(warm > 200 && cool === 0 && wall > 90 && shade > 135)
+  assert(at(first, 37, 0)[1] > 220)
+  assert.equal(at(first, 94, 0)[3], 0)
+  assert(at(first, 22, 0)[2] > 90)
+  const cellar = at(first, 0, 0, 'probe')
+  assert.equal(cellar[2], 0)
+  assert(cellar[3] > 0)
+  const roof = at(first, 16, 0, 'probe')
+  assert.equal(roof[2], 255)
+  assert.equal((roof[0] * 256 + roof[1]) / 4, 35)
+  assert.equal(roof[3], 0)
+  for (const x of [-26, 0, 11, 17, 37, 55]) {
+    for (const map of ['pixels', 'probe']) assert.deepEqual(at(first, x, 0, map), at(shifted, x, 0, map))
+  }
+  const lamps = new StreetLight({ streetUV: { value: null } })
+  const avenue = { ready: true, root: { visible: true }, city: { changed: false }, light: first }
+  lamps.update(avenue, true)
+  const old = lamps.lamps.geometry
+  assert.deepEqual(lamps.center.toArray(), [0, 0, lightSpan])
+  assert.equal(old.getAttribute('position').count, 2)
+  avenue.ready = false
+  lamps.update(avenue, true)
+  assert.equal(lamps.center.z, 0)
+  assert(!lamps.lamps.visible)
+  avenue.ready = true
+  avenue.light = shifted
+  lamps.update(avenue, false)
+  assert.deepEqual(lamps.center.toArray(), [shifted.cx, shifted.cz, lightSpan])
+  assert(!lamps.lamps.visible)
+  assert.notEqual(lamps.lamps.geometry, old)
+})

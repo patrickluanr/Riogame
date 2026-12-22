@@ -19,7 +19,7 @@ import { StreetLight, rain, climates, type Weather } from './environment'
 import { Pedestrians } from './pedestrians'
 import { Breakables } from './breakables'
 import { marinas } from './marina'
-import { Visibility } from './visibility'
+import { trimRanges, Visibility } from './visibility'
 import { Forest } from './trees'
 import { physical, surfaces } from './physical'
 import { asset, read } from './data'
@@ -50,6 +50,8 @@ export class World {
     weather: { value: new T.Vector3() },
     streetUV: { value: new T.Vector3() },
     cityLight: { value: null as T.Texture | null },
+    urbanProbe: { value: null as T.Texture | null },
+    streetReflections: { value: 1 },
     lantern: { value: new T.Vector4() },
     nightDrive: { value: 0 },
     screenHeight: { value: 720 },
@@ -320,6 +322,8 @@ export class World {
       preset: this.graphics ? graphicsPreset(this.graphics) : undefined,
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
+      trimmedBuildingTriangles: this.trimmedTriangles,
+      distantBuildingPackets: this.distantPackets,
       shadowQuality: this.shadowQuality,
       shadowSize: this.shadowQuality === 'off' ? 0 : this.shadow.width,
       reflectionQuality: this.reflectionQuality,
@@ -717,6 +721,7 @@ export class World {
     this.graphics = g
     if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
       g.reflectionQuality === prev.reflectionQuality) return
+    this.uniforms.streetReflections.value = g.reflectionQuality === 'high' ? 1 : 0
     this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality
@@ -957,7 +962,7 @@ export class World {
     s.translateY(anchor.y - Math.round(anchor.y / texel) * texel)
     s.updateMatrixWorld()
     this.uniforms.sunVP.value.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse)
-    this.uniforms.bias.value = clamp((radius * 2) / this.shadow.width, 0.35, 5.5)
+    this.uniforms.bias.value = Math.min((radius * 2) / this.shadow.width, 5.5)
     this.sky.visible = this.sea.visible = false
     // The moving coupe uses a contact shadow evaluated every frame on the
     // road. Keep it out of the cached sun pass to prevent a stationary ghost.
@@ -1001,7 +1006,8 @@ export class World {
     this.shadowRadius = radius
   }
   private reflection() {
-    this.instances.restore()
+    // The instanced street layers are hidden here. Leave the main view's
+    // packed transforms intact instead of unpacking and uploading them twice.
     this.updateMatrices()
     const { scene, renderer: r, camera: cam, bounce: b } = this
     b.copy(cam)
@@ -1028,7 +1034,9 @@ export class World {
     const rain = this.drops.visible
     this.drops.visible = false
     const prev = this.city.blocks.visible
-    this.city.blocks.visible = false
+    // The high setting captures the surveyed skyline. Keep low bands out
+    // of the sea pass and use the simplified facade shading behind ripples.
+    this.city.blocks.visible = prev && this.reflectionQuality === 'high'
     // The street surface, player and people are entirely above the water
     // plane and occluded from below by terrain. Keep boats and coastline.
     const av = this.pilot.ground.avenue
@@ -1127,6 +1135,8 @@ export class World {
   // for a few frames — never change what is drawn.
   private boundsCache: {
     o: T.Object3D
+    spans?: Int32Array
+    band?: number
     cx: number; cy: number; cz: number
     ex: number; ey: number; ez: number
     minX: number; minY: number; minZ: number
@@ -1134,6 +1144,9 @@ export class World {
   }[] = []
   private boundsAge = Infinity
   private hidden: T.Object3D[] = []
+  private trimmed: T.BufferGeometry[] = []
+  private trimmedTriangles = 0
+  private distantPackets = 0
   private rebuildBounds() {
     this.boundsCache.length = 0
     this.city.root.traverse((o) => {
@@ -1141,6 +1154,8 @@ export class World {
       if (!b) return
       this.boundsCache.push({
         o,
+        spans: o.userData.spans,
+        band: o.userData.band,
         cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, cz: (b.min.z + b.max.z) / 2,
         ex: (b.max.x - b.min.x) / 2, ey: (b.max.y - b.min.y) / 2, ez: (b.max.z - b.min.z) / 2,
         minX: b.min.x, minY: b.min.y, minZ: b.min.z,
@@ -1181,8 +1196,15 @@ export class World {
     hidden.length = 0
     // Bounding spheres are a poor fit for long streets and low, broad tiles.
     // Auxiliary passes use their own frustum. Only the main eye may use wall occlusion.
+    const sea = cam === this.bounce
+    if (main) this.trimmedTriangles = this.distantPackets = 0
     for (const e of this.boundsCache) {
-      if (!e.o.visible) continue
+      if (!e.o.visible || (e.band !== undefined && !this.city.blocks.visible)) continue
+      if (sea && e.band !== undefined && e.band < 32) {
+        e.o.visible = false
+        hidden.push(e.o)
+        continue
+      }
       let outside = false
       for (let i = 0; i < 6; i++) {
         const p = planes[i],
@@ -1201,10 +1223,33 @@ export class World {
       ) {
         e.o.visible = false
         hidden.push(e.o)
+      } else if (e.spans) {
+        const g = (e.o as T.Mesh).geometry
+        if (trimRanges(e.spans, g.drawRange, this.frustum, occluding ? this.occlusion : undefined)) {
+          this.trimmed.push(g)
+          if (main) this.trimmedTriangles += (g.index!.count - g.drawRange.count) / 3
+        } else {
+          if (main) this.trimmedTriangles += g.index!.count / 3
+          e.o.visible = false
+          hidden.push(e.o)
+        }
+      }
+      if (e.band !== undefined && e.o.visible && cam !== this.sunCamera) {
+        // Every point in this box is past the shader's 800 m detail fade.
+        // Re-evaluate for each camera, including the wet-road reflection.
+        const dx = Math.max(0, Math.abs(cam.position.x - e.cx) - e.ex)
+        const dy = Math.max(0, Math.abs(cam.position.y - e.cy) - e.ey)
+        const dz = Math.max(0, Math.abs(cam.position.z - e.cz) - e.ez)
+        const far = sea || dx * dx + dy * dy + dz * dz > 801 * 801
+        const mesh = e.o as T.Mesh
+        mesh.material = far ? this.city.distantMat : this.city.surveyMat
+        if (main && far) this.distantPackets++
       }
     }
   }
   private restoreBounds() {
+    for (const g of this.trimmed) g.setDrawRange(0, Infinity)
+    this.trimmed.length = 0
     for (const o of this.hidden) o.visible = true
     this.hidden.length = 0
   }
