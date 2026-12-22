@@ -27,7 +27,7 @@ import type { World } from './world'
 import { climates, type Weather } from './environment'
 import { sharedAudio } from './audio'
 import { BARK_COOLDOWN_MS } from './barks'
-import { clearSave, savePersistenceBlocked } from './settings'
+import { applyPreset, clearSave, savePersistenceBlocked, type GraphicsPreset, type GraphicsSettings, type QualityLevel } from './settings'
 
 const el = (id: string) => document.getElementById(id)!
 const icon = (node: IconNode) => createElement(node, { 'aria-hidden': 'true' }).outerHTML
@@ -88,7 +88,15 @@ export function interfaceFor(w: World) {
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
- </div> <div class="conditions settings"><h2>Settings</h2><div class="settings-grid">
+ </div> <div class="conditions graphics"><h2>Graphics</h2>
+ <div class="preset-row" role="group" aria-label="Graphics preset">${['low','medium','high','ultra','custom'].map((v)=>`<button data-preset="${v}" aria-pressed="false">${v}</button>`).join('')}</div>
+ <div class="settings-grid graphics-grid">
+ <label class="check"><input id="gfxPostFx" type="checkbox"> Post FX</label>
+ <label>Anti-aliasing (MSAA) <select id="gfxMsaa" aria-label="MSAA samples"><option value="0">Off</option><option value="2">2×</option><option value="4">4×</option></select></label>
+ <label>Shadows <select id="gfxShadow" aria-label="Shadow quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+ <label>Reflections <select id="gfxReflection" aria-label="Reflection quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+ ${[['Bloom','gfxBloom',0,1,0.01],['Vignette','gfxVignette',0,1,0.01],['Film grain','gfxGrain',0,1,0.01],['Chromatic aberration','gfxCa',0,1,0.01],['Sharpen','gfxSharpen',0,1,0.01],['Exposure','gfxExposure',0.5,1.5,0.01],['Saturation','gfxSaturation',0,2,0.01],['Contrast','gfxContrast',0.5,1.5,0.01]].map(([label,id,min,max,step])=>`<label>${label} <span class="gfx-value" id="${id}Value"></span><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"></label>`).join('')}
+ </div></div> <div class="conditions settings"><h2>Settings</h2><div class="settings-grid">
  <label>Pedestrians <input id="setDensity" type="range" min="0" max="2" step="0.1" aria-label="Pedestrian density"></label>
  <label>Traffic <input id="setTraffic" type="range" min="0" max="2" step="0.1" aria-label="Traffic density"></label>
  <label>Master volume <input id="setMaster" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
@@ -372,6 +380,56 @@ export function interfaceFor(w: World) {
   const language = el('setLanguage') as HTMLSelectElement
   language.value = store.settings.language
   language.onchange = () => store.update({ language: language.value })
+
+  // Graphics menu: preset segmented control + post-FX sliders, live via
+  // the settings store. Any individual change re-derives the preset label
+  // in mergeSettings (exact match keeps its name, otherwise Custom).
+  const gfxSliders = [
+    ['gfxBloom', 'bloom'], ['gfxVignette', 'vignette'], ['gfxGrain', 'grain'],
+    ['gfxCa', 'chromaticAberration'], ['gfxSharpen', 'sharpen'],
+    ['gfxExposure', 'exposure'], ['gfxSaturation', 'saturation'], ['gfxContrast', 'contrast'],
+  ] as const
+  const gfxPaint = () => {
+    const gfx = store.settings.graphics
+    document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+      const active = btn.dataset.preset === gfx.preset
+      btn.setAttribute('aria-pressed', String(active))
+      btn.classList.toggle('active', active)
+      btn.disabled = btn.dataset.preset === 'custom'
+    })
+    ;(el('gfxPostFx') as HTMLInputElement).checked = gfx.postFx
+    ;(el('gfxMsaa') as HTMLSelectElement).value = String(gfx.msaa)
+    ;(el('gfxShadow') as HTMLSelectElement).value = gfx.shadowQuality
+    ;(el('gfxReflection') as HTMLSelectElement).value = gfx.reflectionQuality
+    for (const [id, key] of gfxSliders) {
+      const input = el(id) as HTMLInputElement
+      if (document.activeElement !== input) input.value = String(gfx[key])
+      el(id + 'Value').textContent = Math.round(gfx[key] * 100) + '%'
+    }
+    document.querySelector('.graphics-grid')?.classList.toggle('postfx-off', !gfx.postFx)
+  }
+  const gfxUpdate = (patch: Partial<GraphicsSettings>) =>
+    store.update({ graphics: { ...store.settings.graphics, ...patch } })
+  document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const preset = btn.dataset.preset as GraphicsPreset
+      if (preset !== 'custom')
+        store.update({ graphics: applyPreset(store.settings, preset).graphics })
+    }
+  })
+  ;(el('gfxPostFx') as HTMLInputElement).onchange = (e) =>
+    gfxUpdate({ postFx: (e.target as HTMLInputElement).checked })
+  ;(el('gfxMsaa') as HTMLSelectElement).onchange = (e) =>
+    gfxUpdate({ msaa: +(e.target as HTMLSelectElement).value as GraphicsSettings['msaa'] })
+  ;(el('gfxShadow') as HTMLSelectElement).onchange = (e) =>
+    gfxUpdate({ shadowQuality: (e.target as HTMLSelectElement).value as QualityLevel })
+  ;(el('gfxReflection') as HTMLSelectElement).onchange = (e) =>
+    gfxUpdate({ reflectionQuality: (e.target as HTMLSelectElement).value as QualityLevel })
+  for (const [id, key] of gfxSliders) {
+    const input = el(id) as HTMLInputElement
+    input.oninput = () => gfxUpdate({ [key]: +input.value })
+  }
+  gfxPaint()
   // Mute single source of truth: the M key routes into the store; the
   // store subscription (world applySettings + the sync below) applies it
   // to the engine and the checkbox. No second mute state anywhere.
@@ -390,6 +448,7 @@ export function interfaceFor(w: World) {
     if (motion.value !== next.reducedMotion) motion.value = next.reducedMotion
     if (language.value !== next.language) language.value = next.language
     applyMotionPrefs()
+    gfxPaint()
   })
   // Reconcile a pre-UI M press: before this chunk wired onMuteToggle,
   // the engine toggled mute directly, so its state can differ from the
