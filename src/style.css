@@ -521,6 +521,9 @@ a {
     display: flex;
     gap: 7px;
     bottom: var(--y);
+  }
+  #steer,
+  #pedals {
     align-items: flex-end;
   }
   .walking #steer,
@@ -580,6 +583,8 @@ a {
     background: #0006;
   }
   #stick i {
+    flex: none;
+    pointer-events: none;
     width: 46px;
     height: 46px;
     border-radius: 50%;

@@ -597,7 +597,7 @@ export function interfaceFor(w: World) {
     knob.style.transform = `translate(${dx * scale * 34}px,${dy * scale * 34}px)`
   }
   stick.onpointerdown = (e) => {
-    if (stickPointer !== null) return
+    if (p.paused || stickPointer !== null) return
     try {
       stick.setPointerCapture(e.pointerId)
     } catch {
@@ -608,17 +608,29 @@ export function interfaceFor(w: World) {
     joystick(e)
   }
   stick.onpointermove = joystick
+  function resetStick() {
+    const pointer = stickPointer
+    if (pointer === null) return
+    stickPointer = null
+    stickRect = undefined
+    p.move.setScalar(0)
+    g.keys.delete('ShiftLeft')
+    knob.style.transform = ''
+    if (stick.hasPointerCapture(pointer)) stick.releasePointerCapture(pointer)
+  }
   stick.onlostpointercapture =
     stick.onpointerup =
     stick.onpointercancel =
       (e) => {
-        if (e.pointerId !== stickPointer) return
-        stickPointer = null
-        stickRect = undefined
-        p.move.setScalar(0)
-        g.keys.delete('ShiftLeft')
-        knob.style.transform = ''
+        if (e.pointerId === stickPointer) resetStick()
       }
+  // Rotation/browser chrome can move the fixed HUD during a drag. Discard
+  // the old anchor instead of reading layout on every pointermove.
+  window.addEventListener('resize', resetStick)
+  window.addEventListener('blur', resetStick)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetStick()
+  })
   const localMap = document.createElement('canvas')
   localMap.width = localMap.height = 1024
   let mapped: typeof p.ground.avenue.profiles | undefined
