@@ -92,8 +92,6 @@ uniform mediump float haze;
 uniform mediump vec3 weather;
 uniform highp vec3 streetUV;
 uniform mediump sampler2D cityLight;
-uniform mediump sampler2D streetAoMap;
-uniform highp vec3 streetAoUV;
 uniform highp vec4 lantern;
 uniform mediump float nightDrive;
 mediump vec3 radialLight(highp vec3 pos){
@@ -256,26 +254,10 @@ mediump float cloudShadow(){
   mediump float cover=smoothstep(.545-.22*weather.x,.741-.17*weather.x,textureLod(noiseTex,cloudUV(P,sunDir),.6).r);
   return 1.-.46*cover*fade;
 }
-// Local, baked sky obstruction only. Gate off roofs, distant surfaces
-// and hidden/unavailable street geometry before taking the extra sample.
-mediump float ambientOcclusion(){
-  if(streetAoUV.z<.1||day<.01)return 0.;
-  highp vec3 delta=P-cameraPosition;
-  if(dot(delta,delta)>=83521.)return 0.;
-  mediump float ground=1.-smoothstep(3.,14.,float(abs(P.y-lantern.w)));
-  if(ground<=0.)return 0.;
-  highp vec2 q=(P.xz-streetAoUV.xy)/streetAoUV.z+.5;
-  mediump float rim=float(max(abs(q.x-.5),abs(q.y-.5)));
-  if(rim>=.5)return 0.;
-  return texture2D(streetAoMap,q).r*ground*day*(1.-smoothstep(.4,.5,rim));
-}
 mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec3 lux){
   mediump vec3 sd=vec3(sunDir);
   mediump float facing=clamp(.5+.5*normal.y,.0,1.);
   mediump vec3 light=mix(groundFill,skyFill,facing);
-  // Attenuate the original diffuse ambient fill only; direct sun, light
-  // pools and existing near-surface contact shading are unchanged.
-  light*=1.-ambientOcclusion()*vec3(.38,.43,.49);
   mediump float wrap=clamp((dot(normal,sd)+.058)/1.058,.0,1.);
   if(beamColor.r*wrap*shadow>.001)light+=beamColor*wrap*shadow*cloudShadow();
   light+=vec3(.092,.073,.044)*day*(1.-abs(normal.y));

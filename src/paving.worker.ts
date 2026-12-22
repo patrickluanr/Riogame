@@ -1,4 +1,3 @@
-import { bakeAmbient } from './ambient'
 import { footways } from './utilities'
 import { workerMask } from './streetMask'
 import { decks, profile } from './decks'
@@ -187,12 +186,11 @@ async function build(x: number, z: number, cells: CellRef[]) {
   const pavement = pave(segments, local.items, g, raw)
   const geo = packets(pavement, 104)
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)
-  const ambient = bakeAmbient(x, z, g, scene.obstacles)
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)
   while (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
   const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
-  return { g, segments, geo, scene, ambient, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
+  return { g, segments, geo, scene, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
 }
 export type RoadTile = Awaited<ReturnType<typeof build>>
 self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef[] } }) => {
@@ -204,7 +202,6 @@ self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef
         ...buffers(tile.scene.props),
         ...buffers(tile.scene.facades),
         tile.g.values.buffer,
-        tile.ambient.pixels.buffer,
         tile.cuts.buffer,
         ...(tile.bitmap ? [tile.bitmap] : []),
       ],
