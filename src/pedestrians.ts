@@ -1,3 +1,4 @@
+import { pierWalk, onPier } from './landmarkSites'
 import * as T from 'three'
 import type { Avenue } from './avenue'
 import { lanePoint, along, closest, closestInto, bound, rng, nodeKey, type Closest } from './roads'
@@ -887,6 +888,7 @@ export class Pedestrians {
   private lastX = Infinity
   private lastZ = Infinity
   private index = roadIndex<Strip>([])
+  private readonly quay = pierWalk()
   private paths = new Map<number, Strip[]>()
   private accumulator = 0
   private tickCount = 0
@@ -1112,7 +1114,8 @@ export class Pedestrians {
     }
     const surface = a.locate(x, z, false)
     if (surface.nearest?.road.tier && surface.nearest.road.tier > 0 && surface.off < 0.31) return
-    if (surface.nearest?.road.id !== s.road.id || surface.ground < 0.25) return
+    if (surface.ground < 0.25) return
+    if (path === this.quay ? !onPier(x, z) : surface.nearest?.road.id !== s.road.id) return
     if (s.road.tier >= 0 && (surface.off < 0.4 || surface.off > walkWidth(s) - 0.2)) return
     return { x, z, y: surface.ground, heading: along(s), seg: s }
   }
@@ -1142,11 +1145,12 @@ export class Pedestrians {
   // Activity weight: promenade/waterfront/commercial tiers, hour and rain.
   private activity(s: Strip): number {
     const { hour, rain, weekend } = this.ctx
-    let w = promenade(s) ? 2.6 : waterfront(s) ? 1.9 : s.road.tier === -2 ? 1.15 : 1
+    const museum = s.road === this.quay?.[0].road
+    let w = museum ? 2.35 : promenade(s) ? 2.6 : waterfront(s) ? 1.9 : s.road.tier === -2 ? 1.15 : 1
     if (s.road.tier >= 3) w *= 1.35 // arterials/commercial frontage proxy
     const rush = Math.exp(-((hour - 8) ** 2) / 4) + Math.exp(-((hour - 18) ** 2) / 4)
     const lunch = Math.exp(-((hour - 12.5) ** 2) / 3)
-    const beach = promenade(s) || waterfront(s) ? Math.exp(-((hour - 16) ** 2) / 9) : 0
+    const beach = museum || promenade(s) || waterfront(s) ? Math.exp(-((hour - 16) ** 2) / 9) : 0
     w *= 0.35 + 0.75 * rush + 0.55 * lunch + (weekend ? 1.1 : 0.55) * beach
     if (hour < 5.5 || hour > 20) w *= 0.3
     w *= 1 - rain * (promenade(s) || waterfront(s) ? 0.85 : 0.55)
@@ -1176,6 +1180,13 @@ export class Pedestrians {
       paths.get(s.road.id)!.push(s)
     }
     for (const path of paths.values()) path.sort((a, b) => a.offset - b.offset)
+    if (
+      Math.abs(x - 26749) < 355 &&
+      Math.abs(z + 3060) < 415 &&
+      this.quay.some((s) => closest(s, x, z).dist < 166)
+    ) {
+      paths.set(this.quay[0].road.id, this.quay)
+    }
     this.paths = paths
     // Keep existing agents (identity, phase, state) across tile refresh.
     this.agents = this.agents.filter((w) => {

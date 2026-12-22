@@ -540,6 +540,21 @@ void main(){
     vec3 paint=playingSurface(field,a,texture2D(noiseTex,P.xz*.55).rgb,aaField);
     a=mix(a,paint,1.-smoothstep(200.,255.,camDist));
   }
+  // Praça Mauá. Follow the existing terrain surface so that the pale
+  // stone and dark concentric inlays never intersect trams or footpaths.
+  if(abs(P.x-26589.)<112.&&abs(P.z+2815.)<102.&&P.y>.24&&P.y<6.){
+    vec2 p=P.xz-vec2(26585.6,-2814.7);
+    vec2 q=vec2(dot(p,vec2(.9334,.3587)),dot(p,vec2(-.3587,.9334)));
+    float path=max(abs(q.x-63.)-38.,abs(q.y+66.)-42.);
+    float square=max(abs(q.x)-59.,abs(q.y+13.)-64.);
+    float mask=1.-smoothstep(-.65,.0,min(square,path));
+    vec2 seam=abs(fract(q*vec2(.66,.89))-.5);
+    float ring=length(p);
+    float band=1.-smoothstep(.08,.165,min(abs(ring-10.48),abs(ring-13.17)));
+    vec3 stone=vec3(.822,.796,.735)*(.77+.4*texture2D(paving,q*.21).g);
+    stone*=1.-.29*smoothstep(.483,.499,max(seam.x,seam.y))*(1.-smoothstep(15.,80.,camDist));
+    a=mix(a,stone*(1.-.56*band)*(1.-.21*weather.y),mask);
+  }
   vec3 result=lit(a,norm,occult(P,norm));
   result+=vec3(.99,.58,.245)*route*.67*(1.-day);
   gl_FragColor=vec4(aerial(result),1.);

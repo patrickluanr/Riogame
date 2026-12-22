@@ -110,6 +110,8 @@ The 3D canvas renders at a fixed 1×: one scene pixel and one canvas pixel per C
 
 [Walk along Rua Vinícius de Moraes in Ipanema](http://localhost:3000/?start=ipanema&time=17.25) to inspect the storefronts at dusk. Move sideways across the windows to see how counters and merchandise occlude the back wall. The window shader traces the view through a room sized to the opening, with distinct floor, side walls, ceiling lights and display surfaces. Generated images supply detail for the back wall and merchandise.
 
+[Start on Praça Mauá](http://localhost:3000/?start=maua) and walk around the Museu do Amanhã to the sculpture at the far end of the pier. The pause menu also has walking starts for Píer Mauá, Museu de Arte do Rio, Edifício A Noite, Yup Star Rio and Catedral Metropolitana. Their URL values are `?start=pier`, `?start=mar`, `?start=anoite`, `?start=roda` and `?start=catedral`. These landmarks have modelled exteriors. The wheel is animated scenery.
+
 For neighborhood comparisons, try Rocinha, Cidade de Deus, Bangu, Madureira, Santa Teresa and Centro in the pause menu. The pause menu also takes you onto the Maracanã pitch, to the beach volleyball courts at Ipanema or to the palms of Jardim Botânico. These three stops switch to walking. F returns to a car on a nearby road. Try [a pitch-side start](http://localhost:3000/?start=maracana) or search for Metrô and Bicicletas to find mapped station areas. The radar draws tunnels with dashed lines, stacks flyovers by level and labels metro signs with M. B marks cycle docks when walking.
 
 ## Connect game systems

@@ -1,3 +1,5 @@
+import { entries, underMuseum } from './landmarkSites'
+import { prepareLandmarks, waterfront } from './landmarkRenderer'
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
 import { RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
@@ -19,7 +21,7 @@ import { Breakables } from './breakables'
 import { marinas } from './marina'
 import { Visibility } from './visibility'
 import { Forest } from './trees'
-import { surfaces } from './physical'
+import { physical, surfaces } from './physical'
 import { asset, read } from './data'
 import { sharedAudio, stepInterval, type FootSurface } from './audio'
 import {
@@ -895,14 +897,19 @@ export class World {
     this.onClimateChange()
   }
   async init() {
+    const models = prepareLandmarks()
     await this.city.init()
     const start = new URLSearchParams(location.search).get('start')
-    if (start === 'flight') await this.pilot.ground.enter('flight')
+    const site = entries.find(([slug]) => start === slug)
+    if (site)
+      await this.pilot.ground.enter('walk', { ...this.pilot.view, x: site[2], z: site[3] }, site[4], site[5])
+    else if (start === 'flight') await this.pilot.ground.enter('flight')
     else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
     else if (start === 'maracana')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...pitch }, pitch.angle + Math.PI * 0.5)
     else await this.pilot.ground.enter(location.hash === '#walk' ? 'walk' : 'drive')
+    this.landmarks = waterfront(this.city.root, physical(this.uniforms, false, true), await models)
     this.city.blocks.add(stadium(this.pilot.ground.avenue.material))
     this.loadLater('details', () => details(this.city))
     this.loadLater('marinas', () => marinas(this.city))
@@ -1223,6 +1230,7 @@ export class World {
       this.restoreBounds()
     }
   }
+  private landmarks?: ReturnType<typeof waterfront>
   private draw = (now: number) => {
     this.drawSeq++
     if (this.perfEnabled) this.drawStats?.beginFrame()
@@ -1270,6 +1278,7 @@ export class World {
     this.city.stream()
     this.mark('cityStream', cityStart)
     const pos = this.camera.position
+    this.landmarks?.(pos.x, pos.z, dt)
     const ground = this.pilot.ground
     if (this.uniforms.braking.value !== +ground.brake) {
       this.uniforms.braking.value = +ground.brake
@@ -1301,7 +1310,7 @@ export class World {
         ? ground.avenue.locate(pos.x, pos.z, false, ground.pos.y)
         : undefined
     const sheltered = under?.nearest?.road.kind === -1 && under.off <= 0
-    this.drops.visible = this.weather === 'rain' && relative < 1450 && !sheltered
+    this.drops.visible = this.weather === 'rain' && relative < 1450 && !sheltered && !underMuseum(pos.x, pos.y, pos.z)
     if (!(ground.mode && ground.avenue.ready)) this.pedestrians.group.visible = false
     if (moved || this.city.changed || this.dirty || now - this.lastDynamic > (this.slow ? 380 : 32)) {
       const dtDyn = Math.min(0.12, (now - this.lastDynamic) * 0.001)

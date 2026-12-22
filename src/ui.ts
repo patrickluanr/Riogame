@@ -1,3 +1,4 @@
+import { entries } from './landmarkSites'
 import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
 import { pitch } from './maracana'
@@ -145,11 +146,12 @@ export function interfaceFor(w: World) {
   // canvas is tabindex=-1, so Tab from here still reaches the HUD in order.
   const view = el('view')
   view.tabIndex = -1
-  type Spot = [string, number, number, number?]
+  type Spot = [string, number, number, number?, number?]
   let index: Spot[] = []
   const quick: Spot[] = [
     ['Praia de Copacabana', 26352.1, 5360.49],
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
+    ...entries.map(([, name, x, z, yaw, pitch]): Spot => [name, x, z, yaw, pitch]),
     ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
     ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
     ['Rocinha · Rua Dioneia', 19502, 7208],
@@ -218,7 +220,7 @@ export function interfaceFor(w: World) {
       notice.textContent = 'Places unavailable — reopen to retry'
       fragment.append(notice)
     }
-    for (const [name, x, z, yaw] of result) {
+    for (const [name, x, z, yaw, pitch] of result) {
       const btn = document.createElement('button'),
         label = document.createElement('span')
       label.textContent = name
@@ -231,7 +233,7 @@ export function interfaceFor(w: World) {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
         if (g.flying) void g.enter('flight', { ...p.view, x, z })
-        else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw)
+        else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw, pitch)
         else if (name === 'Praia de Copacabana') void g.enter(mode)
         else void g.enter(mode, { ...p.view, x, z })
       }

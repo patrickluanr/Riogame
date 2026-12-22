@@ -1,3 +1,4 @@
+import { bespoke } from './landmarkSites'
 // Worker hosted by city.ts: extrudes one 2 km tile's surveyed buildings
 // into height-band chunks for the facade shader. Positions and heights
 // are decimetres local to the tile; city scales the group by 0.1.
@@ -80,6 +81,7 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     // or the surveyed shell reappears inside maracana.ts's stadium.
     if (
       h >= ceiling * 10 ||
+      bespoke(id, src, at) ||
       (id === 470 &&
         n === 3 &&
         base === 80 &&

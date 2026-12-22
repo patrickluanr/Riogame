@@ -19,6 +19,7 @@ no network.
 | `tests/utilities.mjs` | Footways, signs, PARE interpolation, wire clearance, stair heights, rail gauges and shared pylons. |
 | `tests/districts.js` | **Not** in `npm test` and **not** in CI/deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry and spawns. Run it manually for streaming/street changes. |
 | `tests/hardening.mjs` | Asset-resolver idempotence/data-version wiring, coordinate round-trip + NaN guard, collision edge cases, stubbed-fetch failure paths (404/retry/timeout/corrupt gzip), no-`Math.random`/no-`any` grep invariants. |
+| `tests/landmarks.mjs` | Checks survey substitutions, mesh buffers, cabin motion, six walking starts and promenade clearance on real paving-worker output. |
 | `tests/tiles.mjs` | All published map cells/materials present; building ring lengths, winding, descending height; waterfront roads/fixtures; marina clearances. |
 | `tests/paving.mjs` | Crossing planarity/no duplicate overdraw, parallel lanes, grade sharing road↔physics, curve endpoints, junction corners, zebra phantoms, traffic splits/signals, lane lookup = rendered road, instance culling restore, worker packet partitioning. |
 | `tests/decks.mjs` | Shared bridge stations, bay profile routing, crossing decks above surface roads, Rio–Niterói joins, storefront categories, viaduct traffic blocking, open space under bridge. |

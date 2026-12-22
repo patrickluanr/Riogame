@@ -126,6 +126,10 @@ presence/no-stale, not duplicate-freedom — see above).
 | `audio.ts` | Synthesized shared audio: flight engine/wind/stall plus ambient bed, footsteps, player horn, traffic pass-bys, bark mumbles; no audio assets. |
 | `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
 | `barks.ts` | Deterministic PT-BR/EN pedestrian bark pools + greet/insult reactions (language from settings). |
+| `landmarkSites.ts` | Shared projected coordinates, named walks, pier surfaces and fixtures, and survey replacement signatures. |
+| `landmarkRenderer.ts` | Receives landmark buffers, groups distant and nearby details and updates the instanced wheel cabins. |
+| `waterfront.ts` | Builds the museum, pier, MAR, Visconde de Mauá monument, A Noite, cathedral and observation wheel. |
+| `waterfront.worker.ts` | Transfers the assembled static and animated landmark buffers to World once at startup. |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `breakableMath.ts` | Pure breakable-prop math: per-kind specs, scrape/bend/break impact thresholds with prior-damage weakening, fall direction/duration/state curve, seeded spark/debris parameters. |
 | `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards, bus shelters, planters, mailboxes, bike racks, gym bars, phone booths, kiosks; cone/fence/newspaper-box math kinds have no placed data yet): registry from collision/amenities/bodies, discard-capsule original hiding incl. instanced meshes, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
@@ -236,7 +240,13 @@ phase boundaries. The sky updates on full redraws with a minimum idle cadence of
 
 ## Streaming, workers, caches, failure behaviour
 
-Three module workers, all geometry-building, all returning transferables:
+Four module workers build geometry and return transferable buffers.
+
+- **Landmarks** (World → waterfront worker) starts alongside City. It sends
+  local meshes once, then terminates. A loading or transfer error, or a
+  nine-second timeout, runs the same builder locally. The scene keeps the
+  major silhouettes within 14 km, with a shorter detail radius per model.
+  Within 2.4 km the wheel rotates and 54 cabins stay upright.
 
 - **Buildings** (City → blocks worker): per tile, records sorted by height;
   request carries `threshold` (goal) and `ceiling` (already resident), worker

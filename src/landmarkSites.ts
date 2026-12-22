@@ -1,0 +1,322 @@
+// Horizontal frames use metres, +X east and +Z south. Pier X runs from
+// Praça Mauá out to Guanabara Bay. Dimensions from the local BBBike extract.
+import type { Footprint } from './streetMap'
+import { body, type Body } from './collision'
+export type Point2 = [number, number]
+export function frame(x: number, z: number, angle: number) {
+  const dx = Math.cos(angle),
+    dz = Math.sin(angle)
+  return {
+    x,
+    z,
+    angle,
+    dx,
+    dz,
+    point: (u: number, v: number): Point2 => [x + dx * u - dz * v, z + dz * u + dx * v],
+  }
+}
+export const pier = frame(26686.123, -2901.591, Math.atan2(-0.933443, 0.358715))
+export const mar = frame(26503.35, -2821.62, Math.atan2(0.368, 0.93))
+export const cabins = 54,
+  orbit = 41.17
+export const wheel = frame(25231.65, -3177.8, 0.029)
+export const cathedral = frame(26590, -1201, 0.315)
+export const noite = frame(26565.46, -2700.2, Math.atan2(22.9, 64.2))
+export const squareSeats: Point2[] = [
+  [26640.8, -2810.0],
+  [26641.7, -2812.0],
+  [26637.3, -2801.1],
+  [26630.2, -2782.6],
+  [26629.2, -2780.1],
+  [26627.3, -2775.0],
+  [26626.0, -2771.6],
+  [26643.3, -2816.2],
+  [26644.4, -2819.1],
+  [26648.8, -2830.4],
+  [26649.8, -2833.0],
+  [26567.5, -2779.1],
+  [26560.5, -2779.3],
+  [26558.8, -2771.9],
+  [26561.7, -2770.8],
+  [26571.0, -2775.4],
+  [26569.2, -2780.8],
+  [26535.5, -2806.7],
+  [26528.4, -2801.9],
+  [26534.3, -2800.7],
+  [26535.9, -2798.8],
+  [26529.8, -2790.1],
+  [26527.4, -2789.9],
+  [26523.6, -2784.7],
+  [26524.8, -2787.7],
+  [26517.8, -2787.1],
+  [26518.8, -2789.6],
+]
+export const visconde = frame(26585.6, -2814.7, 0)
+export const deckY = 2.93
+export const pierEdge: Point2[] = [
+  [-5, -50],
+  [4.1, -44.5],
+  [14.2, -39.9],
+  [25.8, -37.3],
+  [34.6, -36.6],
+  [353.2, -36.6],
+  [356.4, -35.2],
+  [358.1, -32.2],
+  [358.3, 42.6],
+  [357.3, 45.4],
+  [354.6, 46.7],
+  [-5, 46.8],
+]
+export const pools: Point2[][] = [
+  [
+    [94.9, -18.2],
+    [95.1, -29.2],
+    [21.5, -31.2],
+    [33.8, -10.8],
+  ],
+  [
+    [94, 19.9],
+    [30.9, 11.1],
+    [20.2, 23.4],
+    [93.8, 25.4],
+  ],
+  [
+    [101.9, -29.4],
+    [101.7, -19],
+    [120.4, -21.3],
+    [216.2, -15.6],
+    [216.8, -30.3],
+  ],
+  [
+    [102.6, 21.1],
+    [102, 26.7],
+    [116.4, 28.4],
+    [116.3, 25.1],
+    [216, 24],
+    [216.4, 17.8],
+    [120.3, 23.6],
+  ],
+  // Pool continues under the unoccupied cantilever at the seaward end.
+  [
+    [230.4, -29.3],
+    [355.1, -29.1],
+    [355.3, 24.2],
+    [230.5, 23.8],
+  ],
+]
+export const racks: Point2[] = [
+  [21, 28],
+  [56, 31],
+  [88, 32],
+  [121, 34.7],
+  [149, 34.7],
+  [176, 34.7],
+]
+export const bins: Point2[] = [
+  [55, 35],
+  [95, 39.8],
+  [107, 40],
+  [175, 43],
+  [220, 43],
+]
+export const benches = [39, 74, 108, 136, 163, 199, 242, 281, 319, 342]
+export const trees: Point2[] = []
+for (let i = 0; i < 34; i++) {
+  const u = 12 + 10 * i
+  trees.push([u, 44.1])
+  if (i % 2 === 0) trees.push([u, -34])
+  if (i % 3 === 1) trees.push([u, 29.75])
+}
+export const entries = [
+  ['maua', 'Museu do Amanhã · Praça Mauá', ...pier.point(-38, 6), pier.angle + Math.PI / 2 - 0.06, -0.117],
+  ['pier', 'Píer Mauá · Baía de Guanabara', ...pier.point(346, 31), pier.angle - Math.PI / 2 + 0.31, -0.13],
+  ['anoite', 'Edifício A Noite', ...noite.point(-12, -87), noite.angle + Math.PI - 0.14, -0.416],
+  ['mar', 'Museu de Arte do Rio', ...mar.point(55, 16), mar.angle - Math.PI / 2 - 0.48, -0.17],
+  ['roda', 'Yup Star Rio · Porto Maravilha', ...wheel.point(-19, 75), wheel.angle + 0.25, -0.431],
+  ['catedral', 'Catedral Metropolitana', ...cathedral.point(12, 79), cathedral.angle - 0.15, -0.43],
+] as const
+// Matching full signatures makes this fail safely if a survey tile is rebuilt.
+// Both geometry and obstacle workers skip only the replaced IPP records.
+const replaced: Record<number, number[][]> = {
+  433: [
+    [1, 29, 83, 4, 7043, 10468],
+    [1, 26, 42, 60, 7438, 10621],
+    [1, 26, 34, 4, 7439, 10706],
+    [1, 24, 308, 19, 4989, 12140],
+    [2, 26, 285, 7, 5102, 11844],
+    [1, 24, 264, 6, 4931, 11929],
+  ],
+  473: [[1, 50, 741, 1534, 5801, 7477]],
+}
+export function bespoke(id: number, src: Int16Array, at: number) {
+  const set = replaced[id]
+  if (!set) return false
+  for (const s of set)
+    if (
+      s[0] === src[at - 4] &&
+      s[1] === src[at - 3] &&
+      s[2] === src[at - 2] &&
+      s[3] === src[at] &&
+      s[4] === src[at + 1] &&
+      s[5] === src[at + 2]
+    )
+      return true
+  return false
+}
+export function onPier(x: number, z: number) {
+  if (x < 26635 || x > 26865 || z < -3252 || z > -2878) return false
+  const a = x - pier.x,
+    b = z - pier.z
+  const u = a * pier.dx + b * pier.dz,
+    v = b * pier.dx - a * pier.dz
+  if (u < -5 || u > 358.25 || v > 46.74 || v < -50) return false
+  if (u >= 35) return v >= -36.6
+  for (let i = 1; i <= 4; i++) {
+    const [l, y] = pierEdge[i - 1],
+      [r, t] = pierEdge[i]
+    if (u <= r) return v >= y + ((t - y) * (u - l)) / (r - l)
+  }
+  return v >= -36.6
+}
+export function underMuseum(x: number, y: number, z: number) {
+  if (y > deckY + 12 || !onPier(x, z)) return false
+  const a = x - pier.x,
+    b = z - pier.z
+  const u = a * pier.dx + b * pier.dz,
+    v = b * pier.dx - a * pier.dz
+  return (
+    u > 0 &&
+    u < 327 &&
+    Math.abs(v - Math.min(1.16, u * 0.0095)) < Math.min(7.05 + 0.128 * u, 22.41 - 0.059 * (u - 120))
+  )
+}
+export function landmarksNear(x: number, z: number, obstacles: Footprint[]) {
+  function add(f: ReturnType<typeof frame>, base: number, h: number, points: Point2[]) {
+    const a = points.map(([u, v]) => f.point(u, v))
+    const cx = a.reduce((s, p) => s + p[0], 0) / a.length,
+      cz = a.reduce((s, p) => s + p[1], 0) / a.length
+    const radius = Math.max(...a.map(([u, v]) => Math.hypot(u - cx, v - cz)))
+    obstacles.push({ landmark: true, x: cx, z: cz, radius, h, y: base, v: a.flat(), holes: [] })
+  }
+  if (Math.hypot(x - 26749, z + 3060) < 555) {
+    add(pier, deckY, 18, [
+      [73, -16],
+      [120, -21],
+      [220, -15.3],
+      [230, -12],
+      [230, 14],
+      [220, 17.3],
+      [120, 23],
+      [73, 17],
+    ])
+  }
+  if (Math.hypot(x - mar.x, z - mar.z) < 480) {
+    add(mar, 2.55, 23, [
+      [-10, 0],
+      [10, 0],
+      [10, 52.7],
+      [-10, 52.7],
+    ])
+    add(mar, 2.5, 23, [
+      [-9.9, 61.5],
+      [5.2, 61.5],
+      [5.2, 110.2],
+      [-9.9, 110.2],
+    ])
+  }
+  if (Math.hypot(x - noite.x, z - noite.z) < 405)
+    add(noite, 2.8, 102, [
+      [-34, -10.1],
+      [34, -10.1],
+      [34, 10.1],
+      [-34, 10.1],
+    ])
+  if (Math.hypot(x - cathedral.x, z - cathedral.z) < 440) {
+    add(
+      cathedral,
+      5,
+      74.7,
+      Array.from({ length: 56 }, (_, i): Point2 => [
+        52.8 * Math.cos((i * Math.PI) / 28),
+        52.8 * Math.sin((i * Math.PI) / 28),
+      ]),
+    )
+  }
+}
+// Low fixtures and pool edges are obstacles, not buildings or occluders.
+export function fixturesNear(x: number, z: number, solid: (b: Body) => void) {
+  const add = (f: ReturnType<typeof frame>, u: number, v: number, w: number, d: number, a = 0) => {
+    const [px, pz] = f.point(u, v)
+    if (Math.hypot(x - px, z - pz) < 300 + w) solid(body(px, pz, f.angle + a, w, d))
+  }
+  if (Math.hypot(x - 26749, z + 3060) < 545) {
+    for (const ring of [pierEdge, ...pools]) {
+      for (let i = ring === pierEdge ? 1 : 0; i < ring.length; i++) {
+        const [u, v] = ring[i],
+          [a, b] = ring[(i + ring.length - 1) % ring.length]
+        add(
+          pier,
+          (u + a) / 2,
+          (v + b) / 2,
+          Math.hypot(u - a, v - b) / 2 + 0.04,
+          0.17,
+          Math.atan2(b - v, a - u),
+        )
+      }
+    }
+    for (const [u, v] of trees) add(pier, u, v, 0.26, 0.26)
+    for (const [u, v] of racks) add(pier, u, v, 1.96, 0.37)
+    for (const u of benches) add(pier, u, 40.6, 1.48, 0.41)
+    for (let i = 0; i < 14; i++) add(pier, 12 + i * 25, 26.3 + (i > 3 ? 1.35 : 0), 0.14, 0.14)
+    for (let k = -8; k <= 8; k++) if (k) add(pier, -3, k * 3.89, 0.087, 0.087)
+    for (const [u, v] of bins) add(pier, u, v, 0.288, 0.28)
+    add(pier, 23, -8, 0.42, 2.49)
+    add(pier, 11, 0, 5.25, 5.25)
+  }
+  if (Math.hypot(x - visconde.x, z - visconde.z) < 330) add(visconde, 0, 0, 4.6, 4.6)
+  if (Math.hypot(x - wheel.x, z - wheel.z) < 360) {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) add(wheel, 21 * a, 12 * b, 2.1, 1.86)
+    add(wheel, 0, 0, 16, 5)
+  }
+}
+
+// Pedestrian guidance only. Follow the existing deck between the mapped
+// basins and rails. The end mitres coincide for any lateral offset. Do
+// not add these paths to the street, terrain, traffic or paving networks.
+export function pierWalk(): import('./surface').Strip[] {
+  const points = [
+    pier.point(1, -32.56),
+    pier.point(356.52, -32.56),
+    pier.point(356.52, 33.23),
+    pier.point(1, 33.23),
+  ]
+  const road = {
+    id: -316897830,
+    name: 'Píer Mauá',
+    kind: 0,
+    lanes: 0,
+    tier: -2,
+    width: 2.4,
+    one: false,
+    points: points.flat(),
+  }
+  let offset = 0
+  return points.slice(1).map(([x, z], i) => {
+    const [a, b] = points[i]
+    const length = Math.hypot(x - a, z - b)
+    const strip = {
+      road,
+      a,
+      b,
+      length,
+      dx: (x - a) / length,
+      dz: (z - b) / length,
+      offset,
+      start: i ? 1 : 0,
+      end: i === 2 ? 0 : -1,
+      heights: [],
+    }
+    offset += length
+    return strip
+  })
+}

@@ -217,7 +217,7 @@ export class Ground {
       dz = this.pos.z - this.car.group.position.z
     return dx * dx + dy * dy + dz * dz < 30.25
   }
-  async enter(mode: 'walk' | 'drive' | 'flight', target?: View, fieldYaw?: number) {
+  async enter(mode: 'walk' | 'drive' | 'flight', target?: View, fieldYaw?: number, fieldPitch = 0) {
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -266,6 +266,7 @@ export class Ground {
       if (target && mode === 'walk' && fieldYaw !== undefined) {
         this.pos.set(target.x, 0, target.z)
         this.yaw = fieldYaw
+        this.pitch = fieldPitch
       } else if (!target && previous && previous !== 'flight' && previous !== mode) {
         this.pos.copy(current)
         if (mode === 'walk') {

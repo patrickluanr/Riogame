@@ -1,3 +1,4 @@
+import { deckY, onPier } from './landmarkSites'
 import type { Step } from './utilities'
 import { type Body, overlaps, touches, crosses } from './collision'
 import { bound, closest } from './roads'
@@ -13,6 +14,7 @@ import {
 } from './surface'
 import type { XYZ } from './mesh'
 export type Footprint = {
+  landmark?: boolean
   profile?: number
   facade?: number
   eave?: number
@@ -137,6 +139,7 @@ export abstract class StreetMap {
         if (Math.abs((x - u) * dx + (z - v) * dz) <= l + 0.0001 && Math.abs((z - v) * dx - (x - u) * dz) <= w)
           p.ground = Math.max(p.ground, h)
       }
+    if (onPier(x, z)) p.ground = deckY
     return p
   }
   buildingAt(x: number, z: number, margin: number, except?: Footprint, minimumTop = -Infinity) {

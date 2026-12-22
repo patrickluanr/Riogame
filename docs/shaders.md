@@ -309,3 +309,15 @@ the mast. Facade details use 58 for perforated blocks, 59 for balcony shades,
 60 for condenser grilles and 61 for gable murals. Screens and murals use
 metre UVs and a motif tag from 0 to 2. The facade fragment limits detailed patterned tiles, flutes, shutters
 and blinds by distance and pixel footprint.
+
+## Landmark materials
+
+`physical(uniforms, false, true)` defines `LANDMARK` for the waterfront and
+central landmark meshes. The standard physical attribute layout and shared
+uniforms apply. In this variant `fx.x` selects paving (70), solar panels
+(71), exterior glass (72), lighting (73), pool water (74), stained glass
+(75), concrete grille (76) and A Noite window bays (77). The basins use
+animated surface normals and an analytic approximation of the reflected
+canopy, avoiding another scene capture. The plaza treatment lives in the
+terrain shader. Test the landmark variant both with and without
+`USE_INSTANCING` as the wheel cabins share the material.
