@@ -81,6 +81,18 @@ it to 0 before each reflection render (water and wet-road) and back to 1
 after. Until the migration below lands, do not add a second grade
 elsewhere; after it lands, the final pass is the only grade.
 
+### Local ambient occlusion
+
+The paving worker estimates diffuse sky obstruction from streamed building
+footprints, including courtyard holes. It snaps a 256² grid to world texels
+and samples eight directions at seven distances while baking. The accepted
+street tile swaps in one linearly filtered 64 KiB R8 texture and retires the
+old texture. A single lookup on nearby ground-level surfaces attenuates
+daylight's diffuse ambient fill; existing direct sun, lamp pools and blue
+contact shading stay intact. It fades to zero at the field's edges and is
+disabled when the street buildings are hidden. This is baked world-space AO,
+not SSAO and not a post-processing pass.
+
 ### Post FX / HDR migration path (allowed, not yet built)
 
 Post-processing is explicitly allowed: an `EffectComposer`-style chain
