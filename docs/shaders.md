@@ -45,12 +45,14 @@ and provides:
   opaque fragment ends in `gl_FragColor = vec4(aerial(color), 1.)`
   (sky dome: grades itself, see below).
 
-### Tone grade design (landing in this branch)
+### Tone grade design (current state)
 
-`grade()` is the **single display-referred tone grade** for every opaque
-path. It lives inside `aerial()`: when the `grading` uniform is 1, both the
-surface colour and the fog/atmosphere colour are graded before mixing, so
-distant geometry converges to graded horizon colour with no seam.
+Today `grade()` is the **single display-referred tone grade** for every
+opaque path. It lives inside `aerial()`: when the `grading` uniform is 1,
+both the surface colour and the fog/atmosphere colour are graded before
+mixing, so distant geometry converges to graded horizon colour with no seam.
+This describes the pipeline as shipped, not a permanent ban on post FX —
+see "Post FX / HDR migration path" below.
 
 - `grading = 1` on the main pass; `grading = 0` while rendering planar
   reflections (water mirror, wet-road mirror). The receiving surface grades
@@ -67,14 +69,60 @@ distant geometry converges to graded horizon colour with no seam.
   slight exposure lift, faint split tone (cool shadows/warm highlights),
   toe lift, gentle S-curve, luminance-dependent desaturation, soft shoulder
   above 0.80 preserving cloud/whitewash/specular detail.
-- Do **not** enable renderer tone mapping (ACES etc.) or sRGB output
-  instead: raw `ShaderMaterial`s ignore renderer tone mapping, and the
-  whole palette (albedos, light colours, textures) is authored
-  display-referred for this pipeline.
+- Do not *casually* enable renderer tone mapping (ACES etc.) or sRGB
+  output on top of this: raw `ShaderMaterial`s ignore renderer tone
+  mapping, and the whole palette (albedos, light colours, textures) is
+  currently authored display-referred. Turning those switches on without
+  the migration below double-grades some paths and leaves others
+  ungraded. Done as the migration below, they are welcome.
 
 Wiring: `grading: {value: 1}` is registered in `World.uniforms`; World sets
 it to 0 before each reflection render (water and wet-road) and back to 1
-after. Do not add a second grade elsewhere.
+after. Until the migration below lands, do not add a second grade
+elsewhere; after it lands, the final pass is the only grade.
+
+### Post FX / HDR migration path (allowed, not yet built)
+
+Post-processing is explicitly allowed: an `EffectComposer`-style chain
+(or a hand-rolled equivalent in `src/fsr.ts`), HDR scene targets, ACES or
+another filmic curve, bloom, SSAO, depth of field, vignette/grain and a
+proper linear workflow are all fair game. The one hard rule is
+**grade exactly once**, end to end. The intended migration:
+
+1. **Scene renders ungraded into an HDR target** (half-float; keep MSAA
+   where the device/quality tier affords it). `aerial()` keeps fog/aerial
+   perspective but stops calling `grade()` — fog colour mixes in scene
+   space, so distant geometry still converges to the horizon with no seam.
+   The sky dome likewise stops self-grading; sun disc/glow, lamps and
+   other emissives may exceed 1.0 so bloom has something to work with.
+2. **Reflections stay ungraded**, as today (`grading = 0`): water/wet
+   mirrors sample the ungraded scene and are graded once, with everything
+   else, by the final pass. Never grade a reflection target separately.
+3. **One final pass** applies exposure + tone curve + output colour-space
+   conversion (and any bloom/SSAO/DoF before it, in scene space). Raw
+   `ShaderMaterial`s ignore renderer `toneMapping`/`outputColorSpace`, so
+   the final pass must do this explicitly in GLSL — flipping renderer
+   flags alone does nothing for our materials.
+4. **Re-author, don't just convert.** Albedos, light colours and textures
+   are currently display-referred and sampled raw. Audit them: colour
+   textures that should be sRGB-decoded, light intensities that were
+   tuned to land under the soft shoulder, and the `setHex(...,
+   LinearSRGBColorSpace)` instance colours. Expect a tuning pass per
+   weather/time preset; screenshot-compare day/dusk/night/rain before and
+   after, because "same numbers, new curve" will not look the same.
+5. **Quality tiers gate the chain** (see architecture.md): top tier gets
+   the full chain; lower tiers may drop bloom/SSAO/DoF, halve effect
+   resolution, or fall back to today's display-referred `grade()` path.
+   The fallback must remain a supported, tested configuration, not a
+   bit-rotted branch — weak devices are exactly where post FX is
+   unaffordable.
+6. **Water-only frames** redraw over the retained target's colour+depth;
+   if the retained target becomes HDR, that contract (and its memory
+   cost at fixed 1×) must be re-verified, including context restore.
+
+Until a change actually implements this, docs and code should keep
+describing the current display-referred pipeline as current — allowed
+future is not shipped present.
 
 ## Shared uniforms registry
 
@@ -118,9 +166,12 @@ check both sides.
 
 ## Colour pipeline
 
-- Display-referred end to end: authored albedos × `lit()` → emissives →
-  `aerial()` (grade + fog) → framebuffer. No linear workflow, no output
-  colour-space conversion, no composer. Textures are sampled raw.
+- Display-referred end to end *today*: authored albedos × `lit()` →
+  emissives → `aerial()` (grade + fog) → framebuffer. No linear workflow,
+  no output colour-space conversion and no composer are wired yet;
+  textures are sampled raw. Post FX/HDR are allowed future work via the
+  grade-once migration path above — when they land, update this section
+  in the same change so it never describes the old pipeline as current.
 - A few CPU-side instance colours use `setHex(..., LinearSRGBColorSpace)`
   (traffic/vehicle/marina) to match the authored palette — follow the local
   convention of the file you touch; do not bulk-convert.
@@ -130,10 +181,14 @@ check both sides.
   are always equal under the current policy, so FSR EASU+RCAS does not
   run); the retained target's colour+depth is what water-only frames
   redraw over. Do not re-enable preserve/MSAA on the canvas. Shader
-  perf edits must preserve the maths: integer powers are written as
-  multiplications and light/cloud terms are gated only where they
-  cannot contribute. No
-  `toneMapping`/`outputColorSpace` overrides — leave defaults untouched.
+  perf edits should first remove redundant work without changing the
+  maths (integer powers as multiplications, light/cloud terms gated to
+  contributing conditions); beyond that, quality tiers may deliberately
+  trade effect cost — shadow/reflection resolution and cadence, MSAA
+  samples, post-FX chain length — as long as the top tier keeps the
+  authored look and the trade is stated, not smuggled in as an
+  "optimisation". No `toneMapping`/`outputColorSpace` overrides are in
+  effect today; the post-FX migration above is how that changes.
 
 ## Mask channel packing
 
