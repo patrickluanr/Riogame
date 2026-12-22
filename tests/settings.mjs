@@ -293,7 +293,7 @@ test('graphics: fresh install keeps the authored Quality render settings', () =>
   assert.deepEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS)
   assert.deepEqual(DEFAULT_GRAPHICS, { schema: GRAPHICS_SCHEMA,
     msaa: 4, shadowQuality: 'high', reflectionQuality: 'high',
-    ssao: true, ssaoIntensity: 0.7 })
+    ssao: true, ssaoIntensity: 0.9 })
   assert.equal(graphicsPreset(DEFAULT_GRAPHICS), 'high')
   assert.deepEqual(parseSettings({ pedDensity: 0.5 }).graphics, DEFAULT_GRAPHICS)
 })
@@ -309,7 +309,7 @@ test('graphics: legacy v1 quality tiers migrate without old effect preferences',
   assert.equal(old.language, 'en')
   assert.deepEqual(old.graphics, {
     schema: GRAPHICS_SCHEMA, msaa: 2, shadowQuality: 'medium', reflectionQuality: 'high',
-    ssao: false, ssaoIntensity: 0.45,
+    ssao: false, ssaoIntensity: 0.65,
   })
   assert.deepEqual(parseSettings({ version: 1, settings: { muted: true } }).graphics, DEFAULT_GRAPHICS)
 })
@@ -323,7 +323,7 @@ test('graphics: v2, v3 and v4 retain MSAA, shadow/reflection values and unrelate
     } })
     assert.deepEqual(restored.graphics, {
       schema: GRAPHICS_SCHEMA, msaa: 0, shadowQuality: 'off', reflectionQuality: 'medium',
-      ssao: false, ssaoIntensity: 0.45,
+      ssao: false, ssaoIntensity: 0.65,
     })
     assert.equal(restored.cameraShake, .4)
     assert.equal(restored.pedestrianDensity, .5)
@@ -337,11 +337,11 @@ test('graphics: quality presets, Custom fallback and unknown effect patches', ()
     assert.equal(graphicsPreset(GRAPHICS_PRESETS[name]), name)
   }
   assert.deepEqual(GRAPHICS_PRESETS.low, { msaa: 0, shadowQuality: 'off', reflectionQuality: 'off',
-    ssao: false, ssaoIntensity: 0.45 })
+    ssao: false, ssaoIntensity: 0.65 })
   assert.deepEqual(GRAPHICS_PRESETS.medium, { msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium',
-    ssao: true, ssaoIntensity: 0.45 })
+    ssao: true, ssaoIntensity: 0.65 })
   assert.deepEqual(GRAPHICS_PRESETS.high, { msaa: 4, shadowQuality: 'high', reflectionQuality: 'high',
-    ssao: true, ssaoIntensity: 0.7 })
+    ssao: true, ssaoIntensity: 0.9 })
   const custom = mergeSettings(DEFAULT_SETTINGS, { graphics: {
     msaa: 3, shadowQuality: 'bogus', reflectionQuality: 'off', bloom: 1,
   } })
@@ -368,15 +368,21 @@ test('graphics: current-schema persistence, graphics-only reset and save isolati
 test('graphics: SSAO fields clamp, retain while off, and drive Custom', () => {
   const off = mergeSettings(DEFAULT_SETTINGS, { graphics: { ssao: false } })
   assert.equal(off.graphics.ssao, false)
-  assert.equal(off.graphics.ssaoIntensity, 0.7)
+  assert.equal(off.graphics.ssaoIntensity, 0.9)
   assert.equal(graphicsPreset(off.graphics), 'custom')
   const clamped = mergeSettings(DEFAULT_SETTINGS, { graphics: { ssaoIntensity: 4 } })
   assert.equal(clamped.graphics.ssaoIntensity, 1)
   const junk = mergeSettings(DEFAULT_SETTINGS, { graphics: { ssao: 'yes', ssaoIntensity: 'x' } })
   assert.deepEqual(junk.graphics, DEFAULT_GRAPHICS)
   const restored = parseSettings(serializeSettings(
-    mergeSettings(DEFAULT_SETTINGS, { graphics: { ssao: true, ssaoIntensity: 0.45 } })))
-  assert.equal(restored.graphics.ssaoIntensity, 0.45)
+    mergeSettings(DEFAULT_SETTINGS, { graphics: { ssao: true, ssaoIntensity: 0.65 } })))
+  assert.equal(restored.graphics.ssaoIntensity, 0.65)
+  // Schema 5 preset intensities migrate to the stronger defaults.
+  const schema5 = parseSettings({ version: 5, settings: {
+    graphics: { schema: 5, msaa: 4, shadowQuality: 'high',
+      reflectionQuality: 'high', ssao: true, ssaoIntensity: 0.7 } } })
+  assert.equal(schema5.graphics.ssaoIntensity, 0.9)
+  assert.equal(graphicsPreset(schema5.graphics), 'high')
   // A stored pre-SSAO tier keeps its preset name after migration.
   for (const name of ['low', 'medium', 'high']) {
     const { ssao, ssaoIntensity, ...render } = GRAPHICS_PRESETS[name]

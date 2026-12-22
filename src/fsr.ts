@@ -188,7 +188,7 @@ uniform float aoIntensity;
 varying highp vec2 vUv;
 void main() {
   float ao = texture2D(tAo, vUv).x;
-  float visibility = clamp(1.0 - (1.0 - ao) * aoIntensity, 0.0, 1.0);
+  float visibility = clamp(1.0 - (1.0 - ao) * aoIntensity, 0.25, 1.0);
   gl_FragColor = vec4(texture2D(tScene, vUv).rgb * visibility, 1.0);
 }
 `
@@ -247,6 +247,9 @@ export class FsrPipeline {
   private ssaoProjX = 1
   private ssaoProjY = 1
   private ssaoCameraReady = false
+  private ssaoCameraWorld = new T.Matrix4()
+  private ssaoViewProj = new T.Matrix4()
+  private ssaoTmp = new T.Matrix4()
   private renderWidth = 0
   private renderHeight = 0
   private outputWidth = 0
@@ -359,6 +362,7 @@ export class FsrPipeline {
       cameraFar?: number
       projectionMatrix?: T.Matrix4
       inverseProjectionMatrix?: T.Matrix4
+      cameraWorldMatrix?: T.Matrix4
     },
   ) {
     if (config.cameraNear !== undefined && Number.isFinite(config.cameraNear))
@@ -372,6 +376,11 @@ export class FsrPipeline {
         this.ssaoProjY = e[5]
         this.ssaoCameraReady = true
       }
+    }
+    if (config.cameraWorldMatrix && config.projectionMatrix) {
+      this.ssaoCameraWorld.copy(config.cameraWorldMatrix)
+      this.ssaoViewProj.copy(config.projectionMatrix)
+        .multiply(this.ssaoTmp.copy(config.cameraWorldMatrix).invert())
     }
     const wasActive = this.ssao.active
     this.ssao.setConfig(config)
@@ -428,6 +437,10 @@ export class FsrPipeline {
       this.ssaoProjX = e[0]
       this.ssaoProjY = e[5]
       this.ssaoCameraReady = true
+      camera.updateMatrixWorld()
+      this.ssaoCameraWorld.copy(camera.matrixWorld)
+      this.ssaoViewProj.copy(camera.projectionMatrix)
+        .multiply(this.ssaoTmp.copy(camera.matrixWorld).invert())
     }
     // SSAO compute runs before present proper, reading the resolved
     // depth texture. Any missing piece (no camera pushed yet, depth
@@ -444,6 +457,8 @@ export class FsrPipeline {
         this.ssaoFar,
         this.ssaoProjX,
         this.ssaoProjY,
+        this.ssaoCameraWorld,
+        this.ssaoViewProj,
       )
     }
     // Require a real upscale factor: render size rounds (round) and

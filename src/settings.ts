@@ -19,7 +19,7 @@ export const SETTINGS_VERSION = 4
 export const SAVE_VERSION = 1
 
 export type Language = 'pt' | 'en'
-export const GRAPHICS_SCHEMA = 5
+export const GRAPHICS_SCHEMA = 6
 export type GraphicsPreset = 'low' | 'medium' | 'high'
 export type GraphicsQuality = 'off' | 'medium' | 'high'
 export type MsaaSamples = 0 | 2 | 4
@@ -41,11 +41,11 @@ export interface GraphicsSettings extends RenderQuality {
 export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPreset, Readonly<RenderQuality>>> =
   Object.freeze({
     low: Object.freeze({ msaa: 0, shadowQuality: 'off', reflectionQuality: 'off',
-      ssao: false, ssaoIntensity: 0.45 }),
+      ssao: false, ssaoIntensity: 0.65 }),
     medium: Object.freeze({ msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium',
-      ssao: true, ssaoIntensity: 0.45 }),
+      ssao: true, ssaoIntensity: 0.65 }),
     high: Object.freeze({ msaa: 4, shadowQuality: 'high', reflectionQuality: 'high',
-      ssao: true, ssaoIntensity: 0.7 }),
+      ssao: true, ssaoIntensity: 0.9 }),
   })
 
 export const DEFAULT_GRAPHICS: Readonly<GraphicsSettings> = Object.freeze({
@@ -226,6 +226,24 @@ function readGraphics(raw: unknown): GraphicsSettings {
   // High default, so a stored Performance setup does not silently gain
   // a post pass (and lose its preset name) on upgrade.
   if (raw.schema === GRAPHICS_SCHEMA) return mergeGraphics(DEFAULT_GRAPHICS, raw)
+  if (raw.schema === 5) {
+    // Schema 5 shipped SSAO too weak to see; its preset intensities
+    // (0.45/0.7) map to the re-authored defaults so a stored preset
+    // keeps its name and gains the stronger AO. Custom values stay.
+    const migrated = mergeGraphics(DEFAULT_GRAPHICS, raw)
+    const oldIntensity = { low: 0.45, medium: 0.45, high: 0.7 } as const
+    for (const key of ['low', 'medium', 'high'] as const) {
+      const p = GRAPHICS_PRESETS[key]
+      if (p.msaa === migrated.msaa && p.shadowQuality === migrated.shadowQuality &&
+        p.reflectionQuality === migrated.reflectionQuality &&
+        p.ssao === migrated.ssao &&
+        Math.abs(migrated.ssaoIntensity - oldIntensity[key]) < 1e-6) {
+        migrated.ssaoIntensity = p.ssaoIntensity
+        break
+      }
+    }
+    return migrated
+  }
   if (raw.schema === 2 || raw.schema === 3 || raw.schema === 4) {
     const migrated = mergeGraphics(DEFAULT_GRAPHICS, raw)
     if (bool(raw.ssao) === undefined && clamped(raw.ssaoIntensity, 0, 1) === undefined) {
