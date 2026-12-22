@@ -140,7 +140,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit (SSAO composite when enabled) and the EASU target is freed/not retained. |
-| `ssao.ts` | Half-resolution SSAO: depth-reconstructed hemisphere kernel, depth-derivative normals, separable bilateral blur; composited as an occlusion multiplier in present (grade-once). DepthTexture + MSAA depth resolve attach only while enabled. |
+| `ssao.ts` | Half-resolution SSAO: world-anchored kernel rotation, soft occlusion, two-scale bilateral blur, depth-checked temporal reprojection; composited as an occlusion multiplier in present (grade-once). DepthTexture + MSAA depth resolve attach only while enabled. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
 | `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. Lazy chunk, loaded in parallel with world boot. |
 | `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement, horn/impact/near-miss stimulus bus, player-state snapshot for pedestrian reactions. |

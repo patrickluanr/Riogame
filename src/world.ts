@@ -728,6 +728,7 @@ export class World {
    *  view-space positions from depth, so stale projection uniforms
    *  would misplace occlusion. Cheap uniform writes only. */
   private applySsao() {
+    this.camera.updateMatrixWorld()
     this.fsr.setSsao({
       enabled: this.ssaoEnabled(),
       intensity: this.graphics?.ssaoIntensity ?? 0,
@@ -735,6 +736,7 @@ export class World {
       cameraFar: this.camera.far,
       projectionMatrix: this.camera.projectionMatrix,
       inverseProjectionMatrix: this.camera.projectionMatrixInverse,
+      cameraWorldMatrix: this.camera.matrixWorld,
     })
   }
   private applyGraphics(g: Readonly<GraphicsSettings>) {
