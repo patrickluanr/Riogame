@@ -218,7 +218,7 @@ swap casually.
 | `fx` | vec2 | `Batch` kind/tag → material selection in physical/foliage shaders (kind = surface class, tag = variant/seed data; glass quads pack aperture via `showroom.ts: aperture()`). |
 | `metrics`, `axis` | vec3, vec2 | Building worker → `vertex` under `BUILDINGS`: decimetre dims/type unpacked to `dim`, flat `direction`, `wallStart`, `profile` and `variant`. Details geometry supplies zeroed `axis`. |
 | `bindPart`, `complexion`, `topColor`, `pantsColor`, `hairColor`, `legs`, `motion` | vec2/vec3×4/vec4×2 | Pedestrian instancing → skinned vertex shader. |
-| `traits`, `pose` | vec4×2 | Pedestrian instancing → vertex/fragment: traits = seed, age (−1 child … 1 elderly), body morph, clothing context; pose = sit blend, activity mode, head yaw, forward lean. Morphs/stoop/head-scale are pure functions of `traits`. |
+| `traits`, `pose` | vec4×2 | Pedestrian instancing → vertex/fragment: traits = individual appearance seed, adult age (0 … 1 elderly), body morph, clothing context; pose = sit blend, activity mode, head yaw, forward lean. Adult body morphs and stoop are pure functions of `traits`. |
 | `temperature` | float | Lamp points (warm/cool) in environment shader. |
 | Instanced attributes | — | Trees/parked cars/pedestrians use `InstancedMesh` matrices + instance colour; culling packs visible subsets (see architecture). |
 
