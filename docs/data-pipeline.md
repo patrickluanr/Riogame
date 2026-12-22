@@ -148,3 +148,21 @@ included), Copernicus Sentinel/DEM, Poly Haven CC0, plus library licences:
 full notices and reuse terms in [DATA.md](../DATA.md). Keep attribution
 visible (pause-menu footer + DATA.md) when distributing adaptations; do not
 strip notices during regeneration.
+
+## Public spaces and small water features
+
+Run `RIO_DATA=/path/to/extract python scripts/pracas.py` from the repository
+root with the same BBBike Rio extract used for roads (`rio.osm.pbf`), osmium,
+pyproj and Shapely 2. This writes `public/data/pracas.bin`, gzip JSON sorted
+by world position. Each row holds `[x, z, kind, osmId, ring?]` in local metres.
+For `pool` and `fountain`, the optional flat XZ list is the open ring of a
+closed way simplified within 0.14 m. The source excludes explicitly indoor,
+covered and upper-level features. `play` comes from nodes or inset playground
+ways. `banca` and `table` come from nodes. `garden`, `park` and `square`
+are candidate points at least 1.75 m inside eligible ways, with multiple
+points per way possible. The paving worker checks nearby geometry and terrain
+before placing anything. This layer omits relation-only sites.
+
+The building files retain their existing layout. Both workers pass the same
+offset to the first ring count, tile id, profile and height in decimetres to
+`src/typology.ts`. It uses the absolute outer ring area in square metres.

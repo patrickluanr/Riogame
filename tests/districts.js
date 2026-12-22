@@ -41,6 +41,8 @@ const { carBody } = await import('../src/collision.ts')
 const roads = new Roads()
 const details = [0, 0, 0, 0]
 const finishes = new Set()
+const forms = new Set()
+const materials = new Set()
 for (const [place, x, z] of [
   ['Rocinha', 19502, 7208],
   ['Cidade de Deus', 7944, 2810],
@@ -63,6 +65,10 @@ for (const [place, x, z] of [
   assert(near, place)
 
   const scene = await stream(near.x, near.z)
+  for (const parcel of scene.obstacles) if (parcel.facade != null) forms.add(parcel.facade & 7)
+  for (const mesh of [scene.props, scene.facades]) {
+    for (let i = 0; i < mesh.fx.length; i += 2) if (mesh.fx[i] >= 62) materials.add(mesh.fx[i])
+  }
   const { fx, uv, rgb } = scene.facades
   for (let i = 0; i < fx.length; i += 2) {
     const type = fx[i]
@@ -167,3 +173,5 @@ for (const [place, x, z] of [
 console.log('Screens, blinds, AC units, murals', details, 'Shop finishes', finishes.size)
 assert(details.every((count) => count > 0))
 assert(finishes.size > 64)
+assert.equal(forms.size, 8, 'streamed building variations')
+for (const k of [62, 63, 64, 65, 66, 67]) assert(materials.has(k), 'missing street material ' + k)

@@ -172,6 +172,8 @@ presence/no-stale, not duplicate-freedom — see above).
 | `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
 | `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
+| `pracas.ts` | Indexes OSM open spaces. Builds nearby water basins, newsstands, playgrounds, kerb furniture and undergrowth with local clearance checks. |
+| `typology.ts` | Selects a deterministic architectural style shared by the building and paving workers from a parcel ring, profile and height. |
 | `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, collision footprints. |
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |

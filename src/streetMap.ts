@@ -14,6 +14,7 @@ import {
 import type { XYZ } from './mesh'
 export type Footprint = {
   profile?: number
+  facade?: number
   eave?: number
   x: number
   z: number

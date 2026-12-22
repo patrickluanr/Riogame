@@ -7,6 +7,8 @@
 
 ## OpenStreetMap
 
+- `public/data/pracas.bin` uses © OpenStreetMap contributors via BBBike under the [ODbL](https://www.openstreetmap.org/copyright). It includes mapped newsagent and picnic table nodes, playground sites and simplified pool and fountain outlines. Public park, square and garden boundaries constrain candidate positions. The game models the planting, equipment and furniture procedurally and skips sites that fail local clearance tests. Building finishes are interpretations of neighborhood references applied to the existing parcel geometry.
+
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). OSM coverage and classification vary.
 
 - Centerlines, names, land cover, parks and water via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/), tile archive 20261122_124456_pt, zoom 14.

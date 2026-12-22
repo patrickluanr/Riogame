@@ -1,0 +1,400 @@
+// Rio public space and ground-level water details, emitted in the paving worker.
+import type { Shop } from './lojas'
+import earcut from 'earcut'
+import { read } from './data'
+import { Bucket, type Strip } from './surface'
+import { body, type Body } from './collision'
+import { rng, closest, along } from './roads'
+import type { Batch, XYZ } from './mesh'
+
+type Site = [
+  number,
+  number,
+  'park' | 'garden' | 'square' | 'table' | 'play' | 'banca' | 'pool' | 'fountain',
+  number,
+  number[]?,
+]
+export async function loadPracas() {
+  const sites: Site[] = JSON.parse(new TextDecoder().decode(await read('data/pracas.bin')))
+  const grid = new Bucket<Site>(180)
+  for (const site of sites) {
+    const [x, z] = site
+    grid.add(site, x - 171, z - 171, x + 171, z + 171)
+  }
+  return grid
+}
+type Free = (x: number, z: number, r: number) => boolean
+type Height = (x: number, z: number) => number
+type Solid = (value: Body) => void
+function frame(x: number, y: number, z: number, a: number) {
+  const c = Math.cos(a),
+    s = Math.sin(a)
+  return (u: number, h: number, v: number): XYZ => [x + c * u - s * v, y + h, z + s * u + c * v]
+}
+
+// Split blades, fan palms and bromeliad rosettes. Two bent surfaces per
+// leaf share the prop batch. The fragment shader cuts the outline and veins.
+export function rosette(b: Batch, x: number, y: number, z: number, size: number, seed: number, type: number) {
+  const random = rng(seed)
+  const count = type === 1 ? 7 : 10
+  const phase = random() * Math.PI
+  const hue = [0x467237, 0x326338, 0x648139, 0x698c46, 0x3b7939][Math.abs(seed) % 5]
+  for (let i = 0; i < count; i++) {
+    const p = frame(x, y, z, phase + i * 2.4)
+    const reach = size * (0.38 + 0.59 * random()),
+      rise = size * (1.05 - (reach / size) * 0.52 + 0.22 * random()) * (type === 1 ? 1.42 : 0.78)
+    const w = size * (type === 1 ? 0.177 : type === 2 ? 0.144 : 0.094)
+    const tip = rise * (type === 1 ? 1.26 : 0.64 + random() * 0.61)
+    const tone = i % 3 === 1 ? 0x829e3c : hue
+    const v = b.p.length / 3
+    for (const [d, h, r, t] of [
+      [0, 0, 0.13, 0],
+      [reach * 0.49, rise, 1, 0.54],
+      [reach, tip, 0.62, 1],
+    ]) {
+      for (const s of [-1, 1]) b.point(...p(w * s * r, h, d), tone, 62, (s + 1) * 0.5, t, type)
+    }
+    b.ix.push(v, v + 1, v + 2, v + 2, v + 1, v + 3, v + 2, v + 3, v + 4, v + 4, v + 3, v + 5)
+  }
+  if (type === 0 && random() < 0.61) {
+    for (let j = 0; j < 3; j++) {
+      const p = frame(x, y, z, phase + j * 2.1)
+      b.quad(
+        p(-0.06, 0.31 * size, 0),
+        p(0.06, 0.31 * size, 0),
+        p(0.04, 0.79 * size, 0.14),
+        p(-0.04, 0.79 * size, 0.14),
+        j === 1 ? 0xf89922 : 0xdb3520,
+        62,
+      )
+    }
+  }
+}
+
+// Narrow cast-concrete troughs like the planted sidewalks at Jardim Botânico.
+// The long axis points along the kerb.
+export function trough(b: Batch, x: number, y: number, z: number, a: number, seed: number) {
+  const p = frame(x, y, z, a)
+  const stone = seed % 2 ? 0xb8afa1 : 0x90877b
+  b.box(...p(0, 0.107, 0), 1.46, 0.33, 0.49, stone, -a, 24)
+  b.box(...p(0, 0.276, 0), 1.54, 0.117, 0.553, stone, -a, 23)
+  b.box(...p(0, 0.34, 0), 1.375, 0.035, 0.43, 0x493929, -a)
+  for (let i = -1; i <= 1; i++)
+    rosette(b, ...p(0.467 * i, 0.33, 0), i ? 0.322 : 0.42, seed + i, Math.abs(seed + i) % 2)
+}
+
+function table(b: Batch, x: number, y: number, z: number, a: number, picnic: boolean, solid: Solid) {
+  const p = frame(x, y, z, a),
+    concrete = 0xb0a99c
+  if (picnic) {
+    for (let j = -2; j <= 2; j++) b.box(...p(0, 0.782, j * 0.152), 1.88, 0.084, 0.145, 0x995836, -a)
+    for (const s of [-1, 1]) {
+      b.box(...p(0.586 * s, 0.397, 0), 0.147, 0.78, 0.715, concrete, -a, 24)
+      b.box(...p(0, 0.44, 0.734 * s), 1.86, 0.083, 0.326, 0xa5673e, -a)
+      for (const k of [-1, 1]) b.box(...p(0.59 * k, 0.17, 0.732 * s), 0.148, 0.49, 0.29, concrete, -a)
+    }
+    solid(body(x, z, a, 0.959, 0.919))
+    return
+  }
+  b.bar(p(0, -0.14, 0), p(0, 0.739, 0), 0.158, concrete, 24)
+  b.box(...p(0, 0.772, 0), 0.846, 0.124, 0.846, 0xd9cdb4, -a, 23)
+  b.quad(
+    p(-0.345, 0.838, -0.345),
+    p(0.345, 0.838, -0.345),
+    p(0.345, 0.838, 0.345),
+    p(-0.345, 0.838, 0.345),
+    0xf5dcad,
+    63,
+  )
+  solid(body(x, z, a, 0.43, 0.43))
+  for (let j = 0; j < 4; j++) {
+    const u = 0.794 * Math.cos(j * Math.PI * 0.5),
+      v = 0.794 * Math.sin(j * Math.PI * 0.5)
+    b.bar(p(u, -0.14, v), p(u, 0.424, v), 0.089, concrete, 24)
+    b.bar(p(u, 0.39, v), p(u, 0.486, v), 0.204, 0xd3c3ac, 24)
+    const [sx, , sz] = p(u, 0, v)
+    solid(body(sx, sz, a, 0.185, 0.185))
+  }
+}
+
+function playground(b: Batch, x: number, y: number, z: number, a: number, blue: boolean, solid: Solid) {
+  const p = frame(x, y, z, a),
+    rail = blue ? 0x197bba : 0x22a56f,
+    bright = 0xf1bb20
+  for (const s of [-1, 1]) {
+    b.bar(p(-0.79, -0.24, s * 0.39), p(-0.79, 1.95, s * 0.39), 0.046, rail, 3)
+    b.bar(p(-1.53, -0.21, s * 0.39), p(-0.79, 1.22, s * 0.39), 0.046, rail, 3)
+    b.bar(p(-0.81, 1.46, s * 0.325), p(1.16, 0.366, s * 0.325), 0.067, bright)
+    b.bar(p(-0.79, 1.94, s * 0.39), p(-0.27, 1.56, s * 0.35), 0.045, rail, 3)
+  }
+  for (let j = 0; j < 5; j++)
+    b.box(...p(-1.39 + 0.136 * j, 0.19 + 0.243 * j, 0), 0.182, 0.062, 0.791, bright, -a, 3)
+  b.box(...p(-0.805, 1.226, 0), 0.44, 0.09, 0.862, rail, -a)
+  b.bar(p(-0.652, 1.239, 0), p(1.18, 0.185, 0), 0.09, 0xe74b22, 3, false)
+  for (const sign of [-1, 1]) {
+    b.quad(
+      p(-0.672, 1.279, 0),
+      p(-0.672, 1.279, 0.34 * sign),
+      p(1.2, 0.204, 0.34 * sign),
+      p(1.2, 0.204, 0),
+      0xef4928,
+      3,
+    )
+  }
+  b.box(...p(1.336, 0.164, 0), 0.353, 0.091, 0.705, 0xe64b2e, -a)
+  b.box(...p(1.31, -0.006, 0), 0.16, 0.31, 0.45, rail, -a)
+  solid(body(x, z, a, 1.56, 0.451))
+}
+
+// Reject conflicts across the interior as well as around the perimeter.
+// Horizontal water must not cut through a sloping lawn or a building.
+function basin(b: Batch, ring: number[], fountain: boolean, free: Free, ground: Height, solid: Solid) {
+  let lo = Infinity,
+    hi = -Infinity,
+    x0 = Infinity,
+    x1 = -Infinity
+  const edges: [number, number, number, number][] = []
+  const probe = (x: number, z: number, r: number) => {
+    const h = ground(x, z)
+    lo = Math.min(lo, h)
+    hi = Math.max(hi, h)
+    return lo > 0.28 && hi - lo < 0.47 && free(x, z, r)
+  }
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const x = ring[i],
+      z = ring[i + 1],
+      dx = ring[j] - x,
+      dz = ring[j + 1] - z
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.94))
+    for (let k = 0; k < n; k++) if (!probe(x + (dx * k) / n, z + (dz * k) / n, 0.62)) return
+    x0 = Math.min(x0, x)
+    x1 = Math.max(x1, x)
+    edges.push([x, z, dx, dz])
+  }
+  for (let a = x0 + 0.6; a < x1; a += 1.2) {
+    const hits: number[] = []
+    for (const [x, z, dx, dz] of edges) if (x > a !== x + dx > a) hits.push(z + (dz * (a - x)) / dx)
+    hits.sort((u, v) => u - v)
+    for (let i = 0; i + 1 < hits.length; i += 2) {
+      for (let v = hits[i]; v < hits[i + 1]; v += 1.2) if (!probe(a, v, 0.88)) return
+    }
+  }
+  const y = hi + (fountain ? 0.335 : 0.101)
+  const k = b.p.length / 3
+  for (const [x, z] of edges) b.point(x, y, z, 0x168f9d, 64, x - x0, z - edges[0][1], Number(fountain))
+  for (const i of earcut(ring)) b.ix.push(k + i)
+  for (const [x, z, dx, dz] of edges) {
+    const angle = Math.atan2(dz, dx),
+      width = Math.hypot(dx, dz)
+    const u = x + dx * 0.5,
+      v = z + dz * 0.5
+    b.box(u, (y + lo) * 0.5, v, width + 0.04, y - lo + 0.126, 0.211, 0xddd4bc, -angle, 23)
+    solid(body(u, v, angle, width * 0.5 + 0.025, 0.124))
+  }
+  return true
+}
+
+// Folded shutters, illustrated newspaper racks and a shallow green canopy.
+function banca(
+  b: Batch,
+  x: number,
+  y: number,
+  z: number,
+  a: number,
+  side: number,
+  slot: number,
+  solid: Solid,
+) {
+  const p = frame(x, y, z, a)
+  const green = 0x145546
+  b.box(...p(0, 1.13, 0), 2.84, 2.39, 1.192, green, -a, 3)
+  b.box(...p(0, 2.42, side * 0.081), 3.18, 0.175, 1.62, 0xbcbfb6, -a, 3)
+  b.box(...p(0, 2.156, side * 0.618), 2.94, 0.329, 0.13, 0x183c36, -a, 3)
+  const face = (u: number, offset: number, h: number, w: number, height: number, k: number, tag: number) => {
+    const v = offset * side
+    const d = side * w * 0.5
+    b.quad(
+      p(u - d, h, v),
+      p(u + d, h, v),
+      p(u + d, h + height, v),
+      p(u - d, h + height, v),
+      0xe7d9b9,
+      k,
+      1,
+      1,
+      tag,
+    )
+  }
+  face(0, 0.696, 2.023, 2.817, 0.259, 37, slot)
+  face(0, 0.606, 0.39, 2.692, 1.59, 68, 0)
+  for (let i = 0; i < 4; i++)
+    b.box(...p(0, 0.404 + i * 0.404, side * 0.649), 2.76, 0.041, 0.142, 0xa5b8b5, -a, 3)
+  for (const k of [-1, 1]) {
+    b.box(...p(k * 1.422, 1.17, 0), 0.027, 1.61, 1.11, 0x8e9d95, -a, 29)
+    b.box(...p(k * 0.467, 1.166, 0.622 * side), 0.042, 1.64, 0.06, green, -a)
+  }
+  solid(body(x, z, a, 1.445, 0.727))
+}
+
+export function furnishPracas(
+  b: Batch,
+  sites: Bucket<Site>,
+  x: number,
+  z: number,
+  free: Free,
+  ground: Height,
+  roads: Bucket<Strip>,
+  solid: Solid,
+  names: Shop[],
+) {
+  const water: number[][] = []
+  const dry = (u: number, v: number) => {
+    for (const ring of water) {
+      let inside = false
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        if (
+          ring[i + 1] > v !== ring[j + 1] > v &&
+          u < ring[i] + ((v - ring[i + 1]) * (ring[j] - ring[i])) / (ring[j + 1] - ring[i + 1])
+        )
+          inside = !inside
+      }
+      if (inside) return false
+    }
+    return true
+  }
+  const local = sites.near(x, z)
+  for (const [u, v, kind, , ring] of local) {
+    if (!ring || Math.hypot(u - x, v - z) > 168) continue
+    if (dry(u, v) && basin(b, ring, kind === 'fountain', free, ground, solid)) water.push(ring)
+  }
+  for (const [u, v, kind, id, ring] of local) {
+    if (ring || Math.hypot(u - x, v - z) > 133) continue
+    let a = (id % 61) * 0.1,
+      gap = Infinity,
+      side = 1
+    for (const s of roads.near(u, v)) {
+      if (s.road.kind) continue
+      const hit = closest(s, u, v),
+        off = hit.dist - s.road.width * 0.5
+      if (off < gap) {
+        gap = off
+        a = along(s) - Math.PI * 0.5
+        side = hit.lateral > 0 ? -1 : 1
+      }
+    }
+    if (kind === 'banca') {
+      if (names.length >= 46 || !dry(u, v) || gap < 1.03 || !free(u, v, 1.68)) continue
+      const y = ground(u, v)
+      const p = frame(u, y, v, a)
+      if (
+        y < 0.57 ||
+        [-1.37, 1.37].some((t) => {
+          const [px, , pz] = p(t, 0, 0)
+          return Math.abs(ground(px, pz) - y) > 0.126
+        })
+      )
+        continue
+      const slot = names.push([u, v, 'JORNAIS  •  REVISTAS', 'newsagent']) - 1
+      banca(b, u, y, v, a, side, slot, solid)
+      continue
+    }
+    const seed = Math.imul(Math.round(u * 10) ^ id, 48271) ^ Math.imul(Math.round(v * 10), 17957)
+    const plant = kind === 'garden' || ((kind === 'park' || kind === 'square') && Math.abs(seed) % 3 !== 0)
+    if ((kind === 'park' || kind === 'square') && gap > 9.5) continue
+    const r = kind === 'play' ? 1.76 : plant ? 0.96 : kind === 'table' ? 1.41 : 1.08
+    if (!dry(u, v) || gap < r + 0.65 || !free(u, v, r)) continue
+    const h = ground(u, v)
+    if (
+      h < 0.55 ||
+      [ground(u - r, v), ground(u + r, v), ground(u, v - r), ground(u, v + r)].some(
+        (t) => Math.abs(t - h) > 0.136,
+      )
+    )
+      continue
+    if (plant) {
+      if (kind === 'square') {
+        trough(b, u, h, v, a, seed)
+        solid(body(u, v, a, 0.77, 0.28))
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const px = u + 0.395 * Math.cos(i * 2.4),
+            pz = v + 0.395 * Math.sin(i * 2.4)
+          rosette(b, px, ground(px, pz) - 0.035, pz, i ? 0.47 : 0.58, seed + i, i % 3)
+        }
+      }
+    } else if (kind === 'play') playground(b, u, h, v, a, !!(seed & 1), solid)
+    else table(b, u, h, v, a, kind === 'table', solid)
+  }
+  return dry
+}
+
+export function curbDetail(b: Batch, x: number, y: number, z: number, a: number, seed: number, solid: Solid) {
+  const p = frame(x, y, z, a)
+  if (seed % 5 < 3) {
+    trough(b, x, y, z, a, seed)
+    solid(body(x, z, a, 0.773, 0.28))
+  } else if (seed % 5 === 3) {
+    // Paired galvanised bicycle stands.
+    for (const u of [-0.43, 0.43]) {
+      for (const v of [-0.19, 0.19]) {
+        b.bar(p(u, -0.05, v), p(u, 0.689, v), 0.029, 0x767e80, 3)
+        b.bar(p(u, 0.689, v), p(u, 0.77, v * 0.63), 0.029, 0x767e80, 3)
+      }
+      b.bar(p(u, 0.77, -0.121), p(u, 0.77, 0.121), 0.029, 0x767e80, 3)
+      solid(body(x + Math.cos(a) * u, z + Math.sin(a) * u, a, 0.052, 0.217))
+    }
+  } else {
+    // Raised metal lixeira with an open mesh basket.
+    b.bar(p(0, -0.12, 0), p(0, 0.71, 0), 0.046, 0x343f40, 3)
+    for (const h of [0.69, 1.07]) {
+      for (const k of [-1, 1]) {
+        b.bar(p(-0.424, h, k * 0.214), p(0.424, h, k * 0.214), 0.024, 0x3e6660, 3, false)
+        b.bar(p(0.42 * k, h, -0.213), p(0.42 * k, h, 0.213), 0.024, 0x3e6660, 3, false)
+      }
+    }
+    for (let j = -4; j <= 4; j++) {
+      const u = j * 0.103
+      for (const v of [-0.21, 0.21]) b.bar(p(u, 0.69, v), p(u, 1.065, v), 0.016, 0x607472, 3, false)
+      b.bar(p(u, 0.695, -0.21), p(u, 0.695, 0.21), 0.016, 0x607472, 3, false)
+    }
+    solid(body(x, z, a, 0.449, 0.24))
+  }
+}
+
+// The understorey is keyed to the actual nearby trunk coordinates, and
+// remains independent of canopy streaming order and the viewer's heading.
+export function understory(
+  b: Batch,
+  x: number,
+  y: number,
+  z: number,
+  ground: Height,
+  free: Free,
+  near: boolean,
+) {
+  const seed = Math.imul(Math.round(x * 100), 73856093) ^ Math.imul(Math.round(z * 100), 19349663)
+  const random = rng(seed)
+  const n = near ? 4 : 2
+  for (let j = 0; j < n; j++) {
+    const a = random() * 6.28,
+      r = 0.72 + random() * 2.52
+    const u = x + Math.cos(a) * r,
+      v = z + Math.sin(a) * r
+    const size = 0.47 + random() * 0.69
+    const h = ground(u, v)
+    if (h < 0.65 || Math.abs(h - y) > r * 0.82 || !free(u, v, size)) continue
+    rosette(b, u, h - 0.084, v, size, seed + j, ((seed + j) >>> 0) % 3)
+  }
+  if (!near) return
+  if (random() < 0.49) {
+    // Hanging epiphytes at the trunk rather than a new tree.
+    rosette(b, x + 0.12, y + 1.33 + random() * 1.1, z, 0.48, seed, 0)
+  } else {
+    for (let j = 0; j < 3; j++) {
+      const p = frame(x, y, z, random() * 6.28)
+      const [u, , v] = p(0.86, 0, 0)
+      const h = ground(u, v)
+      if (Math.abs(h - y) < 0.57) b.bar(p(0.07, 0.39, 0), [u, h - 0.038, v], 0.088, 0x574837, 5, false)
+    }
+  }
+}

@@ -26,6 +26,8 @@ no network.
 | `tests/slopes.mjs` | Crossfall limits in three hilly districts. |
 | `tests/stream.mjs` | Viaduto Engenheiro Freyssinet deck heights stable across displaced terrain grids. |
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
+| `tests/pracas.mjs` | OSM point and outline integrity, pool clearances, newsstand orientation, street furniture bounds and slope rejection. |
+| `tests/typology.mjs` | Parcel style packing, record offsets and form eligibility by area and height. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
 | `tests/resolution.mjs` | Fixed-1× policy: default render/output = 1 across DPR/touch/size/cadence; explicit override sets both equally; invalid overrides fall back to 1. |
 | `tests/attractors.mjs` | Attractor registry, activity curves, density field. |

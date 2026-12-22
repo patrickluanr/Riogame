@@ -1,6 +1,7 @@
 // Worker hosted by city.ts: extrudes one 2 km tile's surveyed buildings
 // into height-band chunks for the facade shader. Positions and heights
 // are decimetres local to the tile; city scales the group by 0.1.
+import { parcelStyle } from './typology'
 import { hipRoof } from './roof'
 import earcut from 'earcut'
 import { urbanParcels } from './data'
@@ -98,8 +99,7 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     const size = band === 0 ? 2500 : band === 8 ? 5000 : band === 15 ? 10000 : 23000
     const cell = band * 2048 + Math.floor(src[at + 1] / size) + Math.floor(src[at + 2] / size) * 32
     // Stable parcel styles are independent of LOD, scene position and draw order.
-    const style =
-      3 + profile * 512 + ((Math.imul(src[at + 1], 3253) ^ Math.imul(src[at + 2], 13331) ^ (id * 53)) & 511)
+    const style = 3 + profile * 512 + parcelStyle(src, at, id, profile, h)
     if (!bins.has(cell))
       bins.set(cell, {
         band,

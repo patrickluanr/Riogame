@@ -65,6 +65,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/city.ts` tile streaming, `src/navigation.ts` camera/pilot,
   `src/ground.ts` player walk/drive state.
 - Street layer: `src/avenue.ts` (local street scene), `src/streetscape.ts`,
+  `src/pracas.ts`, `src/typology.ts`,
   `src/paving.ts`, `src/surface.ts`, `src/roads.ts`, `src/roadbed.ts`,
   `src/junctions.ts`, `src/decks.ts`, `src/tunnels.ts`, `src/streetMap.ts`,
   `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,

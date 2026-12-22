@@ -1,3 +1,4 @@
+import { Form } from './typology'
 import { fixtureBox } from './showroom'
 import * as T from 'three'
 
@@ -54,6 +55,7 @@ varying vec3 dim;
 attribute vec3 metrics;
 attribute vec2 axis;
 flat out vec2 direction;
+flat out vec2 wallStart;
 flat out float variant;
 flat out float profile;
 #endif
@@ -67,6 +69,8 @@ void main(){
     profile=floor(code/512.);
     if(variant>0.)dim.z=mod(metrics.z,4.);
     direction=axis;
+    // Both wall triangles end on the same lower start vertex.
+    wallStart=P.xz;
     N=(viewMatrix*vec4(P,1.)).xyz;
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
@@ -517,6 +521,7 @@ export const facade =
   atmosphere +
   /*glsl*/ `
 flat in vec2 direction;
+flat in vec2 wallStart;
 flat in float variant;
 flat in float profile;
 uniform sampler2D cutMap;
@@ -727,9 +732,16 @@ void main(){
   else if(style<10.){paint=vec3(.72,.778,.77);trim=vec3(.832,.855,.871);}
   else{paint=vec3(.91,.852,.755);trim=vec3(.362,.32,.29);}
   // Local tendencies only. Surveyed dimensions always control the shape.
-  bool oldQuarter=(profile==2.||profile==7.&&v<.44)&&h<19.;
-  bool laje=profile==1.&&h<17.;
-  bool house=(profile==5.||profile==6.||profile==11.||profile==7.)&&h<11.5;
+  float form=mod(floor(v*513.+.5)-1.,8.);
+  bool raw=form==${Form.infill}.;
+  bool tiled=form==${Form.tiled}.;
+  bool conjunto=form==${Form.conjunto}.;
+  bool oldQuarter=form==${Form.sobrado}.;
+  bool ribbon=form==${Form.ribbon}.;
+  bool curtainWall=form==${Form.glass}.;
+  bool varanda=form==${Form.varanda}.;
+  bool laje=(profile==1.||raw)&&h<17.&&!conjunto;
+  bool house=tiled||form==0.&&(profile==0.||profile==5.||profile==6.||profile==11.||profile==7.)&&h<11.5;
   bool shed=profile==8.||profile==13.;
   bool beach=(profile==3.||profile==4.||profile==12.)&&h>8.;
   bool school=profile==10.;
@@ -741,8 +753,10 @@ void main(){
     if(style==3.||style==4.||style==7.||style==9.)paint=mix(paint,limewash,oldQuarter?.88:.69);
     if(oldQuarter)trim=vec3(.961,.935,.818);
   }
-  float story=h/max(1.,floor(h/(laje?2.78:3.12)+.5));
-  bool masonry=laje&&(materialSeed<.26||(dim.y>story&&materialSeed<.58));
+  float story=max(h,.1)/max(1.,floor(h/(laje?2.78:3.12)+.5));
+  // Upper additions can be unfinished above a rendered ground floor.
+  float layer=hash(vec2(floor(dim.y/story),floor(v*513.)));
+  bool masonry=laje&&!tiled&&(raw?(layer>.31||dim.y>story&&materialSeed<.52):layer>.76);
   if(laje){
     trim=vec3(.586,.558,.496);
     if(masonry)paint=mix(vec3(.564,.267,.164),vec3(.817,.445,.285),fract(v*34.1));
@@ -752,6 +766,20 @@ void main(){
   if(shed){paint=mix(vec3(.593,.653,.677),vec3(.846,.827,.736),v); trim=mix(vec3(.153,.324,.423),vec3(.55,.279,.18),step(.8,v));}
   if(school){paint=vec3(.87,.859,.799);trim=vec3(.169,.335,.534);}
   if(beach)paint=mix(paint,vec3(.958,.954,.922),profile==4.?.67:.38);
+  if(tiled){
+    paint=mix(paint,mix(vec3(.198,.477,.733),vec3(.869,.314,.178),step(.55,v)),.64);
+    trim=mix(vec3(.115,.235,.417),vec3(.926,.877,.768),step(.39,materialSeed));
+  }
+  if(oldQuarter){
+    paint=mix(vec3(.93,.807,.583),vec3(.599,.751,.719),materialSeed);
+    trim=vec3(.983,.932,.819);
+  }
+  if(conjunto){
+    paint=mix(vec3(.914,.824,.548),vec3(.641,.789,.74),materialSeed);
+    trim=vec3(.935,.921,.87);
+  }
+  if(ribbon||varanda)paint=mix(paint,vec3(.968,.956,.903),.62);
+  if(curtainWall)trim=mix(vec3(.091,.268,.407),vec3(.183,.209,.214),materialSeed);
   vec3 color=paint;
   float dist=length(cameraPosition-P);
   float close=1.-smoothstep(150.,800.,dist);
@@ -782,7 +810,7 @@ void main(){
       color*=1.-.247*(1.-smoothstep(.1,2.4,P.y));
     }
   }else if(abs(norm.y)>.72){
-    bool clay=kind>2.5||!shed&&!laje&&(h<13.||oldQuarter)&&v<(profile==6.||profile==7.?.76:.53)&&kind<1.5;
+    bool clay=kind>2.5||varanda&&profile==4.&&v<.44||!shed&&!laje&&(h<13.||oldQuarter)&&v<(profile==6.||profile==7.?.76:.53)&&kind<1.5;
     bool metal=shed||(!laje&&!clay&&(kind>1.5||v>.85));
     vec2 roofGrid=(materialSeed<.5?P.xz:P.zx);
     if(kind>2.5)roofGrid.y+=P.y*.2;
@@ -803,6 +831,20 @@ void main(){
       float ridge=clay?1.:1.-max(seam.x,seam.y)*(metal?.278:.126);
       vec3 tex=clay?.638+.92*grain:.763+.624*grain;
       color*=mix(vec3(1.),tex*(.871+runoff*.21)*ridge,close);
+      // Corrugated roof laps, translucent shed skylights and mottled
+      // clay courses. Filter by footprint to avoid shimmer in flight.
+      if(clay){
+        vec2 course=roofGrid*vec2(5.35,3.44);
+        vec2 fade=1.-smoothstep(vec2(.14),vec2(.56),fwidth(course));
+        color*=1.+close*(.119*cos(course.x*6.283)*fade.x-.188*smoothstep(.79,.98,fract(course.y))*fade.y);
+      }else if(shed){
+        vec2 roofCell=abs(fract(roofGrid/vec2(7.4,4.28))-.5);
+        float lightStrip=(1.-smoothstep(.066,.079,roofCell.x))*(1.-smoothstep(.43,.47,roofCell.y));
+        color=mix(color,vec3(.756,.835,.849),lightStrip*.68*close);
+      }else if(laje){
+        float repair=hash(floor(roofGrid*vec2(.33,.21)));
+        color*=1.+(repair-.5)*.182*close;
+      }
       if(weather.y>.001){
         float wet=weather.y*close*smoothstep(.16,.71,dirt*.69+runoff*.31);
         color*=1.-.28*wet;
@@ -814,27 +856,34 @@ void main(){
     }
   }else{
     vec2 tangent=normalize(direction);
-    float x=dot(P.xz,tangent);
-    bool curtainWall=!shed&&!beach&&!school&&(profile==9.&&h>9.||h>20.&&(style==1.||style==5.||style==9.));
-    float spacing=curtainWall?1.82:2.32+fract(v*38.)*1.36;
-    if(laje)spacing=1.87+materialSeed*.89;
+    float x=dot(P.xz-wallStart,tangent);
+    float run=length(direction)*.1;
+    float spacing=curtainWall?1.67:ribbon?1.48:conjunto?3.15:oldQuarter?2.74:varanda?3.21:2.32+fract(v*38.)*1.36;
+    if(laje)spacing=1.97+materialSeed*.94;
     if(shed)spacing=4.8;
     float floorHt=shed?h:story;
-    bool store=dim.y<floorHt&&h>2.4&&!shed&&!school&&(!house&&!laje||v<.14);
-    vec2 span=vec2(store?2.441:spacing,floorHt);
-    span.y=max(.65,span.y);
+    bool store=dim.y<floorHt&&h>2.4&&!shed&&!school&&!conjunto&&(!house&&!laje||v<.14);
+    float bays=max(1.,floor(run/(store?2.441:spacing)+.5));
+    vec2 span=vec2(max(.65,run/bays),max(.65,floorHt));
     vec2 q=vec2(x,dim.y)/span;
-    if(laje)q.x+=fract(floor(q.y)*.384+v);
+    // Small offsets stay inside the bay instead of wrapping cut windows
+    // onto the next corner. Alternate short infill walls are left blind.
+    if(laje&&!store)q.x+=(layer-.5)*.155;
+    float baySeed=hash(floor(q)+floor(wallStart*.37)+floor(v*511.));
+    bool sealed=!store&&raw&&baySeed<.237;
+    bool blank=run<1.24||sealed||(!store&&laje&&run<4.55&&layer<.17);
     if(shed)q.y-=.292;
     float aa=clamp(max(length(dFdx(q)),length(dFdy(q)))*.635,.003,1.);
     vec2 m=abs(fract(q)-.5);
     vec2 rect=1.-smoothstep(vec2(.28,.24)-aa*.5,vec2(.28,.24)+aa*.5,m);
     float win=mix(rect.x*rect.y,.32,aa);
     float strip=1.-smoothstep(.056,.09+aa*.15,m.y);
-    if(curtainWall)win=mix(win,1.-smoothstep(.32,.46,m.y),.91);
+    if(curtainWall||ribbon)win=mix(win,1.-smoothstep(ribbon?.19:.32,ribbon?.28:.46,m.y),.9);
+    if(conjunto)win*=.66;
+    if(blank)win=0.;
     // Two bays share a single shop volume. Keep individual window mullions.
     vec2 roomGrid=store?vec2(q.x*.5,q.y):q;
-    float room=hash(floor(roomGrid)+vec2(floor(v*4093.),floor(materialSeed*719.)+profile*29.));
+    float room=hash(floor(roomGrid)+floor(wallStart*.39)+vec2(floor(v*4093.),floor(materialSeed*719.)+profile*29.));
     vec3 glass=mix(vec3(.134,.205,.234),vec3(.535,.601,.614),room*.64+v*.3);
     win*=smoothstep(-.08,.08,dim.y);
     color=mix(paint,glass,win);
@@ -843,7 +892,7 @@ void main(){
     glow=win*step(store?.34:.69,room)*(1.-day);
     if(close>0.){
       vec2 wallUV=vec2(x,P.y)*.3;
-      bool ceramic=!laje&&!shed&&(style==2.||style==8.||style==10.||beach||school);
+      bool ceramic=tiled||!laje&&!shed&&!conjunto&&(style==2.||style==8.||style==10.||beach||school);
       vec3 surface=ceramic?texture2D(tiles,wallUV).rgb*3.4:
         (style==0.&&h<18.&&!laje&&!shed?texture2D(brick,wallUV*.7).rgb*1.57:texture2D(wall,wallUV).rgb*1.9);
       vec3 plaster=paint*(.38+surface*.62);
@@ -880,7 +929,13 @@ void main(){
           plaster=mix(plaster,brickTone,1.-smoothstep(.15,.8,filterWidth));
         }
         float slab=smoothstep(.447,.472+aa*.35,m.y);
-        float post=smoothstep(.461,.48+aa*.36,abs(fract(x/3.25)-.5));
+        float post=smoothstep(.444,.472+aa*.36,abs(fract(x/span.x)-.5));
+        if(!masonry&&!tiled){
+          // Uneven render wearing away to the red block below.
+          float edge=texture2D(noiseTex,vec2(x,dim.y)*.41).a;
+          float spall=smoothstep(.596,.697,edge*.53+age*.34+.26*slab);
+          plaster=mix(plaster,vec3(.59,.352,.24)*(.713+.52*edge),spall*patina);
+        }
         plaster=mix(plaster,trim*(.828+.241*age),max(slab,post*float(masonry)));
       }else if(shed){
         float corrugation=.92+.08*cos(x*39.)*(1.-smoothstep(.003,.032,aa));
@@ -920,13 +975,40 @@ void main(){
           plaster*=1.+.162*striation*patina*smoothstep(.412,.44,m.x);
         }
       }
-      if(curtainWall)plaster=trim*.71;
+      if(curtainWall){
+        plaster=mix(trim,vec3(.109,.125,.132),.35+.31*step(.43,m.y));
+      }else if(conjunto){
+        // Alternating pale vertical spandrels on repeated walk-up blocks.
+        float spine=1.-smoothstep(.206,.226+aa,m.x);
+        plaster=mix(plaster,trim*(.842+.223*age),spine);
+        plaster*=1.-.19*(1.-smoothstep(.006,.023+aa,abs(m.x-.225)));
+        if(dim.y<.69)plaster*=.67;
+      }else if(tiled){
+        vec2 tile=abs(fract(vec2(x,dim.y)*(materialSeed<.52?6.65:10.))-.5);
+        float glaze=1.-smoothstep(.011,.044,aa);
+        float joint=smoothstep(.426,.48,max(tile.x,tile.y));
+        plaster=mix(plaster,vec3(.733,.754,.73),glaze*joint*.53);
+        plaster=mix(plaster,trim,.91*smoothstep(.44,.466+aa,m.y));
+      }else if(ribbon||varanda){
+        float apron=smoothstep(.243,.269+aa,m.y);
+        plaster=mix(plaster,paint*(.838+.196*age),apron);
+        plaster*=1.-smoothstep(.409,.46+aa,m.y)*(varanda?.28:.146);
+      }
+      if(oldQuarter&&!store){
+        // Quoins, inset panels and dentils above the tall paired sash.
+        float corner=min(x,run-x);
+        float edge=1.-smoothstep(.24,.27,corner);
+        float joint=smoothstep(.446,.495,abs(fract(dim.y*2.7)-.5));
+        plaster=mix(plaster,trim*(.93-.31*joint),edge*patina);
+        float crown=step(.89,fract(q.y))*step(.27,fract(x*3.7));
+        plaster+=.088*crown*patina;
+      }
       // Mildew streaks below sills and chalky bands at the top of the wall.
       float spill=texture2D(noiseTex,wallUV*vec2(1.62,.111)).a;
       plaster*=1.-(.18+.21*weather.y)*smoothstep(.473,.868,spill)*(1.-smoothstep(.0,.77,fract(q.y)));
       plaster*=1.-weather.y*(.047+.196*spill*(1.-smoothstep(0.,2.88,dim.y)));
       plaster*=1.-.15*(1.-smoothstep(.0,.418,h-dim.y));
-      if(oldQuarter&&!store)plaster=mix(plaster,trim,.89*smoothstep(.389,.42+aa,m.y));
+      if(oldQuarter&&!store)plaster=mix(plaster,trim*(.92+.08*age),.77*smoothstep(.389,.42+aa,m.y));
       vec2 size=store?vec2(.445,.42):vec2(.32+.074*v,.273+.08*v);
       if(!store){
         if(curtainWall)size=vec2(.496,.431);
@@ -937,21 +1019,46 @@ void main(){
       if(oldQuarter&&!store)size=vec2(.238,.354);
       if(laje&&!store)size=vec2(.229+.113*v,.208+.052*room);
       if(school||beach&&!store)size=vec2(.432,.255);
+      if(!store){
+        if(conjunto)size=vec2(.196,.214+.069*step(.46,room));
+        if(curtainWall)size=vec2(.496,.442);
+        if(ribbon)size=vec2(.498,.249);
+        if(varanda)size=vec2(.432,.392);
+        if(tiled)size=vec2(.346,.267);
+        if(oldQuarter)size=vec2(.224,.359);
+      }
       if(shed)size=vec2(.436,.097);
+      if(sealed){
+        vec2 face=abs(fract(q)-.5);
+        float grille=step(.681,fract(q.y))*step(fract(q.y),.805)*step(face.x,.261);
+        vec2 vent=abs(fract(vec2(q.x*10.,.5+(fract(q.y)-.742)*8.))-.5);
+        float voidMask=1.-smoothstep(.21,.41,max(vent.x,vent.y));
+        plaster=mix(plaster,mix(trim,vec3(.143,.115,.102),voidMask),grille*patina);
+      }
+      if(blank)size=vec2(-1.);
       vec2 coords=fract(q);
       float arch=0.;
-      if(oldQuarter&&style>4.)arch=max(0.,coords.y-.612)*.725;
+      if(oldQuarter&&style>3.&&!store)arch=max(0.,coords.y-.67)*1.17;
       float frameEdge=max(length(vec2(m.x,arch))-size.x,m.y-size.y);
       float border=1.-smoothstep(-aa,aa,frameEdge);
       float pane=1.-smoothstep(-aa,aa,frameEdge+.035);
       float crossbar=1.-smoothstep(.007,.016+aa,min(m.x,abs(coords.y-.717)));
-      if(curtainWall)crossbar=0.;
+      if(curtainWall||ribbon)crossbar=0.;
+      if(conjunto)crossbar=max(crossbar,1.-smoothstep(.009,.018+aa,abs(coords.y-.46)));
+      if(oldQuarter&&!store){
+        float radial=abs(abs(coords.x-.5)-max(0.,coords.y-.65));
+        crossbar=max(crossbar,step(.65,coords.y)*(1.-smoothstep(.005,.013+aa,radial)));
+      }
       if((house||laje||school)&&!store){
         float slats=1.-smoothstep(.05,.085+aa*12.,abs(fract(q.x*18.)-.5));
         crossbar=max(crossbar,slats*(1.-smoothstep(.008,.032,aa))*step(.42,room));
       }
       float recess=.45+.55*smoothstep(0.,.174,size.y+.5-coords.y);
-      float reveal=(1.-border)*smoothstep(-.045,.003,-frameEdge);
+      float reveal=(1.-border)*(1.-smoothstep(.004,.029+aa,frameEdge));
+      if(oldQuarter&&!store){
+        float surround=1.-smoothstep(.042,.054+aa,frameEdge);
+        plaster=mix(plaster,trim*(.831+.159*smoothstep(.0,.027,frameEdge)),surround*patina);
+      }
       plaster*=1.-.28*reveal;
       vec3 frame=mix(vec3(.824,.814,.766),vec3(.112,.129,.14),step(.45,v));
       if(oldQuarter)frame=mix(vec3(.24,.11,.066),vec3(.063,.276,.237),step(.51,v));
@@ -990,7 +1097,10 @@ void main(){
           tint=mix(tint,vec3(.723,.744,.711)*(.85+.147*fold),shutter*patina);
         }
       }
-      if(curtainWall)tint=mix(tint,vec3(.039,.117,.166),.451);
+      if(curtainWall){
+        tint=mix(tint,trim,.56)*(.83+.25*fract(room*17.));
+        if(!store)tint*=.88+.12*smoothstep(.08,.16,coords.y);
+      }
       if(store)tint+=vec3(.065,.036,.016)*step(.421,room);
       vec3 wallColor=mix(plaster,frame,border);
       float opening=pane*(1.-crossbar);

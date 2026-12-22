@@ -158,7 +158,7 @@ swap casually.
 | `tint` | vec3 (Uint8 normalised) | `Batch`/packets → physical & foliage fragments (authored albedo). |
 | `stopDistances` | vec2 (Int16) | Pavement only. Carries forward and reverse distances to the nearest stop line in centimetres. The default is 20,000. |
 | `fx` | vec2 | `Batch` kind/tag → material selection in physical/foliage shaders (kind = surface class, tag = variant/seed data; glass quads pack aperture via `showroom.ts: aperture()`). |
-| `metrics`, `axis` | vec3, vec2 | Building worker → `vertex` under `BUILDINGS`: decimetre dims/type unpacked to `dim`, flat `direction`, `variant`. Details geometry supplies zeroed `axis`. |
+| `metrics`, `axis` | vec3, vec2 | Building worker → `vertex` under `BUILDINGS`: decimetre dims/type unpacked to `dim`, flat `direction`, `wallStart`, `profile` and `variant`. Details geometry supplies zeroed `axis`. |
 | `bindPart`, `complexion`, `topColor`, `pantsColor`, `hairColor`, `legs`, `motion` | vec2/vec3×4/vec4×2 | Pedestrian instancing → skinned vertex shader. |
 | `traits`, `pose` | vec4×2 | Pedestrian instancing → vertex/fragment: traits = seed, age (−1 child … 1 elderly), body morph, clothing context; pose = sit blend, activity mode, head yaw, forward lean. Morphs/stoop/head-scale are pure functions of `traits`. |
 | `temperature` | float | Lamp points (warm/cool) in environment shader. |
@@ -219,7 +219,19 @@ Only two, both set at material construction:
 Prefer uniforms over new defines: each define forks a program and every
 material sharing the chunk must agree. If you add one, document it here.
 
+Both triangles of each wall must end on the same bottom start vertex.
+Its world XZ and outgoing decimetre axis anchor an integer number of bays on
+that wall. The three low bits of the nine-bit parcel variation select a form
+in `src/typology.ts`. The other bits vary finishes. The same code drives
+close-up railings, cornices and sunshades across streaming boundaries.
+
 ### Street materials
+
+Materials 62–68 cover cutout tropical leaves, checkerboards, rippling basin
+water, pierced ironwork, drying clothes, fruit displays and magazine covers.
+All share the existing prop and facade batches. Leaf tags select the blade
+shape. Basin UVs are local metres, with tag 1 for fountains and 0 for pools.
+
 
 Material 47 expands each pair of wire vertices across the camera ray in the
 vertex shader. Its tag is the horizontal tangent angle. The UVs hold the signed

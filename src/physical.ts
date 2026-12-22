@@ -250,6 +250,28 @@ void main(){
           col=(motif>1.5?vec3(.674,.523,.413):vec3(.626,.602,.562))*(.68+.72*pavement.g)*(1.-.25*seam*fade);
         }
       }
+      if(k>12.99&&k<13.24&&d<53.){
+        // Irregular limestone setts and flush utility lids embedded in the
+        // pavement material. No overlapping decal meshes on steep streets.
+        vec2 q=vec2(abs(st.x)-abs(tag.y)*.5,st.y);
+        if(k>13.16){
+          vec2 tile=q*12.4+.27*bump;
+          tile.x+=.43*mod(floor(tile.y),2.);
+          vec2 p=abs(fract(tile)-.5);
+          float fade=1.-smoothstep(.21,.73,length(fwidth(tile)));
+          float joint=smoothstep(.406,.495,max(p.x,p.y));
+          col*=1.+fade*(.073*cos(dot(floor(tile),vec2(21.3,6.9)))-.24*joint);
+        }
+        vec2 hatch=vec2(q.x-.78,mod(q.y+(st.x>0.?0.:8.4),23.)-11.5);
+        float r=length(hatch);
+        if(r<.323&&q.x>.41){
+          float ridge=step(.52,fract((hatch.x+hatch.y)*28.));
+          float grid=max(ridge,step(.61,fract((hatch.x-hatch.y)*28.)));
+          vec3 iron=vec3(.256,.245,.23)*(.74+.39*grid);
+          if(abs(r-.24)<.009||abs(r-.294)<.009)iron*=.44;
+          col=mix(col,iron,1.-smoothstep(.286,.319,r));
+        }
+      }
       if(k<13.5&&paint.b<.99){
         vec2 foot=vec2(abs(st.x)-abs(tag.y)*.5,(paint.b-.5)*20.);
         float tactile=stripe(foot.x-.55,.263,aa)*stripe(foot.y,1.06,aa);
@@ -295,7 +317,70 @@ void main(){
     gl_FragColor=vec4(aerial(skin*(.38+.62*day)),1.);
     return;
   }
-  if(k>60.5&&k<61.5){
+  if(k>67.5&&k<68.5){
+    vec2 grid=st*vec2(12.,4.);
+    vec2 q=fract(grid);
+    float label=fract(dot(floor(grid),vec2(.739,.387)));
+    vec3 cover=mix(vec3(.94,.226,.104),vec3(.057,.436,.598),label);
+    col=mix(paint,cover,step(.696,q.y));
+    if(q.y>.78&&q.y<.921&&q.x>.136&&q.x<.883)col=vec3(.997);
+    if(q.y>.29&&q.y<.66&&q.x>.06&&q.x<.94)
+      col=texture2D(shopRooms,(vec2(mod(floor(grid.x),4.),floor(grid.y))+.15+.71*q)*.25).rgb;
+    if(q.y<.256&&fract(q.y*23.)<.4&&q.x<.84)col*=.41;
+    if(q.x<.045)col*=.38;
+  }else if(k>66.5&&k<67.5){
+    // Painted citrus, leaves and a narrow border on juice-bar tiles.
+    vec2 q=st-.5;
+    float r=length(q);
+    vec3 pulp=tag.y<1.?vec3(.42,.69,.07):tag.y<2.?vec3(.94,.29,.14):tag.y<3.?vec3(.98,.67,.03):vec3(.58,.27,.57);
+    col=max(abs(q.x),abs(q.y))>.452?paint:vec3(.965,.9,.667);
+    if(r<.37){
+      float spoke=abs(sin(4.*atan(q.x,q.y+.00001)));
+      col=mix(vec3(.99,.9,.72),pulp,smoothstep(.05,.15,spoke)*smoothstep(.024,.055,r));
+      if(r>.322)col=pulp*.77;
+    }
+    if(length((q-vec2(.155,.326))*vec2(1.,2.3))<.136)col=vec3(.168,.401,.132);
+    spec=.41;
+  }else if(k>65.5&&k<66.5){
+    float x=abs(st.x-.5);
+    if(tag.y<1.&&(x>.33&&st.y<.63||x<.095&&st.y>.919))discard;
+    if(tag.y==1.&&(x<.063&&st.y<.74||x>.381))discard;
+    col*=.79+.13*cos(st.x*32.+P.z)+.09*st.y;
+    if(tag.y==2.&&fract(st.y*6.)<.195)col*=.71;
+  }else if(k>64.5&&k<65.5){
+    // Fine railings cut through to the recessed window behind.
+    vec2 p=fract(st*vec2(7.,2.4))-.5;
+    float picket=abs(p.x);
+    float detail=1.-smoothstep(.18,.84,fwidth(st.x)*7.);
+    float line=tag.y<1.?abs(p.y):tag.y<2.?abs(length(p*vec2(.78,1.))-.322):1.;
+    if(picket>.091&&line>.044&&detail>.14)discard;
+    col*=.79+.24*step(.0,p.x);spec=.39;
+  }else if(k>63.5&&k<64.5){
+    // Pool tile grid, moving caustics and reflected skylight.
+    vec2 wave=st*vec2(3.8,2.4);
+    vec2 n=sin(wave+clock*vec2(.74,-1.1)+sin(wave.yx*.71+clock*.64));
+    vec2 tile=abs(fract((st+.019*n)*5.)-.5);
+    float seam=smoothstep(.465,.5,max(tile.x,tile.y))*(1.-smoothstep(9.,34.,d));
+    float light=pow(max(0.,.5*(n.x+n.y)),4.);
+    col=mix(vec3(.046,.499,.576),vec3(.162,.689,.759),.5+.5*n.x*n.y);
+    col+=vec3(.18,.22,.21)*light+.081*seam;
+    norm=normalize(norm+vec3(.081*n.x,0.,.073*n.y));
+    enamel=.69;spec=.82;roughness=.116;
+  }else if(k>62.5&&k<63.5){
+    vec2 board=clamp(st*8.,0.,7.999);
+    col=mix(vec3(.164,.181,.146),paint,mod(floor(board.x)+floor(board.y),2.));
+    col*=.95+.07*texture2D(noiseTex,st).r;
+  }else if(k>61.5&&k<62.5){
+    float r=abs(st.x-.5)*2.;
+    float t=st.y;
+    float edge=1.-pow(abs(2.*t-1.),tag.y<.5?1.35:2.75);
+    float rib=fract(14.*t-r*1.17);
+    if(tag.y>1.5&&rib<.16)edge*=.29;
+    if(r>edge+.048)discard;
+    float vein=(1.-smoothstep(.0,.062,r))+.28*smoothstep(.82,1.,rib);
+    col*=.62+.47*t+.22*vein+.134*r;
+    emit=.115;spec=.17;
+  }else if(k>60.5&&k<61.5){
     // Painted gable panels. The UV grid is in metres, independent of wall length.
     vec2 tile=st*1.45;
     vec2 p=fract(tile)-.5;
@@ -457,10 +542,16 @@ void main(){
     float hole=1.-smoothstep(.28,.39,frame.x+frame.y*.8);
     col=mix(paint,vec3(.106,.101,.091),hole);
   }else if(k>44.5&&k<45.5){
-    float ridge=tag.y<.5?st.y*22.:tag.y<1.5?st.x*26.:(st.x+st.y)*17.;
+    float ridge=tag.y<.5?st.y*22.:tag.y<1.5?st.x*26.:(abs(st.x-.5)+st.y)*17.;
     float fade=1.-smoothstep(.16,.56,fwidth(ridge));
     col=paint*(1.12+fade*(.196*cos(ridge*6.283)-.285*smoothstep(.81,.96,fract(ridge))));
     col*=.79+.21*smoothstep(.0,.11,st.y);
+    if(st.y>.765&&st.y<.952){
+      float bar=abs(fract(st.x*33.)-.5);
+      col=mix(vec3(.083,.118,.136),paint,step(.391,bar));
+    }
+    if(abs(st.x-.5)<.009||abs(st.y-.738)<.016)col=paint*.72;
+    if(abs(st.x-.53)<.011&&abs(st.y-.46)<.063)col=vec3(.748,.724,.624);
     spec=.151;
   }else if(k>43.5&&k<44.5){
     vec4 icon=texture2D(streetAtlas,(vec2(mod(tag.y,8.),2.-floor(tag.y/8.))+st)*vec2(.125,1./24.));
