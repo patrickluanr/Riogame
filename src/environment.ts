@@ -283,20 +283,36 @@ export function rain(uniforms: Record<string, T.IUniform>) {
     blending: T.AdditiveBlending,
     vertexShader: `
       uniform float clock,day;
+      uniform vec3 streetUV;
+      uniform vec4 lantern;
+      uniform sampler2D cityLight;
+      varying vec3 sparkle;
       varying float bright;
       void main(){
         float v=fract(position.x*87.3+position.z*51.3);
-        vec3 dir=vec3(1.75,-12.-3.*v,.49);
+        vec3 dir=vec3(3.42,-12.-3.*v,-1.43);
         vec3 box=vec3(34.,24.,34.);
         vec3 rel=mod(position+clock*dir-cameraPosition,box)-box*.5;
         float tip=float(gl_VertexID%2);
         rel+=dir*tip*(.008+.008*v);
+        // Bright drops briefly pick up warm and cool streetlight pools.
+        // Evaluate once per endpoint, with the same lamp atlas as the road.
+        sparkle=vec3(.82,.905,1.);
+        if(day<.96&&streetUV.z>.1){
+          vec3 world=cameraPosition+rel;
+          vec2 uv=(world.xz-streetUV.xy)/streetUV.z+.5;
+          vec2 lamps=textureLod(cityLight,clamp(uv,0.,1.),0.).rg;
+          float fade=(1.-smoothstep(2.,9.,abs(world.y-lantern.w-3.)))*(1.-day);
+          sparkle=mix(sparkle,vec3(.17,.26,.41),1.-day);
+          sparkle+=fade*(vec3(1.55,.82,.24)*lamps.r+vec3(.61,1.01,1.5)*lamps.g);
+        }
         bright=(.08+.24*v)*(.6+.4*day)*(.32+.68*tip)*smoothstep(.8,3.2,length(rel))*(1.-smoothstep(9.,18.,length(rel)));
         gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*rel,1.);
       }`,
     fragmentShader: `
       varying float bright;
-      void main(){gl_FragColor=vec4(.82,.905,1.,bright);}
+      varying vec3 sparkle;
+      void main(){gl_FragColor=vec4(sparkle,bright);}
     `,
   })
   const drops = new T.LineSegments(geo, material)

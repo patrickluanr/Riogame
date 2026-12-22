@@ -92,7 +92,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),
   `src/mesh.ts` (Batch builder), `src/packets.ts` (spatial draw ranges),
-  `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts` (fixed 1×
+  `src/captures.ts`, `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts` (fixed 1×
   policy, explicit override only), `src/relief.ts`,
   `src/fsr.ts` (retained MSAA scene target + present; 1:1 blit at the
   current equal render/output ratios),

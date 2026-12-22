@@ -1,3 +1,4 @@
+import { CapturePlan, Mirror, Shadow, Wet } from './captures'
 import { RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
 import type {
@@ -8,7 +9,7 @@ import type {
   PerfFlags,
 } from './perf'
 import { ipanemaWalk } from './showroom'
-import { rioSun } from './solar'
+import { daylight, rioMoon, rioSun } from './solar'
 import { pitch, stadium } from './maracana'
 import { maxCourts } from './espacos'
 import { InstanceVisibility } from './instances'
@@ -56,6 +57,11 @@ export class World {
     braking: { value: 0 },
     autoBody: { value: new T.Vector4(0, 0, 0, 0) },
     sunDir: { value: new T.Vector3() },
+    moonDir: { value: new T.Vector3() },
+    skyFill: { value: new T.Vector3() },
+    groundFill: { value: new T.Vector3() },
+    beamColor: { value: new T.Vector3() },
+    skyMotion: { value: new T.Vector3() },
     day: { value: 1 },
     warmth: { value: 0 },
     haze: { value: 1 },
@@ -126,7 +132,7 @@ export class World {
   private passBySerials = new Map<number, number>()
   weather: Weather = 'clear'
   wetTarget = new T.WebGLRenderTarget(480, 308)
-  private lastWet = 0
+  private captures = new CapturePlan()
   private lastDynamic = 0
   private wetCamera = new T.PerspectiveCamera()
   city = new City(this.uniforms)
@@ -137,7 +143,7 @@ export class World {
   bounce = new T.PerspectiveCamera()
   mirror = new T.WebGLRenderTarget(768, 448)
   shadow: T.WebGLRenderTarget
-  shadowMat = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  shadowMat = new T.MeshBasicMaterial({ side: T.DoubleSide, colorWrite: false })
   sea: T.Mesh
   sky: T.Mesh
   time = 15.5
@@ -147,10 +153,7 @@ export class World {
   overlay = () => {}
   onReady = () => {}
   onClimateChange = () => {}
-  private lastReflection = 0
   private lastTraffic = 0
-  private lastShadow = 0
-  private lastScene = 0
   private shadowTarget = new T.Vector3(Infinity, 0, 0)
   private shadowRadius = 0
   private lastView = new T.Matrix4()
@@ -159,7 +162,6 @@ export class World {
   private frames = 0
   private lastFrame = 0
   private waterOnly = new T.Scene()
-  private invalidShadow = true
   // Scene matrix updates are gated (see updateMatrices): the city is
   // static between streaming swaps, so a full scene traversal per pass
   // is wasted CPU on the A54. matrixDirty forces one full update after
@@ -168,7 +170,6 @@ export class World {
   private matrixDirty = true
   private drawSeq = 0
   private matrixFullSeq = -1
-  private pending = false
   private contextLost = false
   private contextOverlay?: HTMLDivElement
   // Avenue refresh retry: the draw loop re-asks every frame while close,
@@ -399,9 +400,12 @@ export class World {
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
     const size = innerWidth < 650 ? 1536 : 2048
-    this.shadow = new T.WebGLRenderTarget(size, size)
+    // Only depth is sampled. Keep a minimal renderable R8 colour attachment
+    // for Three's framebuffer, with writes disabled during caster draws.
+    this.shadow = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
     this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
-    this.uniforms.shadowMapRio.value = this.shadow.depthTexture
+    this.shadow.depthTexture.compareFunction = T.LessEqualCompare
+    this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = T.LinearFilter
     this.uniforms.mirror.value = this.mirror.texture
     void this.loadShore()
     const skyMat = new T.ShaderMaterial({
@@ -514,8 +518,7 @@ export class World {
       if (this.perfEnabled) this.createGpuTimer()
       if (this.contextOverlay) this.contextOverlay.style.display = 'none'
       this.dirty = this.redraw = true
-      this.invalidShadow = true
-      this.pending = true
+      this.captures.invalidate()
       this.lastView.identity()
       this.fsr.invalidate()
       this.applyResize(true)
@@ -629,6 +632,7 @@ export class World {
       mirrorH = Math.min(650, h)
     if (this.mirror.width !== mirrorW || this.mirror.height !== mirrorH)
       this.mirror.setSize(mirrorW, mirrorH)
+    this.captures.invalidate(Mirror | Wet)
     this.dirty = this.redraw = true
   }
   private mainBufferKey = ''
@@ -780,13 +784,24 @@ export class World {
     await this.pilot.ground.enter(save.mode, { ...this.pilot.view, x: save.position.x, z: save.position.z }, save.yaw)
     return true
   }
+  private updateLight() {
+    const u = this.uniforms
+    const phase = .5 - .5 * u.moonDir.value.dot(u.sunDir.value)
+    const moon = phase * smoothstep(u.moonDir.value.y, 0, .4)
+    const light = daylight(u.day.value, u.warmth.value, u.weather.value.x, u.sunDir.value.y, moon)
+    u.skyFill.value.fromArray(light.sky)
+    u.groundFill.value.fromArray(light.bounce)
+    u.beamColor.value.fromArray(light.direct)
+    u.skyMotion.value.z = Math.atan2(u.sunDir.value.z, u.sunDir.value.x)
+  }
   setWeather(name: Weather) {
     if (!Object.hasOwn(climates, name)) throw new Error('Unknown weather preset')
     this.weather = name
     this.uniforms.weather.value.fromArray(climates[name])
+    this.updateLight()
     this.uniforms.haze.value =
       name === 'mist' ? 3.62 : name === 'rain' ? 2.51 : name === 'clearing' ? 1.14 : 1
-    this.lastWet = 0
+    this.captures.invalidate(Mirror | Wet)
     this.dirty = this.redraw = true
     this.onClimateChange()
   }
@@ -796,8 +811,10 @@ export class World {
     this.uniforms.sunDir.value.set(east, up, south)
     this.uniforms.day.value = smoothstep(up, -0.135, 0.17)
     this.uniforms.warmth.value = 1 - smoothstep(up, 0.035, 0.535)
+    this.uniforms.moonDir.value.fromArray(rioMoon(hours, this.surveyDate))
+    this.updateLight()
     this.dirty = true
-    this.lastShadow = 0
+    this.captures.invalidate()
     this.onClimateChange()
   }
   async init() {
@@ -879,21 +896,23 @@ export class World {
       if (obj instanceof T.InstancedMesh && obj.material === nursery.mat) obj.material = nursery.shadow
     scene.overrideMaterial = this.shadowMat
     r.setRenderTarget(this.shadow)
+    this.cullBounds(s)
     this.gpuBegin('shadow')
     try {
       r.render(scene, s)
     } finally {
       this.gpuEnd()
       this.recordPass('shadow')
+      this.restoreBounds()
+      scene.overrideMaterial = null
+      for (const obj of trees.children)
+        if (obj instanceof T.InstancedMesh && obj.material === nursery.shadow) obj.material = nursery.mat
+      animated.forEach((obj) => (obj.visible = true))
+      car.visible = showCar
+      traffic.visible = visible
+      this.forest.group.visible = showForest
+      this.sky.visible = this.sea.visible = true
     }
-    scene.overrideMaterial = null
-    for (const obj of trees.children)
-      if (obj instanceof T.InstancedMesh && obj.material === nursery.shadow) obj.material = nursery.mat
-    animated.forEach((obj) => (obj.visible = true))
-    car.visible = showCar
-    traffic.visible = visible
-    this.forest.group.visible = showForest
-    this.sky.visible = this.sea.visible = true
     this.shadowTarget.copy(target)
     this.shadowRadius = radius
   }
@@ -908,6 +927,7 @@ export class World {
     b.lookAt(look.add(b.position))
     b.updateMatrixWorld()
     this.uniforms.mirrorVP.value.multiplyMatrices(b.projectionMatrix, b.matrixWorldInverse)
+    const skyPosition = this.sky.position.clone()
     this.sky.position.copy(b.position)
     this.sky.updateMatrixWorld()
     this.uniforms.reflecting.value = 1
@@ -938,21 +958,25 @@ export class World {
       this.lighting.lamps,
     ].filter((o) => o.visible)
     hide.forEach((o) => (o.visible = false))
+    this.cullBounds(b)
     this.gpuBegin('mirror')
     try {
       r.render(scene, b)
     } finally {
       this.gpuEnd()
       this.recordPass('mirror')
+      this.restoreBounds()
+      hide.forEach((o) => (o.visible = true))
+      this.sky.position.copy(skyPosition)
+      this.sky.updateMatrixWorld()
+      this.drops.visible = rain
+      this.city.blocks.visible = prev
+      this.forest.group.visible = prevForest
+      this.city.active.forEach((c, i) => (c.surface.geometry = backup[i]))
+      this.sea.visible = true
+      this.uniforms.reflecting.value = 0
+      this.uniforms.grading.value = 1
     }
-    hide.forEach((o) => (o.visible = true))
-    this.drops.visible = rain
-    this.city.blocks.visible = prev
-    this.forest.group.visible = prevForest
-    this.city.active.forEach((c, i) => (c.surface.geometry = backup[i]))
-    this.sea.visible = true
-    this.uniforms.reflecting.value = 0
-    this.uniforms.grading.value = 1
   }
   // A dedicated, low-cost reflection of nearby geometry across the local road.
   // Projective lookup preserves parallax when the chase camera moves.
@@ -988,18 +1012,20 @@ export class World {
     this.sky.scale.setScalar(0.002)
     this.sky.updateMatrixWorld()
     u.grading.value = 0
+    this.cullBounds(b)
     this.gpuBegin('wet')
     try {
       r.render(scene, b)
     } finally {
       this.gpuEnd()
       this.recordPass('wet')
+      this.restoreBounds()
+      u.grading.value = 1
+      this.sky.scale.setScalar(1)
+      this.sky.position.copy(skyZ)
+      this.sky.updateMatrixWorld()
+      hidden.forEach((o) => (o.visible = true))
     }
-    u.grading.value = 1
-    this.sky.scale.setScalar(1)
-    this.sky.position.copy(skyZ)
-    this.sky.updateMatrixWorld()
-    hidden.forEach((o) => (o.visible = true))
     u.wetMirror.value = this.wetTarget.texture
     u.wetPlane.value = plane
   }
@@ -1057,25 +1083,18 @@ export class World {
     this.breakables.group.updateMatrixWorld()
     this.pilot.ground.flight.model?.plane.updateMatrixWorld()
   }
-  private drawCity() {
-    const cam = this.camera
-    this.updateMatrices()
-    this.occlusion.prepare(
-      cam.position,
-      this.pilot.ground.avenue,
-      !!this.pilot.ground.mode && !this.pilot.ground.flying && this.city.blocks.visible,
-    )
+  private cullBounds(cam: T.Camera, main = false) {
     this.frustum.setFromProjectionMatrix(
       this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
     )
     if (this.boundsAge > 240) this.rebuildBounds()
-    this.boundsAge++
+    if (main) this.boundsAge++
     const planes = this.frustum.planes,
-      occluding = this.occlusion.active,
+      occluding = main && this.occlusion.active,
       hidden = this.hidden
     hidden.length = 0
     // Bounding spheres are a poor fit for long streets and low, broad tiles.
-    // Only the primary pass is culled this way, leaving off-camera casters intact.
+    // Auxiliary passes use their own frustum. Only the main eye may use wall occlusion.
     for (const e of this.boundsCache) {
       if (!e.o.visible) continue
       let outside = false
@@ -1098,6 +1117,20 @@ export class World {
         hidden.push(e.o)
       }
     }
+  }
+  private restoreBounds() {
+    for (const o of this.hidden) o.visible = true
+    this.hidden.length = 0
+  }
+  private drawCity() {
+    const cam = this.camera
+    this.updateMatrices()
+    this.occlusion.prepare(
+      cam.position,
+      this.pilot.ground.avenue,
+      !!this.pilot.ground.mode && !this.pilot.ground.flying && this.city.blocks.visible,
+    )
+    this.cullBounds(cam, true)
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
     this.gpuBegin('main')
@@ -1108,8 +1141,7 @@ export class World {
       this.recordPass('main')
       // Instances stay packed for the next main pass; restore() runs
       // before shadow/mirror/wet, which must see the full set.
-      for (const o of hidden) o.visible = true
-      hidden.length = 0
+      this.restoreBounds()
     }
   }
   private draw = (now: number) => {
@@ -1144,6 +1176,12 @@ export class World {
       this.redraw = true
     }
     const moved = !this.lastView.equals(this.camera.matrixWorld)
+    const prior = this.lastView.elements
+    const jump = moved && Math.hypot(
+      this.camera.position.x - prior[12],
+      this.camera.position.y - prior[13],
+      this.camera.position.z - prior[14],
+    ) > 120
     const cityStart = this.perfEnabled ? performance.now() : 0
     if (moved || this.dirty) {
       this.city.refresh(this.camera)
@@ -1177,7 +1215,13 @@ export class World {
     env.nightDrive.value = +ground.driving
     env.lantern.value.set(x, z, ground.yaw, ground.mode ? ground.pos.y : pos.y - relative)
     this.lighting.update(ground.avenue, dark)
-    this.drops.visible = this.weather === 'rain' && relative < 1450
+    // Resolve the camera level, so an open road above a tunnel stays wet.
+    const under = env.weather.value.y > .4 && ground.mode && !ground.flying &&
+      ground.avenue.ready && ground.avenue.hasTunnels
+        ? ground.avenue.locate(pos.x, pos.z, false, ground.pos.y)
+        : undefined
+    const sheltered = under?.nearest?.road.kind === -1 && under.off <= 0
+    this.drops.visible = this.weather === 'rain' && relative < 1450 && !sheltered
     if (!(ground.mode && ground.avenue.ready)) this.pedestrians.group.visible = false
     if (moved || this.city.changed || this.dirty || now - this.lastDynamic > (this.slow ? 380 : 32)) {
       const dtDyn = Math.min(0.12, (now - this.lastDynamic) * 0.001)
@@ -1314,64 +1358,56 @@ export class World {
         this.scheduleAvenueRetry(tx, tz)
     }
     const change = this.dirty || moved || this.city.changed
-    if (change) this.pending = true
-    if (this.city.changed || this.dirty) this.invalidShadow = true
-    if (this.pending && (!this.frames || now - this.lastScene > 160 || (!moved && !this.city.changed))) {
-      const v = this.pilot.view
-      const shifted =
-        Math.hypot(v.x - this.shadowTarget.x, v.z - this.shadowTarget.z) > this.shadowRadius * 0.15
-      const resized =
-        Math.abs(clamp(v.distance * 1.08, 240, 6600) - this.shadowRadius) > this.shadowRadius * 0.3
-      if (
-        !this.lastShadow ||
-        shifted ||
-        resized ||
-        (this.invalidShadow && (!moved || now - this.lastShadow > 350))
-      ) {
-        this.invalidShadow = false
-        if (!this.perfFlags.noShadow) this.renderShadow()
-        this.lastShadow = now
-      }
-      if (
-        !ground.mode ||
-        !this.frames ||
-        (now - this.lastReflection > (ground.avenue.coastal ? 650 : 5500) && (!moved || ground.speed !== 0))
-      ) {
-        if (!this.perfFlags.noMirror) this.reflection()
-        this.lastReflection = now
-      }
-      this.lastScene = now
-      this.pending = false
+    const v = this.pilot.view
+    const sun = !this.perfFlags.noShadow && env.sunDir.value.y > 0 && env.weather.value.x < .999
+    const wet = !sheltered && !this.perfFlags.noWet && !!ground.mode && !ground.flying && ground.avenue.ready && env.weather.value.y > .4
+    const passes = this.captures.next({
+      now,
+      moved,
+      jump,
+      streamed: this.city.changed || this.dirty,
+      animated: this.redraw,
+      sun,
+      shadowMoved:
+        Math.hypot(v.x - this.shadowTarget.x, v.z - this.shadowTarget.z) > this.shadowRadius * .15 ||
+        Math.abs(clamp(v.distance * 1.08, 240, 6600) - this.shadowRadius) > this.shadowRadius * .3,
+      mirror: !this.perfFlags.noMirror,
+      mirrorInterval: ground.flying || !ground.mode ? 160 : ground.avenue.coastal ? 650 : 5500,
+      wet,
+      slow: this.slow,
+    })
+    // Reflections, the dome and street shading must agree on the time
+    // even on the first frame after a pause or a jump.
+    if (now * .001 - env.skySeconds.value > (this.slow ? .6 : .125)) this.redraw = true
+    if (passes || change || this.redraw) {
+      const seconds = now * .001
+      env.skySeconds.value = env.clock.value = seconds
+      env.skyMotion.value.x = .32 * Math.sin(seconds * .0015)
+      env.skyMotion.value.y = -.17 * Math.sin(seconds * .00123)
+    }
+    if (!sun) {
+      env.bias.value = 0
+      env.shadowMapRio.value = null
+    }
+    if (!wet) {
+      env.wetPlane.value = -1000
+      env.wetMirror.value = null
+    }
+    if (passes) {
       this.redraw = true
-    }
-    if (
-      !this.perfFlags.noWet &&
-      ground.mode &&
-      ground.avenue.ready &&
-      this.uniforms.weather.value.y > 0.4
-    ) {
-      if (
-        !this.lastWet ||
-        this.dirty ||
-        (this.city.changed && now - this.lastWet > (this.slow ? 240 : 100)) ||
-        (moved && now - this.lastWet > (this.slow ? 250 : 85)) ||
-        (this.redraw && now - this.lastWet > 500)
-      ) {
-        this.wetReflection()
-        this.lastWet = now
+      if (passes & Shadow) {
+        this.renderShadow()
+        env.shadowMapRio.value = this.shadow.depthTexture
       }
-    } else {
-      this.lastWet = 0
-      this.uniforms.wetPlane.value = -1000
+      if (passes & Mirror) this.reflection()
+      if (passes & Wet) this.wetReflection()
     }
-    if (now * 0.001 - this.uniforms.skySeconds.value > (this.slow ? 0.6 : 0.125)) this.redraw = true
     if (change || this.redraw || now - this.lastFrame > (this.slow ? 400 : 32)) {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001
       this.sky.position.copy(this.camera.position)
       this.renderer.setRenderTarget(this.fsr.sceneTarget)
       if (change || this.redraw) {
-        this.uniforms.skySeconds.value = now * 0.001
         const drawStart = this.perfEnabled ? performance.now() : 0
         this.drawCity()
         this.mark('drawCity', drawStart)

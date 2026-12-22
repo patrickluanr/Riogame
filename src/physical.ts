@@ -86,7 +86,7 @@ float stripe(float dist,float radius,float aa){return 1.-smoothstep(max(0.,radiu
 float pow8(float x){x*=x;x*=x;return x*x;}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
-  float k=tag.x;
+  float k=abs(tag.x);
   vec3 col=paint;
   float d=length(local);
   float spec=0.;
@@ -95,6 +95,7 @@ void main(){
   float ao=1.;
   float roughness=.62;
   #ifdef PAVEMENT
+  float wet=tag.x<0.?0.:weather.y;
   {
     float aa=clamp(length(fwidth(st)),.006,.44)*.46;
     if(k<12.5){
@@ -189,7 +190,7 @@ void main(){
         float aggregate=d<90.?texture2D(noiseTex,P.xz*.86).b:.5;
         col*=.90+.20*aggregate-.101*track;
         col+=vec3(.048,.034,.016)*(1.-smoothstep(.29,.92,margin))*tar.a;
-        roughness=mix(.78,.46,track)-.17*weather.y;
+        roughness=mix(.78,.46,track)-.17*wet;
         float wear=.68+.32*smoothstep(.18,.58,texture2D(noiseTex,p*.42).a);
         col*=.88+.24*texture2D(noiseTex,P.xz*.041).r;
         col=mix(col,vec3(.98,.94,.82),max(band,mark*max(arrow,max(dashed,edge)))*wear*(.64+.34*aging));
@@ -623,8 +624,11 @@ void main(){
   }
   #endif
   vec3 dir=normalize(P-cameraPosition);
-  float shadow=occult(P,norm);
-  vec3 result=lit(col,norm,shadow)*ao;
+  // Negative material codes are tunnel paving. Keep ambient and local
+  // lights without sunlight leaking through the mountain.
+  float shadow=tag.x<0.?0.:occult(P,norm);
+  vec3 lux=radialLight(P);
+  vec3 result=surfaceLight(col,norm,shadow,lux)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
     vec3 ref=reflect(dir,norm);
@@ -644,9 +648,7 @@ void main(){
   #else
   if(norm.y>.4){
     vec2 roadUV=P.xz;
-    float wet=weather.y;
     float dusk=afterDark();
-    vec3 lux=(wet>.01||dusk>.001)?radialLight(P):vec3(0.);
     result+=dusk*lampColor(lux)*.147;
     if(wet>.01){
       vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
@@ -668,12 +670,14 @@ void main(){
       result*=1.-.42*wet;
       result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
       result+=wet*lampColor(lux)*(.08+standing*.21)*dusk;
-      if(weather.z>.1){
+      if(weather.z>.1&&d<21.&&standing>.01){
         vec2 u=P.xz*2.3;
-        float phase=fract(texture2D(noiseTex,floor(u)/512.).b*91.+clock*2.);
-        float fall=length(fract(u)-.5)-phase*.45;
-        float ripple=(1.-smoothstep(.005,.047,abs(fall)))*(1.-phase)*standing*(1.-smoothstep(4.,21.,d));
-        result+=ripple*.21;
+        vec3 seed=textureLod(noiseTex,(floor(u)+.5)/512.,0.).rgb;
+        float phase=fract(seed.b*91.+clock*2.);
+        vec2 center=.32+.36*fract(seed.rg*47.);
+        float fall=length(fract(u)-center)-phase*.31;
+        float ripple=(1.-smoothstep(.005,.045,abs(fall)))*(1.-phase)*standing*(1.-smoothstep(4.,21.,d));
+        result+=ripple*(.064+.152*day+.34*dusk*lampColor(lux));
       }
     }
   }

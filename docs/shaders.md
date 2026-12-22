@@ -30,10 +30,10 @@ and provides:
 - `lit(base, normal, shadow)` — hemisphere fill + wrapped direct sun +
   `cloudShadow()` + street-light pools/headlight beams after dark. Returns
   lit albedo; callers add emissives/specular afterwards.
-- `occult(pos, normal)` — PCF-ish sun shadow-map lookup (`shadowMapRio`,
+- `occult(pos, normal)` — WebGL2 linearly filtered depth comparison (`shadowMapRio`,
   `sunVP`, `bias`); returns 1 (lit) outside the shadow frustum or while
   `reflecting`.
-- `cloudShadow()` — drifting cumulus shadow from the noise field; multiplies
+- `cloudShadow()` — the eye and sun rays project through `cloudUV` into the same drifting weather layer above the city. The resulting cloud shadow multiplies
   only the direct sun term inside `lit()`, fades by distance/weather/sun
   elevation so fill and lamps never double-darken.
 - `skySample(dir)` / `horizon(dir)` — single weather/illumination model for
@@ -87,6 +87,9 @@ tileColor/streets/atlas` in City).
 
 | Uniform | Type | Meaning / writer |
 | --- | --- | --- |
+| `moonDir` | vec3 | Approximate lunar direction. Its dot product with the sun direction gives the phase. |
+| `skyMotion` | vec3 | CPU-computed sky drift XZ and solar azimuth in radians. |
+| `skyFill`, `groundFill`, `beamColor` | vec3 | Hemispheric fill and direct light computed on weather or time changes. |
 | `sunDir` | vec3 | Unit sun direction (east, up, south); `setTime` via `rioSun`. |
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |
 | `haze` | float | Aerial density multiplier per weather preset. |
@@ -94,7 +97,7 @@ tileColor/streets/atlas` in City).
 | `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
 | `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt(+n), paving(+n), wall(+n), tiles, brick, terracotta, rock(+n), sand(+n), grass, bark, shop signage. |
-| `shadowMapRio`, `sunVP`, `bias` | sampler/mat4/float | Sun shadow pass outputs. |
+| `shadowMapRio`, `sunVP`, `bias` | sampler2DShadow/mat4/float | Linear LessEqual depth comparison. Zero bias disables the lookup. The R8 colour attachment has writes disabled. |
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
 | `reflecting` | float | 1 inside reflection passes (disables shadow lookup etc.). |
@@ -226,6 +229,14 @@ in `src/typology.ts`. The other bits vary finishes. The same code drives
 close-up railings, cornices and sunshades across streaming boundaries.
 
 ### Street materials
+
+The paving worker encodes tunnel cover with a negative material number.
+The pavement shader takes its magnitude for the regular finish and lane math.
+The sign suppresses direct light, rain ripples and puddle reflections on those
+faces, including where another road passes overhead. The camera separately
+checks its current tunnel level for rain particles. The road samples the
+local light atlas once for both ambient contact shading and wet reflections.
+
 
 Materials 62–68 cover cutout tropical leaves, checkerboards, rippling basin
 water, pierced ironwork, drying clothes, fruit displays and magazine covers.

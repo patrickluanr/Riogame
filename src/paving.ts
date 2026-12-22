@@ -364,7 +364,9 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
             : lines && material === 13
               ? 0xffff00 + zebra(d, center)
               : 0xffffff,
-          material + finish / 16,
+          // Reserve the material sign for covered road surfaces. A tunnel
+          // and the street above it can occupy the exact same XZ.
+          (material + finish / 16) * (r.kind === -1 ? -1 : 1),
           l,
           d + s.offset + (s.phase ?? 0),
           value,

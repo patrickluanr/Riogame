@@ -121,15 +121,18 @@ mediump vec3 beams(highp vec3 pos){
 uniform mediump sampler2D noiseTex;
 uniform mediump sampler2D skyTex;
 uniform highp float skySeconds;
+uniform highp vec3 skyMotion;
+uniform highp vec3 moonDir;
+uniform mediump vec3 skyFill;
+uniform mediump vec3 groundFill;
+uniform mediump vec3 beamColor;
 // A single weather and illumination model for the sky, glazing and water.
 mediump vec3 skySample(mediump vec3 dir){
   mediump vec3 sd=vec3(sunDir);
-  // Drift phase is uniform-only; keep the sin() arguments highp (skySeconds
-  // grows unbounded) and drop to mediump for the bounded result.
-  mediump vec3 drift=vec3(.32*sin(skySeconds*.0015),0.,-.17*sin(skySeconds*.00123));
+  mediump vec3 drift=vec3(skyMotion.x,0.,skyMotion.y);
   mediump float elev=clamp(dir.y,0.,1.);
   mediump vec3 moving=normalize(dir+drift*elev);
-  mediump vec2 uv=vec2(.595+(atan(moving.z,moving.x)-atan(sd.z,sd.x))*.15915494,.5+asin(clamp(moving.y,-.9999,.9999))*.31831);
+  mediump vec2 uv=vec2(.595+(atan(moving.z,moving.x)-skyMotion.z)*.15915494,.5+asin(clamp(moving.y,-.9999,.9999))*.31831);
   mediump vec3 base=textureLod(skyTex,uv,0.).rgb;
   mediump float toward=max(dot(sd,dir),0.);toward*=toward;toward*=toward;
   mediump vec3 zenith=mix(vec3(.125,.335,.575),vec3(.23,.30,.49),warmth);
@@ -142,7 +145,7 @@ mediump vec3 skySample(mediump vec3 dir){
   mediump vec3 overcast=mix(vec3(.358,.426,.507),vec3(.73,.751,.762),.71*silver+.22*(1.-elev));
   return mix(clearSky,overcast,weather.x);
 }
-uniform highp sampler2D shadowMapRio;
+uniform highp sampler2DShadow shadowMapRio;
 uniform highp mat4 sunVP;
 uniform mediump float bias;
 uniform mediump float reflecting;
@@ -197,6 +200,8 @@ mediump vec3 aerial(mediump vec3 color){
   // where fog < 0.002 and the horizon()+grade(atm) pair (the second full
   // tone grade per fragment) contributes under half an LSB. Skipping it
   // there is the single biggest exact-ish fragment saving in this file.
+  color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*mix(.52,.34,day));
+  if(dist<=60.)return grading>.5?grade(color):color;
   mediump float high=smoothstep(1700.,18800.,abs(float(cameraPosition.y)));
   highp float density=mix(.000098,.0000036,high)*mix(.78,1.,day);
   mediump float moisture=1.+.61*weather.x;
@@ -205,8 +210,12 @@ mediump vec3 aerial(mediump vec3 color){
   highp float ax=max(0.,P.y+cameraPosition.y)*.00086;
   mediump float altitude=float(1./(1.+ax+.5*ax*ax));
   highp float depth=max(dist-60.,0.)*density*haze;
+  // Salt haze pools in the lowlands and clears above the coastal massifs.
+  if(weather.x>.2){
+    highp float layer=1.-smoothstep(35.,470.,max(0.,P.y+cameraPosition.y)*.5);
+    depth*=mix(.68,1.43,layer);
+  }
   mediump float fog=1.-exp(-pow(float(depth),1.37)*moisture*(.73+.34*altitude));
-  color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*mix(.52,.34,day));
   if(fog<.002)return grading>.5?grade(color):color;
   mediump vec3 dir=vec3(delta/max(.01,dist));
   mediump vec3 atm=horizon(dir);
@@ -220,54 +229,47 @@ mediump vec3 aerial(mediump vec3 color){
   return mix(color,atm,fog);
 }
 mediump float occult(highp vec3 pos,mediump vec3 normal){
+  if(bias<=0.||reflecting>.5)return 1.;
   highp vec3 q=(sunVP*vec4(pos+vec3(normal)*bias*1.4,1.)).xyz*.5+.5;
-  mediump float rim=smoothstep(.42,.5,float(max(abs(q.x-.5),abs(q.y-.5))));
-  if(rim>=1.||reflecting>.5||q.z<=0.||q.z>=1.||day<.001)return 1.;
-  highp vec2 pix=1./vec2(textureSize(shadowMapRio,0));
-  highp vec2 f=fract(q.xy/pix-.5);
-  highp vec2 b=q.xy-pix*f;
+  highp float edge=max(abs(q.x-.5),abs(q.y-.5));
+  if(edge>=.5||q.z<=0.||q.z>=1.)return 1.;
   mediump float grazing=1.-clamp(dot(normal,vec3(sunDir)),0.,1.);
-  highp float z=q.z-.000055*bias*(1.+.55*grazing);
-  highp float a=step(z,texture2D(shadowMapRio,b).r);
-  highp float c=step(z,texture2D(shadowMapRio,b+vec2(pix.x,0.)).r);
-  highp float d=step(z,texture2D(shadowMapRio,b+vec2(0.,pix.y)).r);
-  highp float e=step(z,texture2D(shadowMapRio,b+pix).r);
-  return float(mix(mix(mix(a,c,f.x),mix(d,e,f.x),f.y),1.,rim));
+  q.z-=.000055*bias*(1.+.55*grazing);
+  // WebGL2 linear comparison filtering interpolates four depth tests.
+  return mix(texture(shadowMapRio,q),1.,smoothstep(.42,.5,edge));
 }
-// Drifting cumulus shadows sampled from the shared noise texture at cloud
-// scale (artistic placement, not registered to the dome's cloud field).
-// Multiplies only the diffuse sun term in lit(); specular lobes, fill,
-// lamps and headlights are untouched.
+// Project both the eye ray and the receiver-to-sun ray into one advected
+// layer. At ground level a 1 km cloud travels about 6 m/s in the sea breeze.
+highp vec2 cloudUV(highp vec3 pos,highp vec3 ray){
+  highp float height=1550.-weather.x*650.;
+  highp float t=max(0.,height-pos.y)*inversesqrt(.005+max(0.,ray.y)*max(0.,ray.y));
+  return (pos.xz+ray.xz*t)*.00013+skySeconds*vec2(-.00074,.00031);
+}
 mediump float cloudShadow(){
-  mediump vec3 sd=vec3(sunDir);
-  mediump float sunUp=smoothstep(.06,.28,sd.y);
-  if(sunUp<=0.||weather.x>.85)return 1.;
-  mediump float fade=1.-smoothstep(900.,1400.,float(distance(cameraPosition,P)));
-  if(fade<=0.)return 1.;
-  highp vec2 cuv=(P.xz+vec2(sd.xz)/max(sd.y,.30)*220.)*.00145
-          +skySeconds*vec2(.0011,-.0008);
-  mediump float cover=smoothstep(.575,.775,texture2D(noiseTex,cuv).r);
-  return 1.-.38*cover*sunUp*day*(1.-weather.x)*fade;
+  if(sunDir.y<=.06||weather.x>.85||P.y>1550.)return 1.;
+  highp vec3 offset=P-cameraPosition;
+  highp float d2=dot(offset,offset);
+  if(d2>=3240000.)return 1.;
+  mediump float fade=(1.-smoothstep(810000.,3240000.,d2))*smoothstep(.06,.28,sunDir.y);
+  mediump float cover=smoothstep(.545-.22*weather.x,.741-.17*weather.x,textureLod(noiseTex,cloudUV(P,sunDir),.6).r);
+  return 1.-.46*cover*fade;
 }
-mediump vec3 lit(mediump vec3 base,mediump vec3 normal,mediump float shadow){
+mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec3 lux){
   mediump vec3 sd=vec3(sunDir);
   mediump float facing=clamp(.5+.5*normal.y,.0,1.);
-  mediump vec3 skyFill=mix(vec3(.134,.199,.321),vec3(.529,.637,.776),day);
-  mediump vec3 bounce=mix(vec3(.119,.109,.144),vec3(.412,.366,.292),day);
-  mediump vec3 fill=mix(bounce,skyFill,facing);
-  fill+=day*weather.x*vec3(.141,.133,.117);
-  mediump vec3 direct=mix(vec3(.853,.756,.609),vec3(1.084,.551,.234),warmth);
-  mediump float sun=smoothstep(-.003,.083,sd.y)*day*(1.-weather.x*.958);
+  mediump vec3 light=mix(groundFill,skyFill,facing);
   mediump float wrap=clamp((dot(normal,sd)+.058)/1.058,.0,1.);
-  mediump vec3 light=fill+(sun>0.?direct*wrap*shadow*sun*cloudShadow():vec3(0.));
+  if(beamColor.r*wrap*shadow>.001)light+=beamColor*wrap*shadow*cloudShadow();
   light+=vec3(.092,.073,.044)*day*(1.-abs(normal.y));
   if(streetUV.z>.1&&distance(cameraPosition,P)<289.){
-    mediump vec3 lux=radialLight(P);
     mediump float ground=1.-smoothstep(3.,14.,float(abs(P.y-lantern.w)));
     light*=(1.-lux.b*mix(.46,.60,day*(1.-weather.x*.5))*ground);
     mediump float dark=afterDark();if(dark>.001)light+=dark*(ground*lampColor(lux)*1.85+beams(P)*1.88);
   }
   return base*light;
+}
+mediump vec3 lit(mediump vec3 base,mediump vec3 normal,mediump float shadow){
+  return surfaceLight(base,normal,shadow,radialLight(P));
 }`
 export const sky =
   atmosphere +
@@ -277,25 +279,36 @@ void main(){
   float elev=max(0.,ray.y);
   float toward=max(0.,dot(ray,sunDir));
   vec3 air=horizon(ray);
-  vec2 cloud=ray.xz/max(.088,elev+.08);
-  vec2 drift=skySeconds*vec2(.00032,-.00022);
-  vec3 low=texture2D(noiseTex,cloud*.072+drift).rgb;
-  vec3 high=texture2D(noiseTex,cloud*.181+drift*1.38).rgb;
-  float body=.58*low.r+.25*high.g+.17*high.b;
+  vec2 uv=cloudUV(cameraPosition,ray);
+  vec3 low=texture2D(noiseTex,uv).rgb;
+  vec3 high=texture2D(noiseTex,uv*3.07+skySeconds*vec2(.00014,.00011)).rgb;
+  float body=.72*low.r+.21*high.g+.07*high.b;
   float moisture=weather.x;
-  float coverage=smoothstep(.565-.31*moisture,.768-.235*moisture,body)*smoothstep(.015,.18,elev);
-  // Offset extinction in the direction of the sun shades cloud bases.
-  float crown=texture2D(noiseTex,cloud*.072+drift+sunDir.xz*.0065).r;
-  float relief=clamp((low.r-crown)*2.35+.41,.0,1.);
+  float layer=(1.-smoothstep(1370.,1600.,cameraPosition.y+650.*moisture))*smoothstep(.018,.19,elev);
+  float coverage=smoothstep(.525-.245*moisture,.703-.203*moisture,body)*layer;
+  float crown=texture2D(noiseTex,uv+sunDir.xz*.0095).r;
+  float relief=clamp((low.r-crown)*3.8+.43,.0,1.);
   vec3 sunColor=mix(vec3(1.,.945,.831),vec3(1.,.546,.232),warmth);
-  vec3 silver=mix(vec3(.504,.563,.636),sunColor,relief);
-  silver=mix(silver*1.13,vec3(.282,.35,.419)*(.62+.67*relief),moisture);
+  vec3 silver=mix(vec3(.494,.543,.623),sunColor,relief);
+  float rim=coverage*(1.-coverage)*4.*toward*toward;
+  silver=mix(silver*1.13,vec3(.299,.357,.425)*(.46+.72*relief+.45*(1.-low.r)),moisture);
   float humidity=.26+.52*moisture+.19*warmth;
   vec3 dome=mix(skySample(ray),air,humidity*(1.-smoothstep(.0,.16,elev)));
-  dome=mix(dome,silver,coverage*(.32+.49*moisture));
+  dome=mix(dome,silver,coverage*(.38+.49*moisture));
+  dome+=sunColor*(.32*rim+.081*coverage*relief)*(1.-moisture);
+  // Warm western light and a cooler, rose-coloured twilight belt opposite.
+  float belt=1.-smoothstep(.01,.19,abs(elev-.115));
+  dome+=vec3(.198,.047,.075)*warmth*belt*(1.-toward)*(1.-moisture);
+  if(weather.z>.01){
+    float curtain=smoothstep(.34,.654,low.g+.12*(high.r-.5));
+    dome=mix(dome,vec3(.394,.461,.524),curtain*smoothstep(.0,.12,elev)*(1.-smoothstep(.12,.39,elev))*.56);
+  }
   vec3 night=mix(vec3(.01,.02,.062),vec3(.105,.164,.24),exp(-elev*4.8));
   float twilight=(1.-smoothstep(.02,.32,abs(sunDir.y)))*warmth;
   float toward2=toward*toward;night+=vec3(.78,.236,.086)*exp(-elev*5.)*twilight*(toward*toward2*toward2);
+  float glowHeight=exp(-elev*4.8);
+  night=mix(night,vec3(.094,.112,.168)+vec3(.36,.214,.131)*glowHeight,
+            coverage*(.48+.44*moisture));
   vec3 color=mix(night,dome,day);
   color=mix(air,color,1.-exp(-elev*18.));
   // Grade the dome like the scene; twilight, stars and the sun disc added
@@ -309,6 +322,20 @@ void main(){
     float seed=fract(sin(dot(floor(grid),vec2(.748,27.234)))*4828.);
     vec2 spot=fract(grid)-.5;
     color+=(1.-moisture)*(1.-coverage)*smoothstep(.04,.4,elev)*(.46-day)*step(.994,seed)*(1.-smoothstep(.0,.26,length(spot)));
+  }
+  if(moonDir.y>-.015&&day<.92&&elev>0.){
+    vec3 off=ray-moonDir;
+    float angle=length(off);
+    float phase=.5-.5*dot(sunDir,moonDir);
+    float clear=(1.-coverage)*(1.-moisture)*(1.-day)*smoothstep(0.,.066,elev);
+    color+=vec3(.188,.26,.415)*clear*phase*exp(-angle*13.);
+    if(angle<.007){
+      vec3 tangent=off/.00455;
+      vec3 sphere=tangent-moonDir*sqrt(max(0.,1.-dot(tangent,tangent)));
+      float limb=1.-smoothstep(.00355,.0057,angle);
+      float light=smoothstep(-.08,.065,dot(sphere,sunDir));
+      color+=clear*limb*vec3(.914,.921,.856)*(.061+.939*light);
+    }
   }
   float disk=1.-smoothstep(.00415,.00535,length(sunDir-ray));
   float veil=(1.-moisture)*(1.-coverage*.82)*smoothstep(-.013,.033,sunDir.y);
@@ -1131,7 +1158,7 @@ void main(){
       float grazing=max(0.,1.-facing);grazing*=grazing*grazing;
       reflections=skySample(refl)*mix(.119,.53,smoothstep(-.12,.256,refl.y));
       reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
-      float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*(1.-weather.x);
+      float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*day*(1.-weather.x);
       }
       if(glassAmount<.999&&dist<250.){
       vec3 fibres=texture2D(wall_n,wallUV).rgb-.5;

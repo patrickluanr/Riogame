@@ -162,6 +162,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `regulation.ts` | Places surveyed and inferred signs and associates them with incoming traffic. |
 | `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
 | `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
+| `captures.ts` | Schedules cached shadow, water and wet-street targets, including invalidation, deadlines and staggered refresh. |
 | `resolution.ts` | Fixed-1× resolution policy: render = output = 1 px/CSS px regardless of DPR/touch/size/cadence; explicit `?resolution=`/`?ratio=` override (0.5–2, `full` = 2) sets both equally, invalid values fall back to 1. |
 | `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
 | `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
@@ -169,7 +170,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `settings.ts` | Versioned settings/save persistence spine (pure parse/merge, injectable storage). Live consumers: pedestrian density, volumes, mute, bark subtitles + language, reduced-motion + camera-shake (flight shake), traffic density (pause-menu slider), save/continue. |
 | `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
 | `showroom.ts` | Shared ray-box intersection, storefront interior GLSL, aperture packing and Ipanema walk start. |
-| `solar.ts` | Rio sun direction from civil time/date (fractional-year approximation, UTC−3). |
+| `solar.ts` | Rio solar and approximate lunar directions from civil time and date (UTC−3), sky and ground irradiance. |
 | `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, bridges, tunnel ceilings. |
 | `pracas.ts` | Indexes OSM open spaces. Builds nearby water basins, newsstands, playgrounds, kerb furniture and undergrowth with local clearance checks. |
@@ -214,18 +215,24 @@ World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
   to the same ratio, so present stays a blit at every setting and FSR
   EASU+RCAS never runs under the current policy.
 
-Auxiliary passes, each with its own camera/target and update policy:
+`src/captures.ts` schedules the auxiliary cameras. Empty or reset targets refresh
+together before presentation. Once warm, at most one auxiliary capture runs
+per frame. Deferred captures retain their original projection and run before
+the next group. A camera jump over 120 m or context restore invalidates all
+targets. Resizing and weather changes also refresh reflections. Each camera
+uses its own frustum for world-space box rejection. Only the main camera
+uses wall occlusion and instance packing.
 
 | Pass | Target | When | Notes |
 | --- | --- | --- | --- |
-| Sun shadow | Depth texture 1536²/2048² | Scene changed, view shifted/resized, throttled | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
-| Water reflection | 768×448 (scaled) | ~650 ms coastal / 5.5 s inland, or on demand | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
-| Wet-road reflection | ≤640 px wide | Rain/clearing (`weather.y > 0.4`), ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
+| Sun shadow | Depth texture 1536²/2048² | Sun above the horizon outside full rain. Movement beyond 15% of the radius or radius change above 30%, streamed edits throttled to 350 ms | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
+| Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror about Y=0; buildings/street layer hidden; distant terrain swapped to base geometry; `reflecting=1`, grading off. |
+| Wet-road reflection | ≤640 px wide | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
 | Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum + wall-occlusion culling of packets, per-instance culling; both restored afterwards so other passes see the full set. |
 | Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
-phase boundaries. Sky time updates at 8 Hz (slower when slow) to drift clouds.
+phase boundaries. The sky updates on full redraws with a minimum idle cadence of 8 Hz on hardware renderers.
 
 ## Streaming, workers, caches, failure behaviour
 

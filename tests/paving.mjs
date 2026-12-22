@@ -246,3 +246,14 @@ test('Worker partitioning covers each source triangle once with conservative bou
   assert.equal(count, mesh.ix.length)
   assert.deepEqual(mesh.ix.slice().sort(), g.ix.slice().sort())
 })
+test('tunnel paving keeps lane attributes and is sheltered independently of the surface street', () => {
+  const tunnel = line(18, -20, 0, 1, 0)
+  tunnel.road.kind = -1
+  tunnel.heights = [1, 1]
+  const street = line(19, 0, -20, 0, 1)
+  const mesh = pave([tunnel, street], [], flat)
+  assert.ok(Math.abs(area(mesh, -10) - 320) < .001)
+  assert.ok(Math.abs(area(mesh, 10) - 320) < .001)
+  for (let i = 0; i < mesh.fx.length; i += 2)
+    if (mesh.fx[i] === -10) assert.equal(Math.abs(mesh.fx[i + 1]), 8)
+})
