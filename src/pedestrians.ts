@@ -17,7 +17,23 @@ const skin = 0,
   trainer = 5,
   accent = 6,
   shade = 7,
-  bag = 8
+  bag = 8,
+  hat = 9,
+  sandal = 10,
+  boot = 11
+// Shared meshes, not a unique mesh per person. Each outfit has a matching
+// low-detail silhouette so hats/bags/clothing do not disappear at the LOD seam.
+const outfitStyles = [
+  { shorts: true, trim: false, sleeve: 'short', hair: 'short', head: 'cap', glasses: true, bag: 'none', shoes: 'trainer' },
+  { shorts: false, trim: true, sleeve: 'short', hair: 'cropped', head: 'none', glasses: false, bag: 'none', shoes: 'trainer' },
+  { shorts: true, trim: true, sleeve: 'none', hair: 'pony', head: 'none', glasses: true, bag: 'none', shoes: 'trainer' },
+  { shorts: false, trim: false, sleeve: 'short', hair: 'short', head: 'none', glasses: false, bag: 'backpack', shoes: 'trainer' },
+  { shorts: true, trim: false, sleeve: 'short', hair: 'short', head: 'sunhat', glasses: true, bag: 'none', shoes: 'sandal' },
+  { shorts: false, trim: false, sleeve: 'long', hair: 'cropped', head: 'beanie', glasses: false, bag: 'none', shoes: 'boot' },
+  { shorts: true, trim: true, sleeve: 'none', hair: 'curly', head: 'none', glasses: false, bag: 'none', shoes: 'trainer' },
+  { shorts: false, trim: true, sleeve: 'long', hair: 'long', head: 'none', glasses: true, bag: 'satchel', shoes: 'trainer' },
+] as const
+const styleCount = outfitStyles.length
 function silhouette(style: number, far: boolean) {
   const coordinates: number[] = [],
     binding: number[] = [],
@@ -47,9 +63,9 @@ function silhouette(style: number, far: boolean) {
       }
     }
   }
-  const shorts = style !== 1 && style !== 3
-  const trim = style === 1 || style === 2
-  const girth = trim ? 0.151 : 0.169
+  const look = outfitStyles[style]
+  const { shorts, trim } = look
+  const girth = (trim ? 0.151 : 0.169) + (look.sleeve === 'long' ? 0.009 : 0)
   loft(
     0,
     trousers,
@@ -95,6 +111,7 @@ function silhouette(style: number, far: boolean) {
     ],
     12,
   )
+  const hairVolume = look.hair === 'curly' ? 1.15 : look.hair === 'cropped' ? 0.94 : 1
   loft(
     0,
     hair,
@@ -102,14 +119,14 @@ function silhouette(style: number, far: boolean) {
     [
       [1.535, 0.079, 0.066, 0.011],
       [1.606, 0.094, 0.088, -0.006],
-      [1.661, 0.095, 0.118, -0.036],
-      [1.705, 0.082, 0.094, -0.037],
-      [1.738, 0.049, 0.063, -0.037],
-      [1.743, 0.011, 0.012, -0.04],
+      [1.661, 0.095 * hairVolume, 0.118 * hairVolume, -0.036],
+      [1.705, 0.082 * hairVolume, 0.094 * hairVolume, -0.037],
+      [1.738 + (hairVolume - 1) * 0.13, 0.049 * hairVolume, 0.063 * hairVolume, -0.037],
+      [1.743 + (hairVolume - 1) * 0.13, 0.011, 0.012, -0.04],
     ],
     10,
   )
-  if (style === 2) {
+  if (look.hair === 'pony') {
     // A tied-up ponytail.
     loft(
       0,
@@ -123,16 +140,45 @@ function silhouette(style: number, far: boolean) {
       7,
     )
   }
-  if (style === 0) {
-    loft(0, accent, 0, [
+  if (look.hair === 'long') {
+    // Hair rests behind the shoulders, separated from the front of the face.
+    loft(0, hair, 0, [
+      [1.27, 0.079, 0.039, 0.101],
+      [1.4, 0.107, 0.051, 0.076],
+      [1.56, 0.105, 0.053, 0.026],
+      [1.654, 0.092, 0.05, 0.018],
+    ])
+  }
+  if (look.head === 'cap') {
+    loft(0, hat, 0, [
       [1.631, 0.101, 0.115, -0.035],
       [1.67, 0.102, 0.122, -0.034],
       [1.72, 0.089, 0.092, -0.041],
       [1.75, 0.035, 0.043, -0.045],
     ])
-    loft(0, accent, 0, [
+    loft(0, hat, 0, [
       [1.619, 0.096, 0.076, -0.141],
       [1.635, 0.086, 0.079, -0.137],
+    ])
+  }
+  if (look.head === 'sunhat') {
+    loft(0, hat, 0, [
+      [1.619, 0.163, 0.164, -0.03],
+      [1.638, 0.167, 0.168, -0.03],
+      [1.655, 0.101, 0.118, -0.035],
+      [1.73, 0.082, 0.094, -0.035],
+      [1.757, 0.061, 0.07, -0.035],
+    ], 10)
+    if (!far) loft(0, accent, 0, [
+      [1.655, 0.103, 0.12, -0.035],
+      [1.678, 0.103, 0.118, -0.035],
+    ])
+  } else if (look.head === 'beanie') {
+    loft(0, hat, 0, [
+      [1.616, 0.101, 0.112, -0.03],
+      [1.665, 0.105, 0.121, -0.033],
+      [1.736, 0.078, 0.09, -0.035],
+      [1.768, 0.019, 0.026, -0.035],
     ])
   }
   if (!far) {
@@ -159,7 +205,7 @@ function silhouette(style: number, far: boolean) {
         ],
         6,
       )
-      if (style !== 1)
+      if (look.glasses)
         loft(
           0,
           shade,
@@ -188,31 +234,54 @@ function silhouette(style: number, far: boolean) {
       [1.43, 0.107, 0.092, -0.022],
       [1.451, 0.078, 0.079, -0.021],
     ])
-    if (style === 3) {
-      loft(0, bag, 0, [
-        [0.998, 0.106, 0.041, 0.133],
-        [1.04, 0.157, 0.077, 0.151],
-        [1.286, 0.156, 0.077, 0.146],
-        [1.377, 0.092, 0.059, 0.122],
-      ])
-      loft(0, accent, 0, [
-        [1.044, 0.122, 0.035, 0.205],
-        [1.145, 0.12, 0.041, 0.197],
-        [1.15, 0.102, 0.038, 0.198],
-      ])
-      for (const side of [-1, 1])
-        loft(
-          0,
-          bag,
-          0.107 * side,
-          [
-            [1.091, 0.018, 0.015, -0.081],
-            [1.294, 0.022, 0.016, -0.122],
-            [1.4, 0.022, 0.019, -0.099],
-            [1.435, 0.023, 0.072, -0.02],
-          ],
-          6,
-        )
+  }
+  if (look.bag === 'backpack') {
+    loft(0, bag, 0, [
+      [0.998, 0.106, 0.041, 0.133],
+      [1.04, 0.157, 0.077, 0.151],
+      [1.286, 0.156, 0.077, 0.146],
+      [1.377, 0.092, 0.059, 0.122],
+    ])
+    if (!far) loft(0, accent, 0, [
+      [1.044, 0.122, 0.035, 0.205],
+      [1.145, 0.12, 0.041, 0.197],
+      [1.15, 0.102, 0.038, 0.198],
+    ])
+    if (!far) for (const side of [-1, 1])
+      loft(
+        0,
+        bag,
+        0.107 * side,
+        [
+          [1.091, 0.018, 0.015, -0.081],
+          [1.294, 0.022, 0.016, -0.122],
+          [1.4, 0.022, 0.019, -0.099],
+          [1.435, 0.023, 0.072, -0.02],
+        ],
+        6,
+      )
+  } else if (look.bag === 'satchel') {
+    // Torso-bound crossbody bag: no additional per-instance mesh or animation.
+    loft(0, bag, .181, [
+      [.829, .065, .049, .014],
+      [.87, .09, .063, .02],
+      [1.042, .086, .059, .02],
+      [1.074, .062, .036, .02],
+    ], 6)
+    if (!far) {
+      // Strap as a slanted strip, using the same bindPart as the torso.
+      const start = coordinates.length / 3
+      const strap = [
+        [-.13, 1.405, -.133], [-.106, 1.405, -.133],
+        [.014, 1.234, -.138], [.038, 1.234, -.138],
+        [.153, 1.045, -.121], [.177, 1.045, -.121],
+      ]
+      for (const v of strap) {
+        coordinates.push(...v)
+        binding.push(0, bag)
+      }
+      for (let i = start; i < start + 4; i += 2)
+        indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
     }
   }
   for (let leg = 0; leg < 2; leg++) {
@@ -234,7 +303,7 @@ function silhouette(style: number, far: boolean) {
     ])
     if (shorts)
       loft(thigh, trousers, x, [
-        [style === 0 ? 0.548 : 0.632, 0.076, 0.094],
+        [style === 0 ? 0.548 : style === 4 ? 0.49 : 0.665, 0.076, 0.094],
         [0.726, 0.086, 0.104],
         [0.882, 0.083, 0.111, 0.011],
       ])
@@ -248,19 +317,19 @@ function silhouette(style: number, far: boolean) {
     ])
     loft(
       shoe,
-      trainer,
+      look.shoes === 'sandal' ? skin : look.shoes === 'boot' ? boot : trainer,
       x,
       [
         [0.027, 0.054, 0.135, -0.056],
         [0.063, 0.057, 0.131, -0.059],
         [0.084, 0.052, 0.106, -0.032],
-        [0.122, 0.044, 0.054, 0.005],
+        [look.shoes === 'boot' ? 0.173 : 0.122, 0.044, 0.054, 0.005],
       ],
       8,
     )
     loft(
       shoe,
-      sole,
+      look.shoes === 'sandal' ? sandal : sole,
       x,
       [
         [0.004, 0.052, 0.132, -0.057],
@@ -268,9 +337,13 @@ function silhouette(style: number, far: boolean) {
       ],
       8,
     )
+    if (look.shoes === 'sandal') loft(shoe, sandal, x, [
+      [.064, .054, .036, -.105],
+      [.085, .053, .039, -.102],
+    ], 6)
     loft(
       upper,
-      skin,
+      look.sleeve === 'long' ? shirt : skin,
       a,
       [
         [1.066, 0.03, 0.04],
@@ -281,7 +354,7 @@ function silhouette(style: number, far: boolean) {
       ],
       8,
     )
-    if (style !== 2)
+    if (look.sleeve !== 'none' && look.sleeve !== 'long')
       loft(
         upper,
         shirt,
@@ -308,7 +381,13 @@ function silhouette(style: number, far: boolean) {
       ],
       7,
     )
-    if (!far && leg === 1)
+    if (look.sleeve === 'long') loft(lower, shirt, a, [
+      [.856, .03, .039],
+      [.945, .043, .049],
+      [1.103, .05, .054],
+      [1.134, .043, .05],
+    ], 7)
+    if (!far && leg === 1 && !look.glasses)
       loft(
         lower,
         shade,
@@ -334,7 +413,7 @@ const vertexShader = /* glsl */ `
 attribute vec2 bindPart;
 attribute vec3 complexion,topColor,pantsColor,hairColor;
 attribute vec4 legs, motion;
-// traits: seed, age (-1 child .. 1 elderly), body morph, clothing context.
+// traits: seed, adult age (0..1, elderly >.5), body morph, clothing context.
 // pose: sit blend, activity mode, head yaw, forward lean.
 attribute vec4 traits, pose;
 uniform float clock;
@@ -352,17 +431,13 @@ void main(){
   restPoint=vec4(position,fabric);
   traitSeed=vec2(traits.x,traits.w);
   outfit=fract(traits.x*7.31+dot(topColor,vec3(4.3,9.1,17.8)));
-  // Body morphs: belly/hips/shoulders from traits.z, child head scale and
-  // elderly stoop from traits.y. Pure functions of the trait attribute.
+  // Body morphs: belly/hips/shoulders from traits.z and elderly stoop from
+  // traits.y. All walkers use adult head and limb proportions.
   float morph=traits.z;
   if(part<.5){
     float belly=smoothstep(.85,1.15,p.y)*(1.-smoothstep(1.3,1.45,p.y));
     p.x*=1.+morph*.16*belly+morph*.1*smoothstep(1.3,1.42,p.y);
     p.z*=1.+morph*.22*belly;
-    if(p.y>1.42){ // head: children larger, elderly stoop handled below
-      float hs=1.-min(traits.y,0.)*.22;
-      p.x*=hs; p.y=1.45+(p.y-1.45)*hs; p.z=-.04+(p.z+.04)*hs;
-    }
   }
   float stoop=max(traits.y,0.)*.16+pose.w;
   if(part<.5&&p.y>.92)p.yz=vec2(.92,0.)+turn(stoop)*(p.yz-vec2(.92,0.));
@@ -436,9 +511,14 @@ void main(){
   N=normalize(mat3(instanceMatrix)*n);
   P=(instanceMatrix*vec4(p,1.)).xyz;
   vec3 accent=mix(topColor,vec3(.98,.944,.836),.67);
+  vec3 accessory=mix(pantsColor,topColor,step(.5,fract(traits.x*11.73)));
+  vec3 footwear=mix(pantsColor*.77,vec3(.89,.86,.8),step(.59,outfit));
   dim=fabric<.5?complexion:fabric<1.5?hairColor:fabric<2.5?topColor:
-    fabric<3.5?pantsColor:fabric<4.5?vec3(.94,.923,.88):fabric<5.5?pantsColor*.77:
-    fabric<6.5?accent:fabric<7.5?vec3(.07,.08,.087):mix(pantsColor,vec3(.18,.22,.19),.73);
+    fabric<3.5?pantsColor:fabric<4.5?vec3(.94,.923,.88):fabric<5.5?footwear:
+    fabric<6.5?accent:fabric<7.5?vec3(.07,.08,.087):
+    fabric<8.5?mix(accessory,vec3(.18,.22,.19),.55):
+    fabric<9.5?mix(accessory,accent,.32):
+    fabric<10.5?accessory:mix(pantsColor,vec3(.18,.12,.09),.65);
   if(fabric==2.&&abs(position.y-1.235)<.034)dim*=1.075;
   dim*=mix(.64,1.,smoothstep(.01,.27,p.y));
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
@@ -489,18 +569,24 @@ void main(){
         material=mix(material,vec3(.85,.9,.25),bandAt(p.y-1.24,.045,aa)*.9);
       }else if(traitSeed.y>.5){ // beach/athleisure: bright side panel
         material=mix(material,vec3(.95,.55,.2),bandAt(abs(p.x)-.15,.03,aa)*.8);
-      }else if(outfit<.24){
+      }else if(outfit<.17){
+        // Fine contrast hem and cuff on a solid tee.
+        material=mix(material,dim*.72,bandAt(y-.968,.012,aa)*detail);
+      }else if(outfit<.36){
         float stripe=bandAt(fract(y*12.5)-.5,.146,aa*12.);
         material=mix(material,vec3(.896,.87,.775),stripe*.79*detail);
-      }else if(outfit<.45){
+      }else if(outfit<.52){
         material=mix(material,dim*.42,bandAt(p.y-1.284,.037,aa));
         material=mix(material,vec3(.858,.823,.69),bandAt(p.y-1.228,.008,aa)*detail);
-      }else if(outfit<.72){
+      }else if(outfit<.75){
         float placket=bandAt(p.x,.012,aa)*front;
         float button=bandAt(p.x,.004,aa)*bandAt(fract(p.y*10.3)-.5,.044,aa*10.3);
         float pocket=bandAt(p.x+.083,.039,aa)*bandAt(y-1.256,.048,aa)*front;
         material*=1.-detail*(placket*.23+pocket*.14);
         material=mix(material,vec3(.952,.947,.913),button*front*detail);
+      }else if(outfit<.87){
+        float check=bandAt(fract(p.x*22.)-.5,.12,aa*22.)+bandAt(fract(y*21.)-.5,.12,aa*21.);
+        material=mix(material,dim*.68,clamp(check,0.,1.)*detail*.65);
       }else{
         float crest=bandAt(length(vec2(p.x-.071,p.y-1.311))-.019,.005,aa);
         material=mix(material,vec3(.92,.867,.685),crest*front*detail);
@@ -538,16 +624,42 @@ export function pedestrianCap(density: number, rain: number, hour: number): numb
 const shirts = [
   0x1ba59b, 0xed7131, 0xefe9cd, 0x263b52, 0x1c668d, 0x80273e, 0x4f8059, 0xf0b340, 0x8ea7ae, 0xefd6cc,
   0x382f39, 0x477575, 0xd44c43, 0xc9ceed, 0xecefe8,
+  0x22282b, 0xb9b54a, 0x683f84, 0xd8b093, 0x53739e, 0x9a4038, 0xc8decc, 0x98734b,
+  0xd982a2, 0x6a7970, 0x6eabd5, 0xe0cd62, 0x865e53,
 ]
 const pants = [
   0x292e42, 0x284559, 0xc8b592, 0x2e3634, 0x23232e, 0x5a7587, 0xa5a194, 0x734552, 0x57584c, 0x426686,
+  0xb5b4ad, 0x815e42, 0x6c745e, 0xd8d1bf, 0x25394d, 0x969eb4, 0x50445c, 0x9b674c,
 ]
 const complexions = [
   0xf0bc92, 0xda976c, 0xc48456, 0xaf623b, 0x875134, 0x6e422c, 0x4c3021, 0xb88058, 0xe7b18f, 0x92512e,
+  0xf3cfb2, 0xd4a17d, 0xa96e52, 0x774734, 0x583625, 0x38271f,
 ]
 const haircuts = [
   0x201913, 0x271e19, 0x2c1e14, 0x483124, 0x130e0b, 0x886149, 0x281e18, 0x151313, 0x5d4731, 0xb4aba0,
+  0x926339, 0xc0a06a, 0x703e32, 0x394040,
 ]
+const greyHair = [0x5c5856, 0x817d79, 0xa8a39b, 0xcac4b8, 0xe1d9ce]
+const beachStyles = [0, 2, 4, 6, 1, 7]
+const rainStyles = [5, 7, 3, 1]
+const activeStyles = [0, 2, 6]
+const cityStyles = [0, 1, 2, 3, 4, 5, 6, 7]
+// Appearance is seeded per agent and generated once at admission, not per tick.
+// The triangular height distribution peaks near 1.71 m, with adult proportions
+// at both ends (roughly 1.48–1.98 m before gait/stoop).
+export function adultAppearance(random: () => number, age: number, context: number, jogger: boolean) {
+  const pick = (values: readonly number[]) => values[Math.floor(random() * values.length)]
+  const styles = jogger ? activeStyles : context === 3 ? rainStyles : context === 1 ? beachStyles : cityStyles
+  const style = pick(styles)
+  const complexion = pick(complexions)
+  const top = pick(shirts)
+  const bottom = pick(pants)
+  const hair = age > .5 && random() < .72 ? pick(greyHair) : pick(haircuts)
+  const height = .85 + .285 * (random() + random()) / 2
+  const build = .85 + .34 * random()
+  const morph = random() * 1.9 - .75
+  return { style, palette: [complexion, top, bottom, hair] as Walker['palette'], height, build, morph }
+}
 const point = new T.Vector3(),
   rot = new T.Quaternion(),
   size = new T.Vector3(),
@@ -722,7 +834,7 @@ function stamp(
   writeColor(attrs[3], i, w.palette[1])
   writeColor(attrs[4], i, w.palette[2])
   writeColor(attrs[5], i, w.palette[3])
-  attrs[6].setXYZW(i, w.seed, w.age, w.morph, w.context)
+  attrs[6].setXYZW(i, (w.id % 104729) / 104729, w.age, w.morph, w.context)
   return true
 }
 function invalidate(attr: T.InstancedBufferAttribute, first: number, count: number) {
@@ -739,7 +851,6 @@ function invalidate(attr: T.InstancedBufferAttribute, first: number, count: numb
   attr.needsUpdate = true
 }
 const AMBIENT_STATES: PedState[] = ['idle', 'chat', 'sit', 'vendor', 'watch', 'startle']
-const REROLL_CHILD: PedState[] = ['idle', 'chat', 'sit', 'chat']
 const REROLL_ADULT: PedState[] = ['idle', 'chat', 'sit', 'vendor']
 const dynamic = [
   'legs',
@@ -802,13 +913,11 @@ export class Pedestrians {
     ticks: 0,
   }
   private ageClass(w: Walker): PedAgeClass {
+    // Preserve the defensive interaction gate for an invalid legacy age.
     return w.age < -0.5 ? 'child' : w.age > 0.5 ? 'elderly' : 'adult'
   }
   private archetype(w: Walker): BarkArchetype {
     const s = w.seg ?? w.path[0]
-    // Children are never vendors/joggers/commuters for bark purposes.
-    if (w.age < -0.5)
-      return s && (promenade(s) || waterfront(s)) ? (w.context === 1 ? 'beach' : 'promenade') : 'generic'
     if (w.state === 'vendor') return 'vendor'
     if (w.age > 0.5) return 'elderly'
     if (w.speed > 2) return 'jogger'
@@ -910,8 +1019,8 @@ export class Pedestrians {
   constructor(avenue: Avenue) {
     this.avenue = avenue
     const material = new T.ShaderMaterial({ uniforms: avenue.city.shared, vertexShader, fragmentShader })
-    for (let k = 0; k < 8; k++) {
-      const geometry = silhouette(k % 4, k >= 4)
+    for (let k = 0; k < 2 * styleCount; k++) {
+      const geometry = silhouette(k % styleCount, k >= styleCount)
       const attrs: T.InstancedBufferAttribute[] = []
       for (const key of dynamic) {
         const n = key === 'complexion' || key.endsWith('Color') ? 3 : 4
@@ -1185,19 +1294,14 @@ export class Pedestrians {
         // into a vendor, a sitter and a walker at spawn. Stationary groups
         // chat or idle together; vendor/sit are solo scenarios.
         const scenarioRoll = random()
-        // Age class is a group property: a child never leads a group and
-        // members share the leader's class (or are a child with an adult),
-        // so groups cannot be a vendor child + elderly jogger + commuter.
-        const ageRoll = random()
-        const ageBase = ageRoll < 0.06 ? -0.85 : ageRoll < 0.18 ? 0.75 : 0.1
+        // Adult-only population; companions share the broad age class.
+        const ageBase = random() < .12 ? .75 : .1
         const groupPlan: {
           state: PedState
           poseMode: number
           speed: number
-          solo: boolean
           ageBase: number
         } = {
-          solo: groupSize === 1,
           ageBase,
           state:
             groupSize > 1
@@ -1206,7 +1310,7 @@ export class Pedestrians {
                 : scenarioRoll < 0.2
                   ? 'idle'
                   : 'walk'
-              : scenarioRoll < 0.07 && ageBase > -0.5
+              : scenarioRoll < 0.07
                 ? 'vendor'
                 : scenarioRoll < 0.13
                   ? 'sit'
@@ -1217,7 +1321,7 @@ export class Pedestrians {
                       : 'walk',
           poseMode: 0,
           speed:
-            wide && ageBase > -0.5 && ageBase < 0.5 && random() < 0.16
+            wide && ageBase < 0.5 && random() < 0.16
               ? 2.2 + random()
               : 0.94 + 0.57 * random(),
         }
@@ -1258,57 +1362,39 @@ export class Pedestrians {
     group: number,
     member: number,
     s: Strip,
-    groupPlan: { state: PedState; poseMode: number; speed: number; solo: boolean; ageBase: number },
+    groupPlan: { state: PedState; poseMode: number; speed: number; ageBase: number },
   ): Walker {
-    const pick = (arr: number[]) => arr[Math.floor(random() * arr.length)]
-    // Coherent group ages: leader takes the group class (a child class
-    // only ever spawns solo); later members match it, except an adult-led
-    // group may include a child. Elderly groups stay elderly.
-    let age: number
-    if (groupPlan.solo)
-      age =
-        groupPlan.ageBase < -0.5
-          ? -0.85
-          : groupPlan.ageBase > 0.5
-            ? 0.55 + random() * 0.45
-            : random() * 0.5 - 0.15
-    else if (member === 0)
-      age = groupPlan.ageBase > 0.5 ? 0.55 + random() * 0.45 : random() * 0.5 - 0.15
-    else if (groupPlan.ageBase > 0.5) age = 0.55 + random() * 0.45
-    else age = random() < 0.25 ? -0.85 : random() * 0.5 - 0.15
+    const age = groupPlan.ageBase > .5 ? .55 + random() * .45 : random() * .36
     const wide = promenade(s) || waterfront(s)
-    const jogger = groupPlan.speed > 2 && age > -0.5 && age < 0.4
-    // Shared group pace with small per-member jitter; age classes scale it
-    // only for solo walkers so groups stay together.
+    const jogger = groupPlan.speed > 2 && age < 0.4
+    // Shared group pace with small per-member jitter; elderly groups move more slowly.
     let speed = groupPlan.speed * (0.97 + random() * 0.06)
-    if (age < -0.5) speed = Math.min(speed * 0.82, 1.45)
     if (age > 0.5) speed = Math.min(speed * 0.72, 1.15)
-    // Children never vend; an adult scenario rolled for the group does
-    // not transfer to a child member.
-    const state = age < -0.5 && groupPlan.state === 'vendor' ? 'idle' : groupPlan.state
+    const state = groupPlan.state
     const poseMode = jogger ? 0 : groupPlan.poseMode
     const context =
       this.ctx.rain > 0.35 && random() < 0.5
         ? 3
         : wide && random() < 0.55
           ? 1
-          : s.road.tier >= 3 && age > -0.5 && age < 0.5 && random() < 0.07
+          : s.road.tier >= 3 && age < 0.5 && random() < 0.07
             ? 2
             : random() < 0.05
               ? 4
               : 0
+    const identity = (group ^ Math.imul(member + 1, 0x9e3779b1)) >>> 0
+    // Separate appearance RNG from the group/waypoint stream: changes to the
+    // wardrobe don't perturb other walkers' behavior, and group members vary.
+    const appearance = adultAppearance(rng(identity ^ 0x6b43b8e1), age, context, jogger)
     return {
       ...p,
-      id: (group ^ Math.imul(member + 1, 0x9e3779b1)) >>> 0,
+      id: identity,
       path,
       side,
       sideTarget: side,
       sideVel: 0,
       station,
-      style: Math.floor(random() * 4),
-      palette: [pick(complexions), pick(shirts), pick(pants), pick(haircuts)],
-      height: age < -0.5 ? 0.6 + random() * 0.12 : 0.906 + 0.17 * random(),
-      build: 0.924 + 0.205 * random(),
+      ...appearance,
       sign,
       yaw: p.heading + (sign < 0 ? Math.PI : 0),
       phase: random(),
@@ -1324,7 +1410,6 @@ export class Pedestrians {
       group,
       groupOff: member,
       age,
-      morph: random() * 1.6 - 0.6,
       context,
       poseMode,
       sit: state === 'sit' ? 1 : 0,
@@ -1797,8 +1882,7 @@ export class Pedestrians {
             // walkers within half a minute of spawn.
             const roll = rng(w.id ^ Math.imul(++w.rerolls, 2654435761))()
             if (roll < 0.35 && w.state !== 'watch') {
-              const states = w.age < -0.5 ? REROLL_CHILD : REROLL_ADULT
-              w.state = states[Math.floor(roll * 11.4) % 4]
+              w.state = REROLL_ADULT[Math.floor(roll * 11.4) % 4]
               w.poseMode = w.state === 'vendor' || w.state === 'chat' ? 3 : roll < 0.18 ? 1 : 0
               w.timer = 6 + roll * 60
             } else {
@@ -2292,7 +2376,7 @@ export class Pedestrians {
       // LOD hysteresis: near <28 m, far >36 m, sticky between.
       if (d2 < 28 * 28) w.lodFar = false
       else if (d2 > 36 * 36) w.lodFar = true
-      const styleIndex = w.style + (w.lodFar ? 4 : 0)
+      const styleIndex = w.style + (w.lodFar ? styleCount : 0)
       const slot = this.styles[styleIndex].count
       if (stamp(this.styles[styleIndex], this.styleAttrs[styleIndex], w, this.styleStatic[styleIndex])) {
         if (slot < staticFirst[styleIndex]) staticFirst[styleIndex] = slot
