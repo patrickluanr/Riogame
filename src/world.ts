@@ -1,7 +1,6 @@
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
 import { RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
-import { NEUTRAL_EFFECTS } from './postfx'
 import type {
   CpuSectionTracker,
   DrawStatsTracker,
@@ -24,7 +23,7 @@ import { surfaces } from './physical'
 import { asset, read } from './data'
 import { sharedAudio, stepInterval, type FootSurface } from './audio'
 import {
-  SettingsStore, createSave, graphicsPreset, loadSave, writeSave,
+  SettingsStore, createSave, graphicsPreset, loadSave, postPreset, sameDisplay, writeSave,
   type GraphicsQuality, type GraphicsSettings, type MsaaSamples, type Settings,
 } from './settings'
 import { AttractorRegistry, buildAttractors, type ShopRow, type FacilityRow, type CourtRow } from './attractors'
@@ -320,8 +319,9 @@ export class World {
       preset: this.graphics ? graphicsPreset(this.graphics) : undefined,
       postFxActive: this.fsr.effectsActive,
       postFxBypassed: this.bypassPostFx,
-      bloom: fx.bloom,
-      vignette: fx.vignette,
+      ...fx,
+      postEnabled: this.graphics?.postEnabled ?? fx.postEnabled,
+      postPreset: this.graphics ? postPreset(this.graphics) : undefined,
       postIntermediatePixels: this.fsr.postIntermediatePixels,
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
@@ -724,9 +724,8 @@ export class World {
     if (g === prev) return
     this.graphics = g
     if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
-      g.reflectionQuality === prev.reflectionQuality && g.bloom === prev.bloom &&
-      g.vignette === prev.vignette) return
-    this.fsr.setEffects(this.bypassPostFx ? NEUTRAL_EFFECTS : g)
+      g.reflectionQuality === prev.reflectionQuality && sameDisplay(g, prev)) return
+    this.fsr.setEffects(this.bypassPostFx ? { ...g, postEnabled: false } : g)
     this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality

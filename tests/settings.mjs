@@ -4,6 +4,10 @@ import {
   DEFAULT_GRAPHICS,
   DEFAULT_SETTINGS,
   GRAPHICS_PRESETS,
+  NEUTRAL_EFFECTS,
+  POST_PRESETS,
+  hasDisplayEffects,
+  postPreset,
   GRAPHICS_SCHEMA,
   SETTINGS_VERSION,
   graphicsPreset,
@@ -330,26 +334,34 @@ test('graphics: presets only change render quality and Custom derives from hardw
   assert.equal(graphicsPreset(mergeSettings(low, { graphics: { msaa: 2 } }).graphics), 'custom')
 })
 
-test('graphics: malformed keys ignored, values clamped and removed effects never restored', () => {
+test('graphics: malformed keys ignored and each display value clamped', () => {
   const custom = mergeSettings(DEFAULT_SETTINGS, { graphics: {
     bloom: 9, vignette: -1, msaa: 3, shadowQuality: 'bogus',
-    reflectionQuality: 'off', grain: 1, chromaticAberration: 0.8,
+    reflectionQuality: 'off', grain: 4, chromaticAberration: -1, sharpen: 'invalid',
+    brightness: 4, contrast: 0, saturation: 4, bloomThreshold: -1, bloomRadius: 100, postEnabled: 'no',
   } }).graphics
   assert.equal(custom.bloom, 1)
   assert.equal(custom.vignette, 0)
   assert.equal(custom.msaa, 4)
   assert.equal(custom.shadowQuality, 'high')
   assert.equal(custom.reflectionQuality, 'off')
-  assert.equal('grain' in custom, false)
-  assert.equal('chromaticAberration' in custom, false)
+  assert.equal(custom.grain, 1)
+  assert.equal(custom.chromaticAberration, 0)
+  assert.equal(custom.sharpen, 0)
+  assert.equal(custom.brightness, .5)
+  assert.equal(custom.contrast, .5)
+  assert.equal(custom.saturation, 2)
+  assert.equal(custom.bloomThreshold, .35)
+  assert.equal(custom.bloomRadius, 2.5)
+  assert.equal(custom.postEnabled, true)
 })
 
-test('graphics: v2 persistence, graphics-only reset and save isolation', () => {
+test('graphics: v3 persistence, graphics-only reset and save isolation', () => {
   const storage = fakeStorage({ [SAVE_KEY]: '{"version":1,"save":{"position":{"x":1,"z":2}}}' })
   const store = new SettingsStore(storage)
   const saved = store.update({ masterVolume: 0.4, graphics: { ...GRAPHICS_PRESETS.medium, bloom: 0.7, vignette: 0.25 } })
   const envelope = JSON.parse(storage.getItem(SETTINGS_KEY))
-  assert.equal(envelope.version, 2)
+  assert.equal(envelope.version, SETTINGS_VERSION)
   assert.equal(envelope.settings.graphics.schema, GRAPHICS_SCHEMA)
   assert.deepEqual(loadSettings(storage), saved)
   assert.deepEqual(parseSettings(serializeSettings(saved)), saved)
@@ -359,6 +371,48 @@ test('graphics: v2 persistence, graphics-only reset and save isolation', () => {
   assert.equal(store.settings.masterVolume, 0.4)
   assert.equal(storage.getItem(SAVE_KEY), before)
   assert.deepEqual(loadSave(storage).position, { x: 1, y: 0, z: 2 })
+})
+
+test('graphics: PR24 v2 explicit effects and renderer settings migrate without unrelated changes', () => {
+  const raw = { version: 2, settings: {
+    masterVolume: .4, cameraShake: .3, language: 'en',
+    graphics: { schema: 2, msaa: 2, shadowQuality: 'off', reflectionQuality: 'medium',
+      bloom: .45, vignette: .25, grain: .9 },
+  } }
+  const migrated = parseSettings(raw)
+  assert.deepEqual(migrated.graphics, {
+    ...DEFAULT_GRAPHICS, msaa: 2, shadowQuality: 'off', reflectionQuality: 'medium',
+    bloom: .45, vignette: .25,
+  })
+  assert.equal(migrated.masterVolume, .4)
+  assert.equal(migrated.cameraShake, .3)
+  assert.equal(migrated.language, 'en')
+  assert.deepEqual(parseSettings(serializeSettings(migrated)), migrated)
+})
+
+test('graphics: independent look presets, effect-only reset, and master bypass preserve choices', () => {
+  const store = new SettingsStore(fakeStorage())
+  assert.equal(postPreset(store.settings.graphics), 'neutral')
+  assert.equal(hasDisplayEffects(store.settings.graphics), false)
+  store.update({ graphics: { ...GRAPHICS_PRESETS.low, ...POST_PRESETS.cinematic } })
+  assert.equal(graphicsPreset(store.settings.graphics), 'low')
+  assert.equal(postPreset(store.settings.graphics), 'cinematic')
+  assert.equal(hasDisplayEffects(store.settings.graphics), true)
+  store.update({ graphics: { postEnabled: false } })
+  assert.equal(hasDisplayEffects(store.settings.graphics), false)
+  assert.equal(postPreset(store.settings.graphics), 'cinematic')
+  store.update({ graphics: { ...GRAPHICS_PRESETS.medium, postEnabled: true } })
+  assert.equal(graphicsPreset(store.settings.graphics), 'medium')
+  assert.equal(hasDisplayEffects(store.settings.graphics), true)
+  assert.equal(postPreset(store.settings.graphics), 'cinematic')
+  store.update({ graphics: { grain: .85 } })
+  assert.equal(postPreset(store.settings.graphics), 'custom')
+  store.update({ graphics: NEUTRAL_EFFECTS })
+  assert.equal(hasDisplayEffects(store.settings.graphics), false)
+  assert.equal(postPreset(store.settings.graphics), 'neutral')
+  assert.equal(graphicsPreset(store.settings.graphics), 'medium')
+  store.update({ graphics: { bloomThreshold: .40, bloomRadius: 2.5 } })
+  assert.equal(hasDisplayEffects(store.settings.graphics), false)
 })
 
 test('graphics: a later settings version is neither parsed nor overwritten', () => {

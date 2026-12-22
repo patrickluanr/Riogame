@@ -149,10 +149,10 @@ with sync_playwright() as p:
     assert rendered["bloom"] == float(bloom_value) and rendered["vignette"] == float(vignette_value)
     assert rendered["shadowQuality"] == rendered["reflectionQuality"] == "medium"
     envelope = page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")
-    assert envelope["version"] == 2
+    assert envelope["version"] == 3
     stored = envelope["settings"]
     assert stored["masterVolume"] == .45
-    assert stored["graphics"]["schema"] == 2
+    assert stored["graphics"]["schema"] == 3
     assert stored["graphics"]["bloom"] == float(bloom_value)
     assert stored["graphics"]["vignette"] == float(vignette_value)
     assert page.evaluate("localStorage.getItem('rio.save.v1')") is None

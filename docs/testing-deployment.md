@@ -51,7 +51,8 @@ server on port 3000; screenshots in `/tmp/rio-check`):
 | `tests/mobile_controls.py` | Multi-touch input, portrait walking joystick centring/drag/release/rotation, fixed timesteps, real WebGL 2 context. |
 | `tests/weather.py` | Wet-road/night passes, second neighbourhood. |
 | `tests/graphics_ui.py` | Graphics pause panel, portrait/short-landscape touch targets, preference migration, persistence, and return to walking. |
-| `tests/graphics_render.py` | Matched day/night/rain captures, exact neutral present, measurable effect pixels, and real AA/capture tier changes after resuming. Set `RIO_GRAPHICS_OUT` to save paired images. |
+| `tests/graphics_render.py` | Matched day/night/rain, exact neutral/master bypass, measurable pixels for each control, fallback and actual capture-tier changes after resuming. Set `RIO_GRAPHICS_OUT` to save comparison images. |
+| `tests/postfx_expand_ui.py` | All sliders and post presets through portrait and landscape pause UI, master bypass with values retained, v2 migration, v3 persistence and post-only reset. |
 | `tests/browser.py` | Entry points, pause menu, business search. |
 | `tests/frames.py` | Helper: manual frame stepping so software rendering doesn't queue redraws. |
 
@@ -358,16 +359,24 @@ world data, weather shading, the fallback sky in water, or 1× CSS
 resolution. If captures are re-enabled, cold passes regenerate before
 their textures can be sampled.
 
-Bloom/Vignette are opt-in at all presets and don't count toward the
-quality preset match. With both Off there are no extra intermediate
-targets or draws. Bloom uses two quarter-size RGBA8 colour targets,
-capped at 480px on the long edge, and three prepasses; vignette alone
-just replaces the final copy shader. For manual A/B, keep the same
-camera, time and weather, compare clear day/clear night/rain, and use
-`?postfx=0` to force the bypass without changing saved choices. The
-`?perf=1` overlay and export include actual capture sizes, scene target
-MSAA and post-effect state. Measure a hardware phone before making
-frame-rate claims; software Chromium can only verify functionality.
+The Neutral, Cinematic and Stylized look presets are independent of
+rendering quality. Neutral and the master-off setting go through the
+exact original present path; they incur no extra draws or targets.
+Bloom alone uses two quarter-size RGBA8 colour targets, capped at 480px
+on the long edge, and three prepasses; threshold and spread keep the
+same pass count and memory. Spread changes the contiguous Gaussian kernel
+weights rather than skipping texels. Every enabled non-bloom control is
+fused into the final composite replacing the usual copy. The composite
+samples only once for display brightness, contrast, saturation, grain
+and vignette; chromatic aberration adds two taps and sharpening adds
+four. Grain is stable in screen coordinates and never animates.
+For manual A/B, keep the same camera, time and weather, compare clear
+day/clear night/rain and use `?postfx=0` to force the bypass without
+changing saved choices. The `?perf=1` export includes effective
+post-processing state and allocated intermediate pixels. An 800×510
+scene needs 51,200 intermediate pixels (~200 KiB RGBA8) with bloom.
+Measure a hardware phone before making frame-rate claims; software
+Chromium can only verify functionality and matched pixel differences.
 
 ## Performance constants (tune with evidence, not vibes)
 

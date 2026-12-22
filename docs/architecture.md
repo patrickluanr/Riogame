@@ -156,7 +156,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `paving.worker.ts` | Street worker: loads routes/DTM/canopy/buildings, builds pavement + streetscape, returns packets + mask bitmap. |
 | `pedestrians.ts` | Animated instanced pedestrians: corridor steering, states, mapped crossings (signal/gap helpers from the walk graph module), groups/scenarios, trait/pose shader; publishes obstacle positions for traffic yielding. |
 | `perf.ts` | `?perf` instrumentation (lazy chunk, only with the flag): frame percentiles/hitches, long tasks, session log export incl. device details and first-vs-last-minute p95 thermal trend, GPU timer queries, pass-disable flags. |
-| `postfx.ts` | Optional display-space present effects after the authored grade: bounded quarter-resolution Gaussian bloom and orientation-stable vignette. Neutral/failed path uses the original present pass; disabled releases bloom targets. |
+| `postfx.ts` | Optional display-referred effects after the authored grade. Thresholded quarter-resolution bloom, vignette, chromatic aberration, static grain, anti-halo sharpening and display adjustment share one final composite. Neutral, master Off and failure use the original present pass. |
 | `physical.ts` | Street/props `ShaderMaterial` (incl. storefront shader), material texture registry (KTX2/Basis variants with original-image fallback), sign/shop atlases. |
 | `plates.ts` | Brazilian regulatory/warning sign symbols painted once into the lower sign-atlas row. |
 | `rail.ts` | Reconstructs surface rail and tram tracks, their contact wires and clearances. |

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { DisplayPass, type DisplayEffects } from './postfx'
+import { DisplayPass } from './postfx'
+import type { DisplayEffects } from './settings'
 
 // FSR 1 spatial upscaling (AMD FidelityFX Super Resolution 1.0): the scene
 // renders into an MSAA target at the dynamic render resolution, then two
