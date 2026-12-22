@@ -1103,23 +1103,7 @@ details[open] summary {
   touch-action: pan-y;
   padding-right: 4px;
 }
-.video-render-grid, .video-fx-grid { display: grid; gap: 8px; }
-.video-effect-group { min-width: 0; padding: 6px 0; }
-.video-effect-group h3 { margin: 10px 0 2px; font-size: 13px; color: var(--signal); }
-.video-fx-fields { min-width: 0; border: 0; margin: 0; padding: 0; }
-.video-fx-fields:disabled { opacity: .60; }
-.video-slider:has(input:disabled) { opacity: .65; }
-.video-master {
-  min-height: 48px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  gap: 8px;
-  align-items: center;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.video-master input { width: 20px; height: 20px; margin: 0; accent-color: var(--signal); }
-.video-reset button { min-height: 44px; touch-action: manipulation; }
+.video-render-grid { display: grid; gap: 8px; }
 .video-group {
   min-width: 0;
   margin: 0;
@@ -1136,7 +1120,7 @@ details[open] summary {
   padding: 7px 0;
 }
 .video-field + .video-field { border-top: 1px solid #fff2; }
-.video-field b, .video-slider label { font-size: 14px; font-weight: 680; }
+.video-field b { font-size: 14px; font-weight: 680; }
 .video-group small { display: block; color: #d0d5d1; margin-top: 3px; font-size: 12px; line-height: 1.35; }
 .video-field select {
   box-sizing: border-box;
@@ -1151,16 +1135,6 @@ details[open] summary {
   color-scheme: dark;
   touch-action: manipulation;
 }
-.video-slider {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: 9px 0;
-  align-items: center;
-}
-.video-slider + .video-slider { border-top: 1px solid #fff2; }
-.video-slider output { font-size: 13px; font-variant-numeric: tabular-nums; }
-.video-slider input, .video-slider small { grid-column: 1 / -1; }
-.video-slider input { width: 100%; min-height: 44px; margin: 0; touch-action: pan-y; }
 .graphics-footer { margin-top: 14px; }
 .graphics-footer button { min-height: 44px; }
 #gfxResume { color: #101011; background: var(--paper); }
@@ -1168,5 +1142,4 @@ details[open] summary {
   #shade section.graphics-open { width: min(100%, 920px); }
   .video-render-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
   .video-render-grid .video-field { border-top: 0; }
-  .video-fx-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 }

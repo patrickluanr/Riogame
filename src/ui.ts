@@ -28,9 +28,8 @@ import { climates, type Weather } from './environment'
 import { sharedAudio } from './audio'
 import { BARK_COOLDOWN_MS } from './barks'
 import {
-  DEFAULT_GRAPHICS, DISPLAY_RANGES, GRAPHICS_PRESETS, NEUTRAL_EFFECTS, POST_PRESETS,
-  clearSave, graphicsPreset, postPreset, savePersistenceBlocked,
-  type DisplayValue, type GraphicsPreset, type PostPreset,
+  DEFAULT_GRAPHICS, GRAPHICS_PRESETS, clearSave, graphicsPreset,
+  savePersistenceBlocked, type GraphicsPreset,
 } from './settings'
 
 const el = (id: string) => document.getElementById(id)!
@@ -72,36 +71,6 @@ export function interfaceFor(w: World) {
       }),
     )
   const qualityOptions = '<option value="off">Off</option><option value="medium">Medium</option><option value="high">High</option>'
-  const bloomFields = [
-    ['gfxBloom', 'bloom', 'Bloom intensity', 'How strongly illuminated areas glow.'],
-    ['gfxBloomThreshold', 'bloomThreshold', 'Bloom threshold', 'Lower values let more of the scene glow.'],
-    ['gfxBloomRadius', 'bloomRadius', 'Bloom spread', 'How far the glow extends around highlights.'],
-  ] as const
-  const lensFields = [
-    ['gfxVignette', 'vignette', 'Vignette', 'Darken the edges of the frame.'],
-    ['gfxChromaticAberration', 'chromaticAberration', 'Chromatic aberration', 'Separate red and blue at the frame edges.'],
-    ['gfxGrain', 'grain', 'Film grain', 'Add a fine, static texture without flicker.'],
-    ['gfxSharpen', 'sharpen', 'Sharpening', 'Bring out local texture and edge detail.'],
-  ] as const
-  const colorFields = [
-    ['gfxBrightness', 'brightness', 'Brightness', 'Lighten or darken the displayed image.'],
-    ['gfxContrast', 'contrast', 'Contrast', 'Change the separation between light and dark.'],
-    ['gfxSaturation', 'saturation', 'Saturation', 'Change colour intensity. Minimum is grayscale.'],
-  ] as const
-  const displayFields = [...bloomFields, ...lensFields, ...colorFields]
-  const displayControl = ([id, key, label, hint]: typeof displayFields[number]) => {
-    const [min, max] = DISPLAY_RANGES[key]
-    return `<div class="video-slider"><label for="${id}">${label}</label><output id="${id}Value" for="${id}"></output><input id="${id}" type="range" min="${min}" max="${max}" step="${key === 'bloomRadius' ? '0.05' : '0.01'}" aria-describedby="${id}Hint"><small id="${id}Hint">${hint}</small></div>`
-  }
-  function displayLabel(key: DisplayValue, value: number) {
-    if (key === 'bloomRadius') return value.toFixed(2).replace(/0$/, '') + '×'
-    if (key === 'bloomThreshold') return Math.round(value * 100) + '%'
-    if (key === 'brightness' || key === 'contrast' || key === 'saturation') {
-      const change = Math.round((value - (key === 'brightness' ? 0 : 1)) * 100)
-      return change === 0 ? 'Neutral' : (change > 0 ? '+' : '−') + Math.abs(change) + '%'
-    }
-    return value === 0 ? 'Off' : Math.round(value * 100) + '%'
-  }
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
@@ -154,18 +123,6 @@ export function interfaceFor(w: World) {
     <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
     <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
    </div></fieldset>
-   <fieldset class="video-group"><legend>Post-processing</legend>
-    <label class="video-master"><span><b>Enable post-processing</b><small>Switch off to show the unprocessed image without losing your adjustments.</small></span><input id="gfxFxEnabled" type="checkbox"></label>
-    <fieldset id="gfxFxFields" class="video-fx-fields" aria-label="Post-processing adjustments">
-     <label class="video-field"><span><b>Look preset</b><small>Independent of rendering quality.</small></span><select id="gfxFxPreset"><option value="neutral">Neutral</option><option value="cinematic">Cinematic</option><option value="stylized">Stylized</option><option value="custom" disabled>Custom</option></select></label>
-     <div class="video-fx-grid">
-      <div class="video-effect-group"><h3>Bloom</h3>${bloomFields.map(displayControl).join('')}</div>
-      <div class="video-effect-group"><h3>Lens &amp; detail</h3>${lensFields.map(displayControl).join('')}</div>
-      <div class="video-effect-group"><h3>Image adjustments</h3>${colorFields.map(displayControl).join('')}</div>
-     </div>
-    </fieldset>
-    <div class="row video-reset"><button id="gfxResetFx" type="button">Reset post-processing</button></div>
-   </fieldset>
   </div>
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
  </div>
@@ -449,16 +406,6 @@ export function interfaceFor(w: World) {
   language.onchange = () => store.update({ language: language.value })
 
   const preset = el('gfxPreset') as HTMLSelectElement
-  const lookPreset = el('gfxFxPreset') as HTMLSelectElement
-  const fxEnabled = el('gfxFxEnabled') as HTMLInputElement
-  const fxFields = el('gfxFxFields') as HTMLFieldSetElement
-  const displayInputs = displayFields.map(([id, key]) =>
-    [el(id) as HTMLInputElement, el(id + 'Value'), key] as const)
-  const paintValue = (input: HTMLInputElement, output: HTMLElement, key: DisplayValue, value: number) => {
-    const label = displayLabel(key, value)
-    output.textContent = label
-    input.setAttribute('aria-valuetext', label)
-  }
   const graphicsSelects = [
     [el('gfxMsaa') as HTMLSelectElement, 'msaa'],
     [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
@@ -468,14 +415,6 @@ export function interfaceFor(w: World) {
     const gfx = store.settings.graphics
     preset.value = graphicsPreset(gfx)
     for (const [select, key] of graphicsSelects) select.value = String(gfx[key])
-    lookPreset.value = postPreset(gfx)
-    fxEnabled.checked = gfx.postEnabled
-    fxFields.disabled = !gfx.postEnabled
-    for (const [input, output, key] of displayInputs) {
-      if (Number(input.value) !== gfx[key]) input.value = String(gfx[key])
-      input.disabled = (key === 'bloomThreshold' || key === 'bloomRadius') && gfx.bloom === 0
-      paintValue(input, output, key, gfx[key])
-    }
   }
   preset.onchange = () => {
     if (preset.value !== 'custom')
@@ -483,16 +422,6 @@ export function interfaceFor(w: World) {
   }
   for (const [select, key] of graphicsSelects)
     select.onchange = () => store.update({ graphics: { [key]: key === 'msaa' ? Number(select.value) : select.value } })
-  fxEnabled.onchange = () => store.update({ graphics: { postEnabled: fxEnabled.checked } })
-  lookPreset.onchange = () => {
-    if (lookPreset.value !== 'custom')
-      store.update({ graphics: POST_PRESETS[lookPreset.value as PostPreset] })
-  }
-  for (const [input, output, key] of displayInputs) {
-    input.onchange = () => store.update({ graphics: { [key]: Number(input.value) } })
-    input.oninput = () => paintValue(input, output, key, Number(input.value))
-  }
-  el('gfxResetFx').onclick = () => store.update({ graphics: NEUTRAL_EFFECTS })
   el('gfxReset').onclick = () => store.update({ graphics: DEFAULT_GRAPHICS })
   gfxPaint()
   // Mute single source of truth: the M key routes into the store; the
