@@ -23,7 +23,7 @@ import { surfaces } from './physical'
 import { asset, read } from './data'
 import { sharedAudio, stepInterval, type FootSurface } from './audio'
 import {
-  SettingsStore, createSave, graphicsPreset, loadSave, postPreset, sameDisplay, writeSave,
+  SettingsStore, createSave, graphicsPreset, loadSave, writeSave,
   type GraphicsQuality, type GraphicsSettings, type MsaaSamples, type Settings,
 } from './settings'
 import { AttractorRegistry, buildAttractors, type ShopRow, type FacilityRow, type CourtRow } from './attractors'
@@ -314,15 +314,8 @@ export class World {
       cpu: Object.keys(this.perfWindow).length ? { ...this.perfWindow } : undefined,
       cpuStats: this.cpuSections?.stats(),
     }
-    const fx = this.fsr.effects
     snapshot.graphics = {
       preset: this.graphics ? graphicsPreset(this.graphics) : undefined,
-      postFxActive: this.fsr.effectsActive,
-      postFxBypassed: this.bypassPostFx,
-      ...fx,
-      postEnabled: this.graphics?.postEnabled ?? fx.postEnabled,
-      postPreset: this.graphics ? postPreset(this.graphics) : undefined,
-      postIntermediatePixels: this.fsr.postIntermediatePixels,
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
       shadowQuality: this.shadowQuality,
@@ -378,10 +371,8 @@ export class World {
         `canvas ${this.renderer.domElement.width}x${this.renderer.domElement.height} ` +
         `fsr ${this.fsr.enabled && (this.renderer.domElement.width > this.fsr.sceneTarget.width * 1.02 || this.renderer.domElement.height > this.fsr.sceneTarget.height * 1.02) ? 'on' : 'off'}`,
     )
-    const fx = this.fsr.effects
     lines.push(
-      `gfx ${this.graphics ? graphicsPreset(this.graphics) : '?'} postfx ${this.fsr.effectsActive ? 'on' : 'off'} ` +
-        `bloom ${fx.bloom} msaa ${this.fsr.sceneTarget.samples} ` +
+      `gfx ${this.graphics ? graphicsPreset(this.graphics) : '?'} msaa ${this.fsr.sceneTarget.samples} ` +
         `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.width} refl ${this.reflectionQuality}`,
     )
     this.perfOverlay.textContent = lines.join('\n')
@@ -395,7 +386,6 @@ export class World {
   // preserveDrawingBuffer for water-only frames.
   private fsr: FsrPipeline
   // Diagnostic query switches override rendering, never stored choices.
-  private readonly bypassPostFx = new URLSearchParams(location.search).get('postfx') === '0'
   private readonly msaaOverride = ((): MsaaSamples | undefined => {
     const raw = new URLSearchParams(location.search).get('msaa')
     return raw === '0' ? 0 : raw === '2' ? 2 : raw === '4' ? 4 : undefined
@@ -724,8 +714,7 @@ export class World {
     if (g === prev) return
     this.graphics = g
     if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
-      g.reflectionQuality === prev.reflectionQuality && sameDisplay(g, prev)) return
-    this.fsr.setEffects(this.bypassPostFx ? { ...g, postEnabled: false } : g)
+      g.reflectionQuality === prev.reflectionQuality) return
     this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality

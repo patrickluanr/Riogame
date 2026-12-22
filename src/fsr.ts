@@ -1,6 +1,4 @@
 import * as T from 'three'
-import { DisplayPass } from './postfx'
-import type { DisplayEffects } from './settings'
 
 // FSR 1 spatial upscaling (AMD FidelityFX Super Resolution 1.0): the scene
 // renders into an MSAA target at the dynamic render resolution, then two
@@ -17,10 +15,7 @@ import type { DisplayEffects } from './settings'
 // ffx_fsr1.h source. Colours are display-referred throughout (see
 // docs/shaders.md): targets are plain RGBA8 with no colour-space conversion.
 // At (near) 1:1 the present is a plain blit — RCAS only ever runs on an
-// EASU-upscaled image, never as a permanent sharpening filter. When the
-// post-FX chain (src/postfx.ts) is active it replaces the final blit
-// (and, on an upscale, consumes the RCAS output); when disabled or
-// neutral, present is exactly the plain blit/EASU+RCAS path below.
+// EASU-upscaled image, never as a permanent sharpening filter.
 //
 // The retained scene target also replaces preserveDrawingBuffer: the
 // stationary water-only redraw shades water into this target (colour and
@@ -198,10 +193,6 @@ export class FsrPipeline {
   // Allocated lazily on the first actual upscale; at 1:1 / ?fsr=0 it
   // would otherwise sit idle at output size (6-9 MB) forever.
   private easuTarget: T.WebGLRenderTarget | undefined
-  // RCAS output target, only allocated when post-FX is active AND an
-  // upscale is happening (post consumes RCAS output instead of canvas).
-  private rcasTarget: T.WebGLRenderTarget | undefined
-  private display = new DisplayPass()
   private scene = new T.Scene()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private mesh: T.Mesh
@@ -258,38 +249,15 @@ export class FsrPipeline {
       // Exact 1:1 (the default) never reads the EASU target. Free it
       // rather than retaining an output-sized allocation after an
       // override/resize excursion; it is recreated only for a real
-      // upscale. Same-size resizes above are no-ops, so neither target
-      // reallocates on repeated resize events.
+      // upscale. Same-size resizes above are no-ops, so the target
+      // does not reallocate on repeated resize events.
       if (outputWidth === this.renderWidth && outputHeight === this.renderHeight) {
         this.easuTarget?.dispose()
         this.easuTarget = undefined
-        this.rcasTarget?.dispose()
-        this.rcasTarget = undefined
       } else {
         this.easuTarget?.setSize(outputWidth, outputHeight)
-        this.rcasTarget?.setSize(outputWidth, outputHeight)
       }
     }
-  }
-
-  setEffects(effects: Readonly<DisplayEffects>) {
-    this.display.setEffects(effects)
-    if (!this.display.active) {
-      this.rcasTarget?.dispose()
-      this.rcasTarget = undefined
-    }
-  }
-
-  get effects() {
-    return this.display.settings
-  }
-
-  get effectsActive() {
-    return this.display.active
-  }
-
-  get postIntermediatePixels() {
-    return this.display.intermediatePixels
   }
 
   setMsaa(samples: number) {
@@ -306,9 +274,6 @@ export class FsrPipeline {
     this.sceneTarget.dispose()
     this.easuTarget?.dispose()
     this.easuTarget = undefined // re-created lazily if upscaling resumes
-    this.rcasTarget?.dispose()
-    this.rcasTarget = undefined
-    this.display.invalidate()
     this.sceneTarget = target(
       Math.max(2, this.renderWidth),
       Math.max(2, this.renderHeight),
@@ -339,7 +304,7 @@ export class FsrPipeline {
     renderer.render(this.scene, this.camera)
   }
 
-  private renderRcas(renderer: T.WebGLRenderer, destination: T.WebGLRenderTarget | null) {
+  private renderRcas(renderer: T.WebGLRenderer) {
     if (!this.easuTarget) return
     this.rcasMat.uniforms.tScene.value = this.easuTarget.texture
     ;(this.rcasMat.uniforms.texelSize.value as T.Vector2).set(
@@ -347,7 +312,7 @@ export class FsrPipeline {
       1 / this.outputHeight,
     )
     this.mesh.material = this.rcasMat
-    renderer.setRenderTarget(destination)
+    renderer.setRenderTarget(null)
     renderer.render(this.scene, this.camera)
   }
 
@@ -361,35 +326,6 @@ export class FsrPipeline {
       this.enabled &&
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
-    if (this.display.active) {
-      // Post-FX replaces the final blit. On an upscale it consumes the
-      // RCAS output (rendered to a target instead of the canvas); at
-      // 1:1 it reads the retained scene target directly. The scene is
-      // already graded — the chain never re-grades (src/postfx.ts).
-      let source = this.sceneTarget.texture
-      if (upscaling) {
-        this.renderEasu(renderer)
-        if (!this.rcasTarget)
-          this.rcasTarget = target(
-            Math.max(2, this.outputWidth),
-            Math.max(2, this.outputHeight),
-            0,
-            false,
-          )
-        this.renderRcas(renderer, this.rcasTarget)
-        source = this.rcasTarget.texture
-      }
-      const width = upscaling ? this.outputWidth : this.renderWidth
-      const height = upscaling ? this.outputHeight : this.renderHeight
-      if (this.display.render(renderer, source, width, height)) return
-      // Display failure falls back immediately without losing the scene.
-      if (upscaling) {
-        this.rcasTarget?.dispose()
-        this.rcasTarget = undefined
-        this.renderRcas(renderer, null)
-        return
-      }
-    }
     if (!upscaling) {
       // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
       // part of the upscale pipeline, not a permanent sharpening pass
@@ -402,6 +338,6 @@ export class FsrPipeline {
       return
     }
     this.renderEasu(renderer)
-    this.renderRcas(renderer, null)
+    this.renderRcas(renderer)
   }
 }
