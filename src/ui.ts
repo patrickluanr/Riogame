@@ -122,6 +122,8 @@ export function interfaceFor(w: World) {
     <label class="video-field"><span><b>Anti-aliasing</b><small>Smooth edges with multisample AA.</small></span><select id="gfxMsaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option></select></label>
     <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
     <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Ambient occlusion (SSAO)</b><small>Contact shading in corners and under props.</small></span><input id="gfxSsao" type="checkbox" aria-label="Ambient occlusion (SSAO)"></label>
+    <label class="video-field" id="gfxSsaoIntensityField"><span><b>SSAO intensity</b><small>Strength of the contact shading.</small></span><span class="video-range"><input id="gfxSsaoIntensity" type="range" min="0" max="1" step="0.05" aria-label="SSAO intensity"><output id="gfxSsaoIntensityOut" aria-hidden="true"></output></span></label>
    </div></fieldset>
   </div>
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
@@ -411,11 +413,25 @@ export function interfaceFor(w: World) {
     [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
     [el('gfxReflection') as HTMLSelectElement, 'reflectionQuality'],
   ] as const
+  const ssaoToggle = el('gfxSsao') as HTMLInputElement
+  const ssaoIntensity = el('gfxSsaoIntensity') as HTMLInputElement
+  const ssaoIntensityOut = el('gfxSsaoIntensityOut')
+  const ssaoIntensityField = el('gfxSsaoIntensityField')
   const gfxPaint = () => {
     const gfx = store.settings.graphics
     preset.value = graphicsPreset(gfx)
     for (const [select, key] of graphicsSelects) select.value = String(gfx[key])
+    if (ssaoToggle.checked !== gfx.ssao) ssaoToggle.checked = gfx.ssao
+    // Do not fight the slider being dragged; its own input already
+    // pushed this value through the store.
+    if (document.activeElement !== ssaoIntensity)
+      ssaoIntensity.value = String(gfx.ssaoIntensity)
+    ssaoIntensityOut.textContent = `${Math.round(gfx.ssaoIntensity * 100)}%`
+    ssaoIntensityField.classList.toggle('video-field-off', !gfx.ssao)
   }
+  ssaoToggle.onchange = () => store.update({ graphics: { ssao: ssaoToggle.checked } })
+  ssaoIntensity.oninput = () =>
+    store.update({ graphics: { ssaoIntensity: Number(ssaoIntensity.value) } })
   preset.onchange = () => {
     if (preset.value !== 'custom')
       store.update({ graphics: GRAPHICS_PRESETS[preset.value as GraphicsPreset] })

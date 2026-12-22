@@ -19,7 +19,7 @@ export const SETTINGS_VERSION = 4
 export const SAVE_VERSION = 1
 
 export type Language = 'pt' | 'en'
-export const GRAPHICS_SCHEMA = 4
+export const GRAPHICS_SCHEMA = 5
 export type GraphicsPreset = 'low' | 'medium' | 'high'
 export type GraphicsQuality = 'off' | 'medium' | 'high'
 export type MsaaSamples = 0 | 2 | 4
@@ -28,6 +28,10 @@ interface RenderQuality {
   msaa: MsaaSamples
   shadowQuality: GraphicsQuality
   reflectionQuality: GraphicsQuality
+  /** Screen-space ambient occlusion in the present pass. */
+  ssao: boolean
+  /** SSAO strength 0..1; retained while ssao is off. */
+  ssaoIntensity: number
 }
 
 export interface GraphicsSettings extends RenderQuality {
@@ -36,9 +40,12 @@ export interface GraphicsSettings extends RenderQuality {
 
 export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPreset, Readonly<RenderQuality>>> =
   Object.freeze({
-    low: Object.freeze({ msaa: 0, shadowQuality: 'off', reflectionQuality: 'off' }),
-    medium: Object.freeze({ msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium' }),
-    high: Object.freeze({ msaa: 4, shadowQuality: 'high', reflectionQuality: 'high' }),
+    low: Object.freeze({ msaa: 0, shadowQuality: 'off', reflectionQuality: 'off',
+      ssao: false, ssaoIntensity: 0.45 }),
+    medium: Object.freeze({ msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium',
+      ssao: true, ssaoIntensity: 0.45 }),
+    high: Object.freeze({ msaa: 4, shadowQuality: 'high', reflectionQuality: 'high',
+      ssao: true, ssaoIntensity: 0.7 }),
   })
 
 export const DEFAULT_GRAPHICS: Readonly<GraphicsSettings> = Object.freeze({
@@ -49,7 +56,8 @@ export function graphicsPreset(g: Readonly<RenderQuality>): GraphicsPreset | 'cu
   for (const key of ['low', 'medium', 'high'] as const) {
     const p = GRAPHICS_PRESETS[key]
     if (p.msaa === g.msaa && p.shadowQuality === g.shadowQuality &&
-      p.reflectionQuality === g.reflectionQuality) return key
+      p.reflectionQuality === g.reflectionQuality && p.ssao === g.ssao &&
+      Math.abs(p.ssaoIntensity - g.ssaoIntensity) < 1e-6) return key
   }
   return 'custom'
 }
@@ -205,24 +213,60 @@ function mergeGraphics(base: Readonly<GraphicsSettings>, patch: unknown): Graphi
     msaa: samples === 0 || samples === 2 || samples === 4 ? samples : base.msaa,
     shadowQuality: graphicsQuality(fields.shadowQuality) ?? base.shadowQuality,
     reflectionQuality: graphicsQuality(fields.reflectionQuality) ?? base.reflectionQuality,
+    ssao: bool(fields.ssao) ?? base.ssao,
+    ssaoIntensity: clamped(fields.ssaoIntensity, 0, 1) ?? base.ssaoIntensity,
   }
 }
 
 function readGraphics(raw: unknown): GraphicsSettings {
   if (!isRecord(raw)) return { ...DEFAULT_GRAPHICS }
-  // Both previous graphics schemas and this one use the same render
-  // quality values. The allowlist above drops all retired effect fields.
-  if (raw.schema === GRAPHICS_SCHEMA || raw.schema === 2 || raw.schema === 3)
-    return mergeGraphics(DEFAULT_GRAPHICS, raw)
+  // Previous graphics schemas use the same render quality values; the
+  // allowlist above drops retired effect fields. Schemas before 5 have
+  // no SSAO fields: derive them from the stored tier instead of the
+  // High default, so a stored Performance setup does not silently gain
+  // a post pass (and lose its preset name) on upgrade.
+  if (raw.schema === GRAPHICS_SCHEMA) return mergeGraphics(DEFAULT_GRAPHICS, raw)
+  if (raw.schema === 2 || raw.schema === 3 || raw.schema === 4) {
+    const migrated = mergeGraphics(DEFAULT_GRAPHICS, raw)
+    if (bool(raw.ssao) === undefined && clamped(raw.ssaoIntensity, 0, 1) === undefined) {
+      // Custom tiers get no new pass either; intensity is ready if enabled.
+      migrated.ssao = false
+      migrated.ssaoIntensity = GRAPHICS_PRESETS.medium.ssaoIntensity
+      for (const key of ['low', 'medium', 'high'] as const) {
+        const p = GRAPHICS_PRESETS[key]
+        if (p.msaa === migrated.msaa && p.shadowQuality === migrated.shadowQuality &&
+          p.reflectionQuality === migrated.reflectionQuality) {
+          migrated.ssao = p.ssao
+          migrated.ssaoIntensity = p.ssaoIntensity
+          break
+        }
+      }
+    }
+    return migrated
+  }
   if (raw.schema !== undefined) return { ...DEFAULT_GRAPHICS }
   // The first graphics menu used Low/Ultra capture names. Low still
   // rendered the captures, so map it to Medium, not Off.
   const legacyTier = (tier: unknown) => tier === 'low' ? 'medium' : tier === 'ultra' ? 'high' :
     tier === 'medium' || tier === 'high' ? tier : undefined
-  return mergeGraphics(DEFAULT_GRAPHICS, {
+  const legacy = mergeGraphics(DEFAULT_GRAPHICS, {
     msaa: raw.msaa, shadowQuality: legacyTier(raw.shadowQuality),
     reflectionQuality: legacyTier(raw.reflectionQuality),
   })
+  // No SSAO fields existed in this shape either: match the tier above,
+  // and custom tiers gain no new pass.
+  legacy.ssao = false
+  legacy.ssaoIntensity = GRAPHICS_PRESETS.medium.ssaoIntensity
+  for (const key of ['low', 'medium', 'high'] as const) {
+    const p = GRAPHICS_PRESETS[key]
+    if (p.msaa === legacy.msaa && p.shadowQuality === legacy.shadowQuality &&
+      p.reflectionQuality === legacy.reflectionQuality) {
+      legacy.ssao = p.ssao
+      legacy.ssaoIntensity = p.ssaoIntensity
+      break
+    }
+  }
+  return legacy
 }
 
 // --------------------------------------------------------------- settings

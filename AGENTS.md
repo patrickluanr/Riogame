@@ -101,7 +101,8 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/captures.ts`, `src/instances.ts`, `src/visibility.ts`, `src/resolution.ts` (fixed 1×
   policy, explicit override only), `src/relief.ts`,
   `src/fsr.ts` (retained MSAA scene target + present; 1:1 blit at the
-  current equal render/output ratios),
+  current equal render/output ratios), `src/ssao.ts` (half-res SSAO
+  from scene depth, composited in present when enabled),
   `src/perf.ts` (`?perf` instrumentation, lazy-loaded).
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
   buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.

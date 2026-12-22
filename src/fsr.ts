@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { SsaoPass, type SsaoConfig } from './ssao'
+
+export type { SsaoConfig }
 
 // FSR 1 spatial upscaling (AMD FidelityFX Super Resolution 1.0): the scene
 // renders into an MSAA target at the dynamic render resolution, then two
@@ -173,7 +176,24 @@ void main() {
 }
 `
 
-function target(width: number, height: number, samples: number, depth: boolean) {
+// Present with SSAO: scene colour (already graded once in aerial())
+// multiplied by blurred AO visibility. AO after grade is an occlusion
+// multiplier, not a second grade (see ssao.ts). Only used while SSAO is
+// active; the plain blit above remains the exact disabled path.
+const compositeShader = /* glsl */ `
+precision mediump float;
+uniform sampler2D tScene;
+uniform sampler2D tAo;
+uniform float aoIntensity;
+varying highp vec2 vUv;
+void main() {
+  float ao = texture2D(tAo, vUv).x;
+  float visibility = clamp(1.0 - (1.0 - ao) * aoIntensity, 0.0, 1.0);
+  gl_FragColor = vec4(texture2D(tScene, vUv).rgb * visibility, 1.0);
+}
+`
+
+function target(width: number, height: number, samples: number, depth: boolean, ssao = false) {
   const rt = new T.WebGLRenderTarget(width, height, {
     samples,
     depthBuffer: depth,
@@ -183,6 +203,24 @@ function target(width: number, height: number, samples: number, depth: boolean) 
   rt.texture.magFilter = T.LinearFilter
   rt.texture.wrapS = rt.texture.wrapT = T.ClampToEdgeWrapping
   rt.texture.generateMipmaps = false
+  if (ssao) {
+    // DepthTexture on the resolve target + multisampled depth resolve:
+    // Three blits DEPTH_BUFFER_BIT from the MSAA renderbuffer into this
+    // texture in updateMultisampleRenderTarget (only when
+    // resolveDepthBuffer is set; it defaults false). storeMultisampled-
+    // DepthBuffer keeps the MSAA depth alive instead of invalidating it,
+    // which the retained-target water-only redraw depth-tests against.
+    // Attached only while SSAO is enabled so the disabled path pays no
+    // depth-resolve bandwidth. Nearest filtering: linear filtering of
+    // depth is not meaningful and depth textures are not filterable as
+    // colour in WebGL 2.
+    const depthTexture = new T.DepthTexture(width, height, T.UnsignedIntType)
+    depthTexture.minFilter = T.NearestFilter
+    depthTexture.magFilter = T.NearestFilter
+    rt.depthTexture = depthTexture
+    rt.resolveDepthBuffer = true
+    rt.storeMultisampledDepthBuffer = true
+  }
   return rt
 }
 
@@ -199,6 +237,16 @@ export class FsrPipeline {
   private easuMat: T.ShaderMaterial
   private rcasMat: T.ShaderMaterial
   private blitMat: T.ShaderMaterial
+  private compositeMat: T.ShaderMaterial
+  private ssao = new SsaoPass()
+  // Camera projection for AO depth reconstruction, pushed by world via
+  // setSsao() (FOV/aspect change with viewport and speed). Scalars only,
+  // copied per call: no allocation, no retained matrix reference.
+  private ssaoNear = 1
+  private ssaoFar = 145000
+  private ssaoProjX = 1
+  private ssaoProjY = 1
+  private ssaoCameraReady = false
   private renderWidth = 0
   private renderHeight = 0
   private outputWidth = 0
@@ -232,6 +280,11 @@ export class FsrPipeline {
       sharpness: { value: 0.85 },
     })
     this.blitMat = make(blitShader, { tScene: { value: null } })
+    this.compositeMat = make(compositeShader, {
+      tScene: { value: null },
+      tAo: { value: null },
+      aoIntensity: { value: 1 },
+    })
     this.mesh = new T.Mesh(geometry, this.blitMat)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
@@ -264,13 +317,14 @@ export class FsrPipeline {
     if (samples === this.samples) return
     this.samples = samples
     const old = this.sceneTarget
-    this.sceneTarget = target(old.width, old.height, samples, true)
+    this.sceneTarget = target(old.width, old.height, samples, true, this.ssao.active)
     old.dispose()
   }
 
   // Context restore: drop GPU allocations; three re-creates on next use,
   // but explicit dispose avoids resurrecting stale MSAA buffers.
   invalidate() {
+    this.ssao.invalidate()
     this.sceneTarget.dispose()
     this.easuTarget?.dispose()
     this.easuTarget = undefined // re-created lazily if upscaling resumes
@@ -279,8 +333,55 @@ export class FsrPipeline {
       Math.max(2, this.renderHeight),
       this.samples,
       true,
+      this.ssao.active,
     )
   }
+
+  get ssaoConfig(): Readonly<SsaoConfig> {
+    return this.ssao.config
+  }
+
+  get ssaoActive() {
+    return this.ssao.active && this.ssaoCameraReady
+  }
+
+  /**
+   * SSAO toggle/config + camera projection. World calls this on graphics
+   * changes and every rendered frame (cheap scalar writes); the scene
+   * target is recreated only when the enabled state actually flips, to
+   * attach/detach the DepthTexture and depth-resolve flags cleanly
+   * instead of mutating a live FBO's attachments. Toggling therefore
+   * needs a scene redraw (world marks dirty/redraw on graphics change).
+   */
+  setSsao(
+    config: Partial<SsaoConfig> & {
+      cameraNear?: number
+      cameraFar?: number
+      projectionMatrix?: T.Matrix4
+      inverseProjectionMatrix?: T.Matrix4
+    },
+  ) {
+    if (config.cameraNear !== undefined && Number.isFinite(config.cameraNear))
+      this.ssaoNear = config.cameraNear
+    if (config.cameraFar !== undefined && Number.isFinite(config.cameraFar))
+      this.ssaoFar = config.cameraFar
+    if (config.projectionMatrix) {
+      const e = config.projectionMatrix.elements
+      if (Number.isFinite(e[0]) && Number.isFinite(e[5]) && e[0] !== 0 && e[5] !== 0) {
+        this.ssaoProjX = e[0]
+        this.ssaoProjY = e[5]
+        this.ssaoCameraReady = true
+      }
+    }
+    const wasActive = this.ssao.active
+    this.ssao.setConfig(config)
+    if (this.ssao.active !== wasActive) {
+      const old = this.sceneTarget
+      this.sceneTarget = target(old.width, old.height, this.samples, true, this.ssao.active)
+      old.dispose()
+    }
+  }
+
 
   private renderEasu(renderer: T.WebGLRenderer) {
     if (!this.easuTarget)
@@ -317,7 +418,34 @@ export class FsrPipeline {
   }
 
   // Present the retained scene target to the canvas (render target null).
-  present(renderer: T.WebGLRenderer) {
+  // Optional camera argument refreshes the SSAO projection scalars;
+  // world normally pushes them via setSsao() every frame instead.
+  present(renderer: T.WebGLRenderer, camera?: T.PerspectiveCamera) {
+    if (camera) {
+      const e = camera.projectionMatrix.elements
+      this.ssaoNear = camera.near
+      this.ssaoFar = camera.far
+      this.ssaoProjX = e[0]
+      this.ssaoProjY = e[5]
+      this.ssaoCameraReady = true
+    }
+    // SSAO compute runs before present proper, reading the resolved
+    // depth texture. Any missing piece (no camera pushed yet, depth
+    // texture detached by an MSAA/context recreate race) falls back to
+    // the plain present below — never a black screen.
+    let ao: T.Texture | undefined
+    if (this.ssaoActive && this.sceneTarget.depthTexture) {
+      ao = this.ssao.compute(
+        renderer,
+        this.sceneTarget.depthTexture,
+        this.renderWidth,
+        this.renderHeight,
+        this.ssaoNear,
+        this.ssaoFar,
+        this.ssaoProjX,
+        this.ssaoProjY,
+      )
+    }
     // Require a real upscale factor: render size rounds (round) and
     // canvas size floors (setDrawingBufferSize), so a 1px difference at
     // nominal 1:1 must not trigger full EASU+RCAS, and a 1px downscale
@@ -327,17 +455,38 @@ export class FsrPipeline {
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
     if (!upscaling) {
-      // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
-      // part of the upscale pipeline, not a permanent sharpening pass
-      // over an image that was never upscaled.
-      if (this.blitMat.uniforms.tScene.value !== this.sceneTarget.texture)
-        this.blitMat.uniforms.tScene.value = this.sceneTarget.texture
-      if (this.mesh.material !== this.blitMat) this.mesh.material = this.blitMat
+      if (ao) {
+        const u = this.compositeMat.uniforms
+        u.tScene.value = this.sceneTarget.texture
+        u.tAo.value = ao
+        u.aoIntensity.value = this.ssao.config.intensity
+        if (this.mesh.material !== this.compositeMat) this.mesh.material = this.compositeMat
+      } else {
+        // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
+        // part of the upscale pipeline, not a permanent sharpening pass
+        // over an image that was never upscaled.
+        if (this.blitMat.uniforms.tScene.value !== this.sceneTarget.texture)
+          this.blitMat.uniforms.tScene.value = this.sceneTarget.texture
+        if (this.mesh.material !== this.blitMat) this.mesh.material = this.blitMat
+      }
       renderer.setRenderTarget(null)
       renderer.render(this.scene, this.camera)
       return
     }
     this.renderEasu(renderer)
+    if (ao) {
+      // Composite AO over the upscaled image instead of RCAS: AO is
+      // half-res and bilinear, sharpening it would ring. The composite
+      // shader samples scene (EASU output) and AO at the same vUv.
+      const u = this.compositeMat.uniforms
+      u.tScene.value = this.easuTarget?.texture ?? this.sceneTarget.texture
+      u.tAo.value = ao
+      u.aoIntensity.value = this.ssao.config.intensity
+      if (this.mesh.material !== this.compositeMat) this.mesh.material = this.compositeMat
+      renderer.setRenderTarget(null)
+      renderer.render(this.scene, this.camera)
+      return
+    }
     this.renderRcas(renderer)
   }
 }
