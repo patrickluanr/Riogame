@@ -137,7 +137,10 @@ export function game(world: World) {
       return world.breakables.telemetry
     },
     // Frozen copy: external mutation must not desync audio/storage/UI.
-    get settings() { return Object.freeze({ ...world.settings.settings }) },
+    get settings() {
+      const settings = world.settings.settings
+      return Object.freeze({ ...settings, graphics: Object.freeze({ ...settings.graphics }) })
+    },
     tick(fn: (dt: number) => void) {
       world.ticks.add(fn)
       return () => world.ticks.delete(fn)

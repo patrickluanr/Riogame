@@ -1,7 +1,5 @@
 import * as T from 'three'
-import { PostFxChain, type PostFxConfig } from './postfx'
-
-export { POST_FX_DEFAULTS, normalizePostFxConfig, type PostFxConfig } from './postfx'
+import { DisplayPass, type DisplayEffects } from './postfx'
 
 // FSR 1 spatial upscaling (AMD FidelityFX Super Resolution 1.0): the scene
 // renders into an MSAA target at the dynamic render resolution, then two
@@ -192,20 +190,8 @@ function target(width: number, height: number, samples: number, depth: boolean) 
   return rt
 }
 
-// MSAA sample count for the scene target. Default 4 (unchanged graphics).
-// ?msaa=0|2|4 exists purely as an A/B lever for device perf logs: at the
-// A54's 360x629 1x buffer, 4x costs ~3.6 MB colour + ~3.6 MB depth of
-// sample storage and the resolve bandwidth to match; 2x halves both at
-// visibly coarser edges, so it is NOT the default (no-graphics-impact
-// rule) — fragment shading itself is per-pixel either way on tile GPUs.
-function msaaSamples() {
-  const raw = new URLSearchParams(location.search).get('msaa')
-  const n = raw === null ? 4 : Number(raw)
-  return n === 0 || n === 2 || n === 4 ? n : 4
-}
-
 export class FsrPipeline {
-  private readonly samples = msaaSamples()
+  private samples: number
   // Scene renders here (MSAA, depth retained for water-only frames).
   sceneTarget: T.WebGLRenderTarget
   // Allocated lazily on the first actual upscale; at 1:1 / ?fsr=0 it
@@ -214,7 +200,7 @@ export class FsrPipeline {
   // RCAS output target, only allocated when post-FX is active AND an
   // upscale is happening (post consumes RCAS output instead of canvas).
   private rcasTarget: T.WebGLRenderTarget | undefined
-  private postFx = new PostFxChain()
+  private display = new DisplayPass()
   private scene = new T.Scene()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private mesh: T.Mesh
@@ -226,7 +212,8 @@ export class FsrPipeline {
   private outputWidth = 0
   private outputHeight = 0
 
-  constructor(readonly enabled: boolean) {
+  constructor(readonly enabled: boolean, samples: number) {
+    this.samples = samples
     this.sceneTarget = target(2, 2, this.samples, true)
     const geometry = new T.BufferGeometry()
     geometry.setAttribute(
@@ -282,17 +269,34 @@ export class FsrPipeline {
         this.rcasTarget?.setSize(outputWidth, outputHeight)
       }
     }
-    this.postFx.resize(outputWidth, outputHeight)
   }
 
-  /** Merge post-FX settings (graphics options menu). See
-   * src/postfx.ts for fields/ranges; defaults are the High preset. */
-  setPostFx(config: Partial<PostFxConfig>) {
-    this.postFx.setConfig(config)
+  setEffects(effects: Readonly<DisplayEffects>) {
+    this.display.setEffects(effects)
+    if (!this.display.active) {
+      this.rcasTarget?.dispose()
+      this.rcasTarget = undefined
+    }
   }
 
-  get postFxConfig(): Readonly<PostFxConfig> {
-    return this.postFx.config
+  get effects() {
+    return this.display.settings
+  }
+
+  get effectsActive() {
+    return this.display.active
+  }
+
+  get postIntermediatePixels() {
+    return this.display.intermediatePixels
+  }
+
+  setMsaa(samples: number) {
+    if (samples === this.samples) return
+    this.samples = samples
+    const old = this.sceneTarget
+    this.sceneTarget = target(old.width, old.height, samples, true)
+    old.dispose()
   }
 
   // Context restore: drop GPU allocations; three re-creates on next use,
@@ -303,7 +307,7 @@ export class FsrPipeline {
     this.easuTarget = undefined // re-created lazily if upscaling resumes
     this.rcasTarget?.dispose()
     this.rcasTarget = undefined
-    this.postFx.invalidate()
+    this.display.invalidate()
     this.sceneTarget = target(
       Math.max(2, this.renderWidth),
       Math.max(2, this.renderHeight),
@@ -347,7 +351,7 @@ export class FsrPipeline {
   }
 
   // Present the retained scene target to the canvas (render target null).
-  present(renderer: T.WebGLRenderer, timeSeconds = performance.now() * 0.001) {
+  present(renderer: T.WebGLRenderer) {
     // Require a real upscale factor: render size rounds (round) and
     // canvas size floors (setDrawingBufferSize), so a 1px difference at
     // nominal 1:1 must not trigger full EASU+RCAS, and a 1px downscale
@@ -356,7 +360,7 @@ export class FsrPipeline {
       this.enabled &&
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
-    if (this.postFx.active) {
+    if (this.display.active) {
       // Post-FX replaces the final blit. On an upscale it consumes the
       // RCAS output (rendered to a target instead of the canvas); at
       // 1:1 it reads the retained scene target directly. The scene is
@@ -374,8 +378,16 @@ export class FsrPipeline {
         this.renderRcas(renderer, this.rcasTarget)
         source = this.rcasTarget.texture
       }
-      this.postFx.render(renderer, source, timeSeconds)
-      return
+      const width = upscaling ? this.outputWidth : this.renderWidth
+      const height = upscaling ? this.outputHeight : this.renderHeight
+      if (this.display.render(renderer, source, width, height)) return
+      // Display failure falls back immediately without losing the scene.
+      if (upscaling) {
+        this.rcasTarget?.dispose()
+        this.rcasTarget = undefined
+        this.renderRcas(renderer, null)
+        return
+      }
     }
     if (!upscaling) {
       // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is

@@ -27,7 +27,7 @@ import type { World } from './world'
 import { climates, type Weather } from './environment'
 import { sharedAudio } from './audio'
 import { BARK_COOLDOWN_MS } from './barks'
-import { applyPreset, clearSave, savePersistenceBlocked, type GraphicsPreset, type GraphicsSettings, type QualityLevel } from './settings'
+import { DEFAULT_GRAPHICS, GRAPHICS_PRESETS, clearSave, graphicsPreset, savePersistenceBlocked, type GraphicsPreset } from './settings'
 
 const el = (id: string) => document.getElementById(id)!
 const icon = (node: IconNode) => createElement(node, { 'aria-hidden': 'true' }).outerHTML
@@ -67,6 +67,11 @@ export function interfaceFor(w: World) {
         }
       }),
     )
+  const qualityOptions = '<option value="off">Off</option><option value="medium">Medium</option><option value="high">High</option>'
+  const displayFields = [
+    ['gfxBloom', 'bloom', 'Bloom', 'Soft glow around bright lights and highlights.'],
+    ['gfxVignette', 'vignette', 'Vignette', 'Softly darken the edges of the image.'],
+  ] as const
   hud.innerHTML = `
  <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
@@ -80,7 +85,8 @@ export function interfaceFor(w: World) {
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
  <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
- <div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
+ <div class="pause-actions"><div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
+ <button id="graphicsOpen" aria-controls="graphicsPanel" aria-expanded="false">Graphics <span aria-hidden="true">›</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
  <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
  <span id="placesCount" class="visually-hidden" aria-live="polite"></span><div id="places"></div></div>
@@ -88,15 +94,7 @@ export function interfaceFor(w: World) {
  <div class="row" id="weather">${Object.keys(climates)
    .map((c) => `<button data-climate="${c}">${c === 'clearing' ? 'After rain' : c}</button>`)
    .join('')}</div>
- </div> <div class="conditions graphics"><h2>Graphics</h2>
- <div class="preset-row" role="group" aria-label="Graphics preset">${['low','medium','high','ultra','custom'].map((v)=>`<button data-preset="${v}" aria-pressed="false">${v}</button>`).join('')}</div>
- <div class="settings-grid graphics-grid">
- <label class="check"><input id="gfxPostFx" type="checkbox"> Post FX</label>
- <label>Anti-aliasing (MSAA) <select id="gfxMsaa" aria-label="MSAA samples"><option value="0">Off</option><option value="2">2×</option><option value="4">4×</option></select></label>
- <label>Shadows <select id="gfxShadow" aria-label="Shadow quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
- <label>Reflections <select id="gfxReflection" aria-label="Reflection quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
- ${[['Bloom','gfxBloom',0,1,0.01],['Vignette','gfxVignette',0,1,0.01],['Film grain','gfxGrain',0,1,0.01],['Chromatic aberration','gfxCa',0,1,0.01],['Sharpen','gfxSharpen',0,1,0.01],['Exposure','gfxExposure',0.5,1.5,0.01],['Saturation','gfxSaturation',0,2,0.01],['Contrast','gfxContrast',0.5,1.5,0.01]].map(([label,id,min,max,step])=>`<label>${label} <span class="gfx-value" id="${id}Value"></span><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"></label>`).join('')}
- </div></div> <div class="conditions settings"><h2>Settings</h2><div class="settings-grid">
+ </div> <div class="conditions settings"><h2>Settings</h2><div class="settings-grid">
  <label>Pedestrians <input id="setDensity" type="range" min="0" max="2" step="0.1" aria-label="Pedestrian density"></label>
  <label>Traffic <input id="setTraffic" type="range" min="0" max="2" step="0.1" aria-label="Traffic density"></label>
  <label>Master volume <input id="setMaster" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
@@ -116,6 +114,22 @@ export function interfaceFor(w: World) {
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
  <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · <a href="https://www.data.rio/" target="_blank" rel="noreferrer">IPP / Data.Rio</a> · Copernicus</footer>
+ <div id="graphicsPanel" role="region" aria-labelledby="graphicsTitle" hidden>
+  <div class="graphics-heading"><h2 id="graphicsTitle">Graphics</h2><button id="graphicsBack" type="button">‹ Back</button></div>
+  <p id="graphicsApplyNote">Changes take effect when you resume.</p>
+  <div class="graphics-fields">
+   <fieldset class="video-group"><legend>Rendering</legend>
+    <label class="video-field"><span><b>Quality preset</b><small>Group anti-aliasing, shadows, and reflections.</small></span><select id="gfxPreset"><option value="low">Performance</option><option value="medium">Balanced</option><option value="high">Quality</option><option value="custom" disabled>Custom</option></select></label>
+    <label class="video-field"><span><b>Anti-aliasing</b><small>Smooth edges with multisample AA.</small></span><select id="gfxMsaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option></select></label>
+    <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
+   </fieldset>
+   <fieldset class="video-group"><legend>Post-processing</legend>
+    ${displayFields.map(([id, , label, hint]) => `<div class="video-slider"><label for="${id}">${label}</label><output id="${id}Value" for="${id}"></output><input id="${id}" type="range" min="0" max="1" step="0.05" aria-describedby="${id}Hint"><small id="${id}Hint">${hint}</small></div>`).join('')}
+   </fieldset>
+  </div>
+  <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
+ </div>
  </section><div class="location"><small>Rio de Janeiro</small><div id="here"></div></div></div>`
   const shade = el('shade'),
     find = el('find') as HTMLInputElement,
@@ -243,7 +257,7 @@ export function interfaceFor(w: World) {
     if (e.key !== 'Tab' || shade.hidden) return
     const focusable = [
       ...shade.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input, summary, a[href], [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])',
       ),
     ].filter((node) => node.getClientRects().length > 0)
     if (!focusable.length) return
@@ -258,6 +272,18 @@ export function interfaceFor(w: World) {
       first.focus({ preventScroll: true })
     }
   })
+  const graphicsPanel = el('graphicsPanel')
+  const graphicsOpen = el('graphicsOpen')
+  const graphicsBack = el('graphicsBack')
+  const showGraphics = (show: boolean, focus = true) => {
+    graphicsPanel.hidden = !show
+    menuEls.section.classList.toggle('graphics-open', show)
+    graphicsOpen.setAttribute('aria-expanded', String(show))
+    menuEls.section.scrollTop = 0
+    if (focus) (show ? graphicsBack : graphicsOpen).focus({ preventScroll: true })
+  }
+  graphicsOpen.onclick = () => showGraphics(true)
+  graphicsBack.onclick = () => showGraphics(false)
   p.menu = () => {
     if (!g.mode) return
     p.cancel()
@@ -270,6 +296,7 @@ export function interfaceFor(w: World) {
       w.dirty = true
       return
     }
+    showGraphics(false, false)
     // Manual save only: opening pause must never overwrite the save slot.
     menuEls.save.textContent = 'Save'
     menuEls.clear.textContent = 'Clear save'
@@ -319,7 +346,7 @@ export function interfaceFor(w: World) {
   shade.onclick = (e) => {
     if (e.target === shade) p.menu()
   }
-  el('pause').onclick = el('resume').onclick = el('close').onclick = el('mini').onclick = p.menu
+  el('pause').onclick = el('resume').onclick = el('close').onclick = el('mini').onclick = el('gfxResume').onclick = p.menu
   el('full').onclick = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.()
@@ -381,54 +408,40 @@ export function interfaceFor(w: World) {
   language.value = store.settings.language
   language.onchange = () => store.update({ language: language.value })
 
-  // Graphics menu: preset segmented control + post-FX sliders, live via
-  // the settings store. Any individual change re-derives the preset label
-  // in mergeSettings (exact match keeps its name, otherwise Custom).
-  const gfxSliders = [
-    ['gfxBloom', 'bloom'], ['gfxVignette', 'vignette'], ['gfxGrain', 'grain'],
-    ['gfxCa', 'chromaticAberration'], ['gfxSharpen', 'sharpen'],
-    ['gfxExposure', 'exposure'], ['gfxSaturation', 'saturation'], ['gfxContrast', 'contrast'],
+  const preset = el('gfxPreset') as HTMLSelectElement
+  const graphicsSelects = [
+    [el('gfxMsaa') as HTMLSelectElement, 'msaa'],
+    [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
+    [el('gfxReflection') as HTMLSelectElement, 'reflectionQuality'],
   ] as const
   const gfxPaint = () => {
     const gfx = store.settings.graphics
-    document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
-      const active = btn.dataset.preset === gfx.preset
-      btn.setAttribute('aria-pressed', String(active))
-      btn.classList.toggle('active', active)
-      btn.disabled = btn.dataset.preset === 'custom'
-    })
-    ;(el('gfxPostFx') as HTMLInputElement).checked = gfx.postFx
-    ;(el('gfxMsaa') as HTMLSelectElement).value = String(gfx.msaa)
-    ;(el('gfxShadow') as HTMLSelectElement).value = gfx.shadowQuality
-    ;(el('gfxReflection') as HTMLSelectElement).value = gfx.reflectionQuality
-    for (const [id, key] of gfxSliders) {
+    preset.value = graphicsPreset(gfx)
+    for (const [select, key] of graphicsSelects) select.value = String(gfx[key])
+    for (const [id, key] of displayFields) {
       const input = el(id) as HTMLInputElement
-      if (document.activeElement !== input) input.value = String(gfx[key])
-      el(id + 'Value').textContent = Math.round(gfx[key] * 100) + '%'
+      if (Number(input.value) !== gfx[key]) input.value = String(gfx[key])
+      const label = gfx[key] === 0 ? 'Off' : Math.round(gfx[key] * 100) + '%'
+      el(id + 'Value').textContent = label
+      input.setAttribute('aria-valuetext', label)
     }
-    document.querySelector('.graphics-grid')?.classList.toggle('postfx-off', !gfx.postFx)
   }
-  const gfxUpdate = (patch: Partial<GraphicsSettings>) =>
-    store.update({ graphics: { ...store.settings.graphics, ...patch } })
-  document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
-    btn.onclick = () => {
-      const preset = btn.dataset.preset as GraphicsPreset
-      if (preset !== 'custom')
-        store.update({ graphics: applyPreset(store.settings, preset).graphics })
-    }
-  })
-  ;(el('gfxPostFx') as HTMLInputElement).onchange = (e) =>
-    gfxUpdate({ postFx: (e.target as HTMLInputElement).checked })
-  ;(el('gfxMsaa') as HTMLSelectElement).onchange = (e) =>
-    gfxUpdate({ msaa: +(e.target as HTMLSelectElement).value as GraphicsSettings['msaa'] })
-  ;(el('gfxShadow') as HTMLSelectElement).onchange = (e) =>
-    gfxUpdate({ shadowQuality: (e.target as HTMLSelectElement).value as QualityLevel })
-  ;(el('gfxReflection') as HTMLSelectElement).onchange = (e) =>
-    gfxUpdate({ reflectionQuality: (e.target as HTMLSelectElement).value as QualityLevel })
-  for (const [id, key] of gfxSliders) {
+  preset.onchange = () => {
+    if (preset.value !== 'custom')
+      store.update({ graphics: GRAPHICS_PRESETS[preset.value as GraphicsPreset] })
+  }
+  for (const [select, key] of graphicsSelects)
+    select.onchange = () => store.update({ graphics: { [key]: key === 'msaa' ? Number(select.value) : select.value } })
+  for (const [id, key] of displayFields) {
     const input = el(id) as HTMLInputElement
-    input.oninput = () => gfxUpdate({ [key]: +input.value })
+    input.onchange = () => store.update({ graphics: { [key]: Number(input.value) } })
+    input.oninput = () => {
+      const label = Number(input.value) === 0 ? 'Off' : Math.round(Number(input.value) * 100) + '%'
+      el(id + 'Value').textContent = label
+      input.setAttribute('aria-valuetext', label)
+    }
   }
+  el('gfxReset').onclick = () => store.update({ graphics: DEFAULT_GRAPHICS })
   gfxPaint()
   // Mute single source of truth: the M key routes into the store; the
   // store subscription (world applySettings + the sync below) applies it

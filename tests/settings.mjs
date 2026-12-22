@@ -4,7 +4,9 @@ import {
   DEFAULT_GRAPHICS,
   DEFAULT_SETTINGS,
   GRAPHICS_PRESETS,
-  applyPreset,
+  GRAPHICS_SCHEMA,
+  SETTINGS_VERSION,
+  graphicsPreset,
   SAVE_KEY,
   SETTINGS_KEY,
   SettingsStore,
@@ -115,7 +117,7 @@ test('mergeSettings is pure and serialize round-trips', () => {
   assert.deepEqual(parseSettings(serializeSettings(merged)), merged)
   // Serializing junk-tainted input still emits a clean envelope.
   const envelope = JSON.parse(serializeSettings({ ...merged, masterVolume: 99 }))
-  assert.equal(envelope.version, 1)
+  assert.equal(envelope.version, SETTINGS_VERSION)
   assert.equal(envelope.settings.masterVolume, 1)
 })
 
@@ -287,58 +289,87 @@ test('reducedMotionActive resolves system/on/off', () => {
   assert.equal(reducedMotionActive(at('off'), true), false)
 })
 
-test('graphics: defaults high + postFx on, old v1 save migrates', () => {
-  assert.equal(DEFAULT_SETTINGS.graphics.preset, 'high')
-  assert.equal(DEFAULT_SETTINGS.graphics.postFx, true)
+test('graphics: fresh install is Quality and preserves the authored image', () => {
   assert.deepEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS)
-  assert.notEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS) // mutable copy
-  const old = parseSettings(JSON.stringify({ version: 1, settings: { muted: true, language: 'en' } }))
-  assert.equal(old.muted, true)
-  assert.deepEqual(old.graphics, DEFAULT_GRAPHICS)
+  assert.equal(graphicsPreset(DEFAULT_GRAPHICS), 'high')
+  assert.equal(DEFAULT_GRAPHICS.msaa, 4)
+  assert.equal(DEFAULT_GRAPHICS.bloom, 0)
+  assert.equal(DEFAULT_GRAPHICS.vignette, 0)
   assert.deepEqual(parseSettings({ pedDensity: 0.5 }).graphics, DEFAULT_GRAPHICS)
 })
 
-test('graphics: presets table + applyPreset pure for Settings and block', () => {
-  for (const name of ['low', 'medium', 'high', 'ultra']) {
-    assert.equal(GRAPHICS_PRESETS[name].preset, name)
+test('graphics: legacy storage keeps performance settings and audio but drops forced post FX', () => {
+  const old = parseSettings(JSON.stringify({ version: 1, settings: {
+    muted: true, masterVolume: 0.3, language: 'en', pedestrianDensity: 0.4,
+    graphics: {
+      preset: 'custom', postFx: true, bloom: 0.75, vignette: 0.8, grain: 0.2,
+      chromaticAberration: 0.3, msaa: 2, shadowQuality: 'low', reflectionQuality: 'ultra',
+    },
+  } }))
+  assert.equal(old.muted, true)
+  assert.equal(old.masterVolume, 0.3)
+  assert.equal(old.language, 'en')
+  assert.equal(old.pedestrianDensity, 0.4)
+  assert.deepEqual(old.graphics, { ...DEFAULT_GRAPHICS, msaa: 2, shadowQuality: 'medium' })
+  assert.deepEqual(parseSettings({ version: 1, settings: { muted: true } }).graphics, DEFAULT_GRAPHICS)
+})
+
+test('graphics: presets only change render quality and Custom derives from hardware knobs', () => {
+  for (const name of ['low', 'medium', 'high']) {
     assert.ok(Object.isFrozen(GRAPHICS_PRESETS[name]))
+    assert.equal(graphicsPreset(GRAPHICS_PRESETS[name]), name)
   }
-  assert.equal(GRAPHICS_PRESETS.low.postFx, false)
-  assert.equal(GRAPHICS_PRESETS.low.msaa, 0)
-  assert.equal(GRAPHICS_PRESETS.medium.msaa, 2)
-  assert.equal(GRAPHICS_PRESETS.ultra.shadowQuality, 'ultra')
-  const base = parseSettings({ muted: true })
-  const ultra = applyPreset(base, 'ultra')
-  assert.deepEqual(ultra.graphics, GRAPHICS_PRESETS.ultra)
-  assert.equal(ultra.muted, true)
-  assert.equal(base.graphics.preset, 'high') // pure
-  assert.deepEqual(applyPreset(DEFAULT_GRAPHICS, 'low'), GRAPHICS_PRESETS.low)
-  assert.equal(applyPreset({ ...DEFAULT_GRAPHICS, bloom: 0.9 }, 'custom').preset, 'custom')
+  assert.deepEqual(GRAPHICS_PRESETS.low, { msaa: 0, shadowQuality: 'off', reflectionQuality: 'off' })
+  assert.deepEqual(GRAPHICS_PRESETS.medium, { msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium' })
+  const base = mergeSettings(DEFAULT_SETTINGS, { muted: true, graphics: { bloom: 0.5 } })
+  const low = mergeSettings(base, { graphics: GRAPHICS_PRESETS.low })
+  assert.equal(low.muted, true)
+  assert.equal(graphicsPreset(base.graphics), 'high')
+  assert.equal(graphicsPreset(low.graphics), 'low')
+  assert.equal(low.graphics.bloom, 0.5)
+  assert.equal(graphicsPreset(mergeSettings(low, { graphics: { msaa: 2 } }).graphics), 'custom')
 })
 
-test('graphics: merge clamps, preset request, override becomes custom', () => {
-  assert.deepEqual(parseSettings({ graphics: { preset: 'medium' } }).graphics, GRAPHICS_PRESETS.medium)
-  const custom = parseSettings({ graphics: { preset: 'ultra', bloom: 9, grain: -1, exposure: 99, saturation: -2, contrast: 0, msaa: 3, shadowQuality: 'bogus', reflectionQuality: 0, postFx: 'yes' } }).graphics
-  assert.equal(custom.preset, 'custom')
-  assert.equal(custom.bloom, 1); assert.equal(custom.grain, 0)
-  assert.equal(custom.exposure, 1.5); assert.equal(custom.saturation, 0); assert.equal(custom.contrast, 0.5)
-  assert.equal(custom.msaa, 2); assert.equal(custom.shadowQuality, 'ultra'); assert.equal(custom.reflectionQuality, 'low')
-  assert.equal(custom.postFx, true)
-  // Individual tweak from high -> custom; tweaking back -> high again.
-  const tweaked = mergeSettings(DEFAULT_SETTINGS, { graphics: { bloom: 0.5 } })
-  assert.equal(tweaked.graphics.preset, 'custom')
-  assert.equal(mergeSettings(tweaked, { graphics: { bloom: DEFAULT_GRAPHICS.bloom } }).graphics.preset, 'high')
-  // Flat keys accepted too.
-  assert.equal(parseSettings({ postFx: false, msaa: '4' }).graphics.postFx, false)
-  assert.equal(parseSettings({ graphics: 'junk' }).graphics.preset, 'high')
+test('graphics: malformed keys ignored, values clamped and removed effects never restored', () => {
+  const custom = mergeSettings(DEFAULT_SETTINGS, { graphics: {
+    bloom: 9, vignette: -1, msaa: 3, shadowQuality: 'bogus',
+    reflectionQuality: 'off', grain: 1, chromaticAberration: 0.8,
+  } }).graphics
+  assert.equal(custom.bloom, 1)
+  assert.equal(custom.vignette, 0)
+  assert.equal(custom.msaa, 4)
+  assert.equal(custom.shadowQuality, 'high')
+  assert.equal(custom.reflectionQuality, 'off')
+  assert.equal('grain' in custom, false)
+  assert.equal('chromaticAberration' in custom, false)
 })
 
-test('graphics: serialize round-trips inside v1 envelope', () => {
-  const custom = applyPreset(parseSettings({ graphics: { bloom: 0.11 } }), 'custom')
-  const envelope = JSON.parse(serializeSettings(custom))
-  assert.equal(envelope.version, 1)
-  assert.deepEqual(parseSettings(serializeSettings(custom)), custom)
-  const storage = fakeStorage()
-  assert.equal(saveSettings(custom, storage), true)
-  assert.deepEqual(loadSettings(storage), custom)
+test('graphics: v2 persistence, graphics-only reset and save isolation', () => {
+  const storage = fakeStorage({ [SAVE_KEY]: '{"version":1,"save":{"position":{"x":1,"z":2}}}' })
+  const store = new SettingsStore(storage)
+  const saved = store.update({ masterVolume: 0.4, graphics: { ...GRAPHICS_PRESETS.medium, bloom: 0.7, vignette: 0.25 } })
+  const envelope = JSON.parse(storage.getItem(SETTINGS_KEY))
+  assert.equal(envelope.version, 2)
+  assert.equal(envelope.settings.graphics.schema, GRAPHICS_SCHEMA)
+  assert.deepEqual(loadSettings(storage), saved)
+  assert.deepEqual(parseSettings(serializeSettings(saved)), saved)
+  const before = storage.getItem(SAVE_KEY)
+  store.update({ graphics: DEFAULT_GRAPHICS })
+  assert.deepEqual(store.settings.graphics, DEFAULT_GRAPHICS)
+  assert.equal(store.settings.masterVolume, 0.4)
+  assert.equal(storage.getItem(SAVE_KEY), before)
+  assert.deepEqual(loadSave(storage).position, { x: 1, y: 0, z: 2 })
+})
+
+test('graphics: a later settings version is neither parsed nor overwritten', () => {
+  const future = JSON.stringify({ version: SETTINGS_VERSION + 1, settings: {
+    graphics: { schema: 999, bloom: 1 }, muted: true,
+  } })
+  const storage = fakeStorage({ [SETTINGS_KEY]: future })
+  const store = new SettingsStore(storage)
+  assert.equal(store.persistenceBlocked, true)
+  assert.deepEqual(store.settings, DEFAULT_SETTINGS)
+  store.update({ graphics: { bloom: 0.7 } })
+  store.reset()
+  assert.equal(storage.getItem(SETTINGS_KEY), future)
 })
