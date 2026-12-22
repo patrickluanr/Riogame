@@ -48,6 +48,8 @@ export class World {
     weather: { value: new T.Vector3() },
     streetUV: { value: new T.Vector3() },
     cityLight: { value: null as T.Texture | null },
+    streetAoMap: { value: null as T.DataTexture | null },
+    streetAoUV: { value: new T.Vector3() },
     lantern: { value: new T.Vector4() },
     nightDrive: { value: 0 },
     screenHeight: { value: 720 },

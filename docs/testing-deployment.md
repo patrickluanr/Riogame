@@ -26,6 +26,7 @@ no network.
 | `tests/slopes.mjs` | Crossfall limits in three hilly districts. |
 | `tests/stream.mjs` | Viaduto Engenheiro Freyssinet deck heights stable across displaced terrain grids. |
 | `tests/lod.mjs` | Solar direction/seasons, incremental skyline = full tile, mask worker/fallback parity, clearance filter integrity. |
+| `tests/ambient.mjs` | Open sky and courtyard handling, obstruction near buildings, and stable world-grid alignment. |
 | `tests/captures.mjs` | Capture scheduling, idle cooldowns, weather and target resets, lunar directions and illumination. |
 | `tests/pracas.mjs` | OSM point and outline integrity, pool clearances, newsstand orientation, street furniture bounds and slope rejection. |
 | `tests/typology.mjs` | Parcel style packing, record offsets and form eligibility by area and height. |
@@ -49,6 +50,7 @@ server on port 3000; screenshots in `/tmp/rio-check`):
 | --- | --- |
 | `tests/game.py` | Driving/walking/collision state in the built app. |
 | `tests/mobile_controls.py` | Multi-touch input, portrait walking joystick centring/drag/release/rotation, fixed timesteps, real WebGL 2 context. |
+| `tests/ambient_browser.py` | Same-frame Ipanema comparison after zeroing and restoring only the baked ambient-occlusion texture. Set `RIO_AO_OUT` if you need both captures. |
 | `tests/weather.py` | Wet-road/night passes, second neighbourhood. |
 | `tests/graphics_ui.py` | Portrait/short-landscape graphics controls, migration of old preferences, exact scene-buffer presentation, and return to walking. |
 | `tests/browser.py` | Entry points, pause menu, business search. |

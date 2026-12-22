@@ -124,6 +124,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `aerials.ts` | Builds roof-mounted dishes, TV antennas and flag meshes. |
 | `attractors.ts` | Pure pedestrian attractor registry + activity/density field from shops/facilities/courts/controls; live use is one density scalar sampled at the player scaling pedestrian spawn density — scenario agents are not yet placed at attractor sites. |
 | `audio.ts` | Synthesized shared audio: flight engine/wind/stall plus ambient bed, footsteps, player horn, traffic pass-bys, bark mumbles; no audio assets. |
+| `ambient.ts` | Worker-baked local diffuse sky occlusion from streamed street footprints; one 256² R8 texture, independent of existing lamp and contact shading. |
 | `avenue.ts` | Local street scene owner: paving-worker client, atomic neighbourhood swap, traffic/trees/parking roots, street visibility. |
 | `barks.ts` | Deterministic PT-BR/EN pedestrian bark pools + greet/insult reactions (language from settings). |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
