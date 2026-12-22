@@ -321,9 +321,6 @@ export class World {
       shadowQuality: this.shadowQuality,
       shadowSize: this.shadowQuality === 'off' ? 0 : this.shadow.width,
       reflectionQuality: this.reflectionQuality,
-      ssao: this.ssaoEnabled(),
-      ssaoIntensity: this.graphics?.ssaoIntensity,
-      ssaoOverride: this.ssaoOverride,
       mirrorSize: this.reflectionQuality === 'off' ? [0, 0] : [this.mirror.width, this.mirror.height],
       wetSize: this.reflectionQuality === 'off' ? [0, 0] : [this.wetTarget.width, this.wetTarget.height],
     }
@@ -376,8 +373,7 @@ export class World {
     )
     lines.push(
       `gfx ${this.graphics ? graphicsPreset(this.graphics) : '?'} msaa ${this.fsr.sceneTarget.samples} ` +
-        `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.width} refl ${this.reflectionQuality} ` +
-        `ssao ${this.ssaoEnabled() ? (this.graphics?.ssaoIntensity ?? 0).toFixed(2) : 'off'}${this.ssaoOverride !== undefined ? ' (?ssao)' : ''}`,
+        `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.width} refl ${this.reflectionQuality}`,
     )
     this.perfOverlay.textContent = lines.join('\n')
     this.perf = {}
@@ -393,10 +389,6 @@ export class World {
   private readonly msaaOverride = ((): MsaaSamples | undefined => {
     const raw = new URLSearchParams(location.search).get('msaa')
     return raw === '0' ? 0 : raw === '2' ? 2 : raw === '4' ? 4 : undefined
-  })()
-  private readonly ssaoOverride = ((): boolean | undefined => {
-    const raw = new URLSearchParams(location.search).get('ssao')
-    return raw === '0' ? false : raw === '1' ? true : undefined
   })()
   private graphics: Readonly<GraphicsSettings> | undefined
   private shadowQuality: GraphicsQuality = 'high'
@@ -717,40 +709,12 @@ export class World {
 
   // Pause retains the last frame. Apply graphics changes only at the next
   // rendered frame, coalescing settings edits into a single allocation.
-  /** Effective SSAO switch: ?ssao=0/1 diagnostic override wins over the
-   *  stored menu choice, like ?msaa=. */
-  private ssaoEnabled() {
-    return this.ssaoOverride ?? this.graphics?.ssao ?? false
-  }
-  /** Push SSAO config + camera projection into the present pipeline.
-   *  Called on graphics changes and again every rendered frame: FOV and
-   *  aspect change with viewport/speed, and the AO pass reconstructs
-   *  view-space positions from depth, so stale projection uniforms
-   *  would misplace occlusion. Cheap uniform writes only. */
-  private applySsao() {
-    this.camera.updateMatrixWorld()
-    this.fsr.setSsao({
-      enabled: this.ssaoEnabled(),
-      intensity: this.graphics?.ssaoIntensity ?? 0,
-      cameraNear: this.camera.near,
-      cameraFar: this.camera.far,
-      projectionMatrix: this.camera.projectionMatrix,
-      inverseProjectionMatrix: this.camera.projectionMatrixInverse,
-      cameraWorldMatrix: this.camera.matrixWorld,
-    })
-  }
   private applyGraphics(g: Readonly<GraphicsSettings>) {
     const prev = this.graphics
     if (g === prev) return
     this.graphics = g
-    this.applySsao()
     if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
-      g.reflectionQuality === prev.reflectionQuality) {
-      // SSAO-only change: no target reallocation, just a redraw so the
-      // retained frame is re-presented with the new AO config.
-      this.dirty = this.redraw = true
-      return
-    }
+      g.reflectionQuality === prev.reflectionQuality) return
     this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality
@@ -1558,7 +1522,6 @@ export class World {
         }
         this.renderer.autoClear = true
       }
-      this.applySsao()
       const presentStart = this.perfEnabled ? performance.now() : 0
       this.gpuBegin('present')
       try {
