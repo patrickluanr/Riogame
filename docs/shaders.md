@@ -30,6 +30,13 @@ and provides:
 - `lit(base, normal, shadow)` — hemisphere fill + wrapped direct sun +
   `cloudShadow()` + street-light pools/headlight beams after dark. Returns
   lit albedo; callers add emissives/specular afterwards.
+- `surfaceDetail` reconstructs tangent-space Z and uses position and UV
+  derivatives to orient normals. Explicit LOD keeps wrapped samples in each
+  cell. Detail fades before the border falls below one mip texel.
+- `materialLight` adds GGX reflection with correlated Smith visibility,
+  Schlick Fresnel, hemisphere fill and approximate lamp reflections. It
+  combines energies locally using a gamma-2 approximation to preserve
+  the display-referred sky, glass, grading and emissive paths.
 - `occult(pos, normal)` — WebGL2 linearly filtered depth comparison (`shadowMapRio`,
   `sunVP`, `bias`); returns 1 (lit) outside the shadow frustum or while
   `reflecting`.
@@ -144,7 +151,8 @@ tileColor/streets/atlas` in City).
 | `weather` | vec3 | Climate vector from `climates`: x=overcast, y=wetness, z=rainfall (streaks/ripples). |
 | `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
-| `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt(+n), paving(+n), wall(+n), tiles, brick, terracotta, rock(+n), sand(+n), grass, bark, shop signage. |
+| `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt, paving, wall, tiles, brick, terracotta, rock, sand, grass, bark, shop signage. |
+| `surfaceAtlas` | sampler2D | Linear RG normal XY, B roughness and A occlusion. The 5 × 2 cells have 704² interiors and 32 px wrapped borders. |
 | `shadowMapRio`, `sunVP`, `bias` | sampler2DShadow/mat4/float | Linear LessEqual depth comparison. Zero bias disables the lookup. The R8 colour attachment has writes disabled. |
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
