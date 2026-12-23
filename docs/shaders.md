@@ -141,7 +141,7 @@ tileColor/streets/atlas` in City).
 | Uniform | Type | Meaning / writer |
 | --- | --- | --- |
 | `moonDir` | vec3 | Approximate lunar direction. Its dot product with the sun direction gives the phase. |
-| `skyMotion` | vec3 | CPU-computed sky drift XZ and solar azimuth in radians. |
+| `skyTex` | sampler2D | Rayleigh and Mie single scattering integrated at three observer heights when sunlight or weather changes. The sky shader traces eight samples through the moving cloud layer. |
 | `skyFill`, `groundFill`, `beamColor` | vec3 | Hemispheric fill and direct light computed on weather or time changes. |
 | `sunDir` | vec3 | Unit sun direction (east, up, south); `setTime` via `rioSun`. |
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |
@@ -152,7 +152,7 @@ tileColor/streets/atlas` in City).
 | `skiff` | vec4 | Player boat XZ, yaw and absolute speed plus one. W is zero when inactive. |
 | `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
-| `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt, paving, wall, tiles, brick, terracotta, rock, sand, grass, bark, shop signage. |
+| Material maps | sampler2D | From `surfaces()`: asphalt, paving, wall, tiles, brick, terracotta, rock, sand, grass, bark, shop signage. |
 | `surfaceAtlas` | sampler2D | Linear RG normal XY, B roughness and A occlusion. The 5 × 2 cells have 704² interiors and 32 px wrapped borders. |
 | `shadowMapRio`, `sunVP`, `bias` | sampler2DShadow/mat4/float | Linear LessEqual depth comparison. Zero bias disables the lookup. The R8 colour attachment has writes disabled. |
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
