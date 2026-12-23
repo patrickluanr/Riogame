@@ -96,7 +96,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Water: `src/speedboat.ts` (hull, cameras, foam and spray),
   `src/hydrodynamics.ts` (motion and coastal collision),
   `src/swell.ts` (wave coefficients and displaced sea grid).
-- Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
+- Flight: `src/flight.ts` (Cessna 172, helicopter dynamics, landing/crash states, cameras), `src/helicopter.ts` (helicopter mesh),
   `src/audio.ts` (synthesized shared audio: flight + ambient/footsteps/horns/barks, no assets).
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
   `src/physical.ts` (street/props material + material textures),

@@ -6,6 +6,8 @@ import { fetchJson, read } from './data'
 import {
   createElement,
   Plane,
+  Helicopter,
+  CircleDot,
   Ship,
   Camera,
   CarFront,
@@ -86,7 +88,8 @@ export function interfaceFor(w: World) {
  <div class="touch" id="pedals">${action('reverse', 'Brake and reverse', ChevronDown)}${action('gas', 'Accelerate', ChevronUp)}${action('brake', 'Handbrake', CircleParking)}${action('rear', 'Look back', Eye)}</div>
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
  <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
- <div class="pause-actions"><div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
+ <div class="pause-actions"><div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button></div>
+ <div class="row aircraft"><button id="rotorcraft">${icon(Helicopter)}Helicopter</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
  <h2 class="launch-label">Speedboat</h2><div class="launches"><button id="launchBay">${icon(Ship)} Guanabara</button><button id="launchSea">Copacabana</button><button id="launchLake">Lagoa</button></div>
  <button id="graphicsOpen" aria-controls="graphicsPanel" aria-expanded="false">Graphics <span aria-hidden="true">›</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
@@ -110,6 +113,7 @@ export function interfaceFor(w: World) {
  <div class="row settings-actions"><button id="saveGame">Save</button><button id="continueGame">Continue</button></div>
  <div class="row settings-actions"><button id="clearSave">Clear save</button><button id="resetSettings">Reset settings</button></div>
  </div></div><details><summary>Controls</summary>
+ <p>Helicopter · J &nbsp; Launch here / return to road<br>Stick to move and turn · Hold ↑ to climb or ↓ to land · Release to hover<br>Keyboard · ↑ ↓ forward / back · A D turn · Q E slide · W S climb / descend · Space hover brake</p>
  <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
  <p>Speedboat &nbsp; B launch or return to land · W S throttle and reverse · A D steer · Space slow · C helm · R relaunch. Choose a launch point above.</p>
@@ -236,7 +240,7 @@ export function interfaceFor(w: World) {
       btn.onclick = () => {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
-        if (g.flying) void g.enter('flight', { ...p.view, x, z })
+        if (g.flying) void g.enter(g.helicopter ? 'helicopter' : 'flight', { ...p.view, x, z })
         else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw, pitch)
         else if (name === 'Praia de Copacabana') void g.enter(mode)
         else void g.enter(mode, { ...p.view, x, z })
@@ -366,7 +370,15 @@ export function interfaceFor(w: World) {
       void g.enter('boat')
     }
   }
-  el('takeoff').onclick = el('flight').onclick = () => {
+  el('rotorcraft').onclick = () => {
+    if (p.paused) p.menu()
+    void g.enter(g.helicopter ? 'drive' : 'helicopter')
+  }
+  el('takeoff').onclick = () => {
+    if (p.paused) p.menu()
+    void g.enter(g.mode === 'flight' ? 'drive' : 'flight')
+  }
+  el('flight').onclick = () => {
     if (p.paused) p.menu()
     void g.enter(g.flying ? 'drive' : 'flight')
   }
@@ -587,6 +599,8 @@ export function interfaceFor(w: World) {
     reverseBtn = el('reverse'),
     modeBtns = [el('drive'), el('walk'), flightBtn],
     coarsePointer = matchMedia('(pointer: coarse)')
+  const hint = el('flightHint')
+  const planeTips = hint.innerHTML
   g.onMode = () => {
     hud.classList.toggle('walking', g.mode === 'walk')
     socialEl.hidden = g.mode !== 'walk'
@@ -603,15 +617,29 @@ export function interfaceFor(w: World) {
     boat.setAttribute('aria-label', boat.title)
     boat.setAttribute('aria-pressed', String(g.boating))
     boat.innerHTML = icon(g.boating ? CarFront : Ship)
-    el('brake').setAttribute('aria-label', g.boating ? 'Slow down' : 'Handbrake')
-    takeoffLabel.textContent = g.flying ? 'Drive' : 'Cessna 172'
+    el('brake').innerHTML = icon(g.helicopter ? CircleDot : CircleParking)
+    const labels = [
+      [el('gas'), g.helicopter ? 'Climb' : g.flying ? 'Increase throttle' : 'Accelerate'],
+      [reverseBtn, g.helicopter ? 'Descend and land' : g.flying ? 'Decrease throttle' : 'Brake and reverse'],
+      [el('brake'), g.helicopter ? 'Brake to hover' : g.boating ? 'Slow down' : 'Handbrake'],
+    ] as const
+    for (const [button, label] of labels) {
+      button.title = label
+      button.setAttribute('aria-label', label)
+    }
+    el('rotorcraft').innerHTML = g.helicopter ? icon(CarFront) + 'Drive' : icon(Helicopter) + 'Helicopter'
+    // Restart the tip for a direct aircraft switch (the flying class stays set).
+    for (const animation of hint.getAnimations()) animation.currentTime = 0
+    hint.innerHTML = g.helicopter
+      ? '<span>↑ ↓ move · A D turn · W S altitude · Q E slide · Space hover</span><span>Stick to move & turn · ↑ climb · ↓ land<br>Release to hover · Drag to look</span>'
+      : planeTips
+    takeoffLabel.textContent = g.mode === 'flight' ? 'Drive' : 'Cessna 172'
     flightBtn.innerHTML = icon(g.flying ? CarFront : Plane)
     takeoffEl
       .querySelector('svg')!
-      .replaceWith(createElement(g.flying ? CarFront : Plane, { 'aria-hidden': 'true' }))
+      .replaceWith(createElement(g.mode === 'flight' ? CarFront : Plane, { 'aria-hidden': 'true' }))
     flightBtn.title = g.flying ? 'Return to road · P' : 'Fly Cessna 172 · P'
     flightBtn.setAttribute('aria-label', flightBtn.title)
-    reverseBtn.setAttribute('aria-label', g.flying ? 'Slow down' : 'Brake and reverse')
     const modes = ['drive', 'walk', 'flight']
     for (let i = 0; i < 3; i++)
       modeBtns[i].setAttribute('aria-pressed', String(g.mode === modes[i]))
@@ -667,7 +695,7 @@ export function interfaceFor(w: World) {
       dx = e.clientX - r.left - r.width / 2,
       dy = e.clientY - r.top - r.height / 2
     const d = Math.hypot(dx, dy),
-      scale = 1 / Math.max(36, d)
+      scale = g.helicopter ? Math.min(1, Math.max(0, (d - 5) / 31)) / Math.max(d, 1) : 1 / Math.max(36, d)
     p.move.set(dx * scale, 0, -dy * scale)
     if (d > 42) g.keys.add('ShiftLeft')
     else g.keys.delete('ShiftLeft')
@@ -844,7 +872,7 @@ export function interfaceFor(w: World) {
   g.streetText = () => {
     const speed = String(Math.round(Math.abs(g.speed) * 3.6))
     if (digits.textContent !== speed) digits.textContent = speed
-    const gear = g.boating ? (g.speed < -.1 ? 'R' : 'D') : g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
+    const gear = g.boating ? (g.speed < -.1 ? 'R' : 'D') : g.helicopter ? 'H' : g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
     if (gearEl.textContent !== gear) gearEl.textContent = gear
     if (previous !== g.street) {
       streetEl.textContent = previous = g.street
@@ -870,7 +898,10 @@ export function interfaceFor(w: World) {
         Math.round(f.throttle * 100) +
         '%'
       if (altimeter !== lastAltimeter) altimeterEl.textContent = lastAltimeter = altimeter
-      if (warnEl.textContent !== f.warning) warnEl.textContent = f.warning
+      const warning = coarsePointer.matches && (f.state === 'crashed' || f.state === 'ditched')
+        ? f.state.toUpperCase() + ' · PAUSE → RECOVER'
+        : f.warning
+      if (warnEl.textContent !== warning) warnEl.textContent = warning
       const warnClass =
         f.warning.startsWith('STALL') || f.warning.startsWith('ENGINE') ? 'amber' : ''
       if (warnClass !== lastWarnClass) warnEl.className = lastWarnClass = warnClass

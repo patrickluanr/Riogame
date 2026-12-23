@@ -134,7 +134,8 @@ presence/no-stale, not duplicate-freedom — see above).
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
 | `environment.ts` | Weather presets (`climates`), street-light texture coordinates and lamp points, rain particles. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
-| `flight.ts` | Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
+| `helicopter.ts` | Batched helicopter airframe and independently animated rotors. |
+| `flight.ts` | Helicopter hover, vertical landing and cyclic controls, Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |

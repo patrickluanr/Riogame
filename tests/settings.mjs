@@ -177,6 +177,13 @@ test('parseSave: envelope, clamping, yaw normalization', () => {
   assert.deepEqual(early.position, { x: 0, y: 0, z: 0 })
 })
 
+test('helicopter saves retain the aircraft and launch point', () => {
+  const position = { x: 25490, y: 122, z: 5300 }
+  const save = parseSave(createSave({ mode: 'helicopter', position, yaw: 1, timeHours: 12, weather: 'clear' }))
+  assert.equal(save.mode, 'helicopter')
+  assert.deepEqual(save.position, position)
+})
+
 test('parseSave: v0 shape migrates, unusable saves rejected', () => {
   const migrated = parseSave({
     pos: [100, 5, -200],

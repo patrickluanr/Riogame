@@ -93,7 +93,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   graphics: DEFAULT_GRAPHICS,
 })
 
-export type SaveMode = 'walk' | 'drive' | 'flight' | 'boat'
+export type SaveMode = 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat'
 /** Mirrors the Weather union in environment.ts (kept local: no imports). */
 export type SaveWeather = 'clear' | 'mist' | 'rain' | 'clearing'
 
@@ -377,7 +377,7 @@ export function parseSave(raw: unknown): SaveGame | undefined {
     },
     yaw:
       typeof yaw === 'number' && Number.isFinite(yaw) ? normalizeYaw(yaw) : 0,
-    mode: mode === 'drive' || mode === 'flight' || mode === 'boat' ? mode : 'walk',
+    mode: mode === 'drive' || mode === 'flight' || mode === 'helicopter' || mode === 'boat' ? mode : 'walk',
     timeHours: clamped(pickNumber(fields, 'timeHours', 'hour', 'time'), 5, 20) ?? 12,
     weather:
       weather === 'mist' || weather === 'rain' || weather === 'clearing'

@@ -1002,13 +1002,13 @@ export class FlightAudio extends AudioEngine {
     this.noiseBurst('flight', dur, type, from, to, gain, 0.8, 0, dur * 10)
   }
 
-  update(throttle: number, speed: number, stall: number, state: string, active: boolean) {
+  update(throttle: number, speed: number, stall: number, state: string, active: boolean, helicopter = false) {
     if (!this.ctx || !this.running) return
     const t = this.ctx.currentTime,
       tc = 0.06
     const flying = active && state !== 'crashed' && state !== 'ditched'
     const rpm = engineRpm(throttle, flying)
-    const fire = firingFrequency(rpm) * (state === 'boat' ? 1.42 : 1)
+    const fire = helicopter ? 26 + throttle * 5 : firingFrequency(rpm) * (state === 'boat' ? 1.42 : 1)
     const sent = this.sent
     if (Math.abs(fire - sent.fire) > 0.25) {
       sent.fire = fire

@@ -352,6 +352,48 @@ av.roads = { nearest: async () => undefined }
 await g.enter('drive')
 assert(!model.visible && g.driving && g.car.group.visible && g.pos.y === 0)
 console.log('Cessna GTA flight: pitch, energy, stall, landing, crash, ditch, turnback and exit OK')
+// Vertical launch keeps the source coordinates and does not need street data.
+{
+  const launch = g.pos.set(24763, 4, 3711).clone()
+  g.yaw = .37
+  await g.enter('helicopter')
+  const heli = g.flight.model
+  assert.equal(g.pos.x, launch.x)
+  assert.equal(g.pos.z, launch.z)
+  assert.equal(g.yaw, .37)
+  assert(g.flying && g.helicopter && g.flight.agl > 50 && heli.plane.visible)
+  const start = g.pos.clone()
+  frames(180)
+  assert(g.pos.equals(start) && !g.speed, 'hands-off hover')
+  assert(heli.rotor.rotation.y && heli.antiTorque.rotation.x)
+  heli.plane.traverse(m => {
+    if (m.geometry) assert(m.geometry.attributes.position.array.every(Number.isFinite))
+  })
+  pilot.move.set(.5, 0, .8)
+  frames(60, 'KeyW')
+  assert(g.speed > 15 && g.pos.y > start.y + 10 && g.yaw > .8, 'stick and lift together')
+  pilot.move.set(0, 0, 0)
+  frames(120, 'Space')
+  assert(g.speed < .001 && Math.abs(g.flight.vspeed) < .001)
+  frames(1200, 'KeyS')
+  assert.equal(g.flight.state, 'ground')
+  assert(Math.abs(g.pos.y - 5.28) < .001)
+  frames(60, 'KeyW')
+  assert(g.flight.state === 'air' && g.flight.agl > 10)
+  av.city.ground = () => 0
+  frames(300, 'KeyS')
+  assert.equal(g.flight.state, 'ditched')
+  await g.enter('flight')
+  assert(!heli.plane.visible && model.visible && !g.helicopter)
+  await g.enter('helicopter', { x: 1000, z: 300 })
+  assert(g.flight.model === heli && !model.visible && heli.plane.visible)
+  assert(g.flight.state === 'air' && g.flight.health === 100)
+  await g.enter('drive')
+  assert(!heli.plane.visible && g.driving)
+  av.city.ground = () => 4
+  console.log('Helicopter launch, hover, combined input, landing, ditch, recovery and model changes OK')
+}
+
 
 // Marine mode transitions and wake geometry.
 {
