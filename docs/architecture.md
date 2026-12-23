@@ -129,7 +129,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `landmarkSites.ts` | Shared projected coordinates, named walks, pier surfaces and fixtures, and survey replacement signatures. |
 | `landmarkRenderer.ts` | Receives landmark buffers, groups distant and nearby details and updates the instanced wheel cabins. |
 | `civic.ts` | Builds the seven historic and modern civic exteriors in Centro and Catete. |
-| `waterfront.ts` | Builds the museum, pier, MAR, Visconde de Mauá monument, A Noite, cathedral and observation wheel. |
+| `waterfront.ts` | Builds the museum, pier, MAR, Visconde de Mauá monument, A Noite, cathedral and observation wheel. Decodes the seven Blender exteriors from the [landmark pack](data-pipeline.md#blender-exteriors). |
 | `waterfront.worker.ts` | Transfers the assembled static and animated landmark buffers to World once at startup. |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `breakableMath.ts` | Pure breakable-prop math: per-kind specs, scrape/bend/break impact thresholds with prior-damage weakening, fall direction/duration/state curve, seeded spark/debris parameters. |

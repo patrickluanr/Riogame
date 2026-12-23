@@ -12,7 +12,8 @@ export async function prepareLandmarks(): Promise<Models> {
     const w = worker
     return await new Promise<Models>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error('Landmark assembly timed out')), 9000)
-      w.onmessage = (e: MessageEvent<Models>) => resolve(e.data)
+      w.onmessage = (e: MessageEvent<Models | { error: string }>) =>
+        Array.isArray(e.data) ? resolve(e.data) : reject(new Error(e.data.error))
       w.onerror = (event) => {
         event.preventDefault()
         reject(new Error(event.message))

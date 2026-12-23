@@ -241,7 +241,7 @@ A signature stores the four record header words, first ring length and first
 coordinate. On a survey refresh, unmatched records remain visible and
 can overlap the model. Inspect the old and new outlines before updating the
 signatures. Run `node --test tests/landmarks.mjs` to check the replacement
-counts and walk the clearance samples. Inspect all thirteen starts from the pause
+counts and walk the clearance samples. Inspect all twenty starts from the pause
 menu in daylight and rain, including the transition between plaza and pier.
 
 ## Transient rendering data
@@ -260,3 +260,25 @@ buffers. Avenue stages their GPU uploads and swaps them with the matching
 street geometry. An aborted tile retains the previous fields. Both
 textures use linear filtering, no mipmaps and increasing world Z down the
 grid. See [shader details](shaders.md#building-variants-and-indirect-light).
+
+## Blender exteriors
+
+Open [the seven collections](../models/rio-coast.blend) in Blender 4.3.
+The empty at each collection root is the projected survey anchor.
+Edit the meshes under the empty, keeping the detail custom property, material
+surface IDs and collection names. From the repository root run the second
+command to pack saved edits. The first command **rebuilds** the scene
+from the Python definitions, overwriting manual edits.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/coast.py
+blender -b models/rio-coast.blend --python-exit-code 1 -P scripts/coast.py -- export
+```
+
+The gzipped file at `public/data/coast.bin` starts with RIO1. In the order of
+the coast array each collection contributes a base packet and a detail
+packet. Each has two little-endian uint32 counts (vertices, indices), then
+12 bytes per vertex (three signed int16 local centimetres, three sRGB bytes,
+one shader kind, two UV bytes), then uint32 indices. The worker converts to
+the same packet layout as the other landmarks. Match survey signatures to
+the **processed** parcels, since clearance clipping may change ring lengths.

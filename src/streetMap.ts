@@ -1,4 +1,4 @@
-import { deckY, onPier } from './landmarkSites'
+import { deckY, landmarkFloor, onPier } from './landmarkSites'
 import type { Step } from './utilities'
 import { type Body, overlaps, touches, crosses } from './collision'
 import { bound, closest } from './roads'
@@ -140,6 +140,7 @@ export abstract class StreetMap {
           p.ground = Math.max(p.ground, h)
       }
     if (onPier(x, z)) p.ground = deckY
+    else if (!car) p.ground = landmarkFloor(x,z,p.ground)
     return p
   }
   buildingAt(x: number, z: number, margin: number, except?: Footprint, minimumTop = -Infinity) {

@@ -77,3 +77,26 @@ python scripts/context.py
 ```
 
 The context script runs `scripts/carriageways.mjs` to get the same smoothed and joined edges as the game. Context words are little-endian signed 16-bit integers in the filtered parcel order. A nonnegative marker is a profile ID. A negative marker encodes minus one minus the profile ID and is followed by a word count and replacement records. Zero replacement words remove the old record. Regenerate context together with changes to road widths, corner geometry or building records.
+
+## Coastal and hillside landmarks
+
+The seven exterior models in [the Blender scene](models/rio-coast.blend)
+use IPP survey shells for building placement and scale and the local BBBike
+extract (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+ODbL) for site boundaries and alignment. Reference ways include 1589892514
+and 1041128655 (Copacabana Palace and pool), 40941193 and 70601800
+(Ilha Fiscal), 1028750379 (MAM), 371926003 (fort), 297278870 and
+1444818403 (Hotel Nacional), 30626207 (Glória) and 30086317 (Guanabara).
+
+The forms, colours and rooflines were interpreted from the photographs on
+[Copacabana Palace](https://pt.wikipedia.org/wiki/Copacabana_Palace),
+[Ilha Fiscal](https://pt.wikipedia.org/wiki/Ilha_Fiscal),
+[MAM Rio](https://pt.wikipedia.org/wiki/Museu_de_Arte_Moderna_do_Rio_de_Janeiro),
+[Forte de Copacabana](https://pt.wikipedia.org/wiki/Forte_de_Copacabana),
+[Hotel Nacional](https://en.wikipedia.org/wiki/Hotel_Nacional_Rio),
+[Glória](https://pt.wikipedia.org/wiki/Igreja_de_Nossa_Senhora_da_Glória_do_Outeiro)
+and [Palácio Guanabara](https://pt.wikipedia.org/wiki/Palácio_Guanabara).
+No photographs are distributed. Secondary structures, stairs, gardens,
+roof equipment, armaments, water features and architectural ornament are
+approximate reconstructions. The models cover exteriors and selected
+adjacent grounds. Nearby blocks and streets retain the city data.
