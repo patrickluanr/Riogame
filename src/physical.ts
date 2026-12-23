@@ -1124,7 +1124,6 @@ export function surfaces(onLoaded: () => void) {
   result.shopRooms = lazyShopTexture(asset('materials/shop-interiors.png'), onLoaded)
   result.shopSpecialists = lazyShopTexture(asset('materials/shop-specialists.png'), onLoaded)
   for (const name of [
-    'sky',
     'asphalt',
     'sand',
     'rock',
@@ -1138,18 +1137,9 @@ export function surfaces(onLoaded: () => void) {
   ]) {
     const configure = (texture: T.Texture) => {
       texture.wrapS = texture.wrapT = T.RepeatWrapping
-      texture.anisotropy = name === 'sky' ? 1 : 4
-      if (name === 'sky') {
-        // skySample() reads textureLod(skyTex, uv, 0.) only (shaders.ts),
-        // so the mip chain is pure VRAM waste on a 4096x2048 texture.
-        // A KTX2 sky carries its own mips; LinearFilter still samples
-        // level 0 only, and the compressed chain is small.
-        texture.generateMipmaps = false
-        texture.minFilter = T.LinearFilter
-      }
+      texture.anisotropy = 4
     }
-    const key =
-      name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')
+    const key = name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')
     result[key] = textureEntry(asset('materials/' + name + '.jpg'), onLoaded, configure)
   }
   // All ten materials share a linear, mipmapped texture. A neutral normal,

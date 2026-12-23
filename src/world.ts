@@ -36,7 +36,7 @@ import { details } from './details'
 import * as T from 'three'
 import { City } from './city'
 import { Pilot } from './navigation'
-import { vertex, sky, ocean, noiseMap, leafMap } from './shaders'
+import { vertex, sky, ocean, noiseMap, leafMap, scatteringTexture, scatterSunlight } from './shaders'
 
 const { clamp, smoothstep } = T.MathUtils
 export class World {
@@ -69,7 +69,7 @@ export class World {
     skyFill: { value: new T.Vector3() },
     groundFill: { value: new T.Vector3() },
     beamColor: { value: new T.Vector3() },
-    skyMotion: { value: new T.Vector3() },
+    skyTex: { value: scatteringTexture() },
     day: { value: 1 },
     warmth: { value: 0 },
     haze: { value: 1 },
@@ -883,7 +883,7 @@ export class World {
     u.skyFill.value.fromArray(light.sky)
     u.groundFill.value.fromArray(light.bounce)
     u.beamColor.value.fromArray(light.direct)
-    u.skyMotion.value.z = Math.atan2(u.sunDir.value.z, u.sunDir.value.x)
+    scatterSunlight(u.skyTex.value, u.sunDir.value.y, u.weather.value.x)
   }
   setWeather(name: Weather) {
     if (!Object.hasOwn(climates, name)) throw new Error('Unknown weather preset')
@@ -1549,8 +1549,6 @@ export class World {
       if (!ground.boating) env.swellTime.value += Math.min(.15, now*.001-env.skySeconds.value)
       const seconds = now * .001
       env.skySeconds.value = env.clock.value = seconds
-      env.skyMotion.value.x = .32 * Math.sin(seconds * .0015)
-      env.skyMotion.value.y = -.17 * Math.sin(seconds * .00123)
     }
     if (!sun) {
       env.bias.value = 0
