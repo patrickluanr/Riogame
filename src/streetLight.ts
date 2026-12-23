@@ -1,0 +1,231 @@
+// A single linear RGBA8 field, evaluated once per street tile in the paving worker.
+// R/G warm and cool emitters, B contact occlusion, A fraction of diffuse sky blocked.
+// Units are world metres, with texel centres anchored to the same grid across swaps.
+import type { XYZ } from './mesh'
+import type { Footprint } from './streetMap'
+import { gradeAt, type Grade } from './surface'
+
+export const lightSize = 1024
+export const lightSpan = 560
+const step = lightSpan / lightSize
+const scale = 4
+export const probeSize = lightSize / scale
+const n = probeSize
+const pitch = step * scale
+const pad = 24
+const stride = n + pad * 2
+
+function ramp(stops: number[], values: number[]) {
+  // Store a radial falloff indexed by squared distance. No square root in the splat loop.
+  const a = new Uint8Array(1025)
+  let j = 1
+  for (let i = 0; i <= 1024; i++) {
+    const t = Math.sqrt(i / 1024)
+    while (t > stops[j]) j++
+    const f = (t - stops[j - 1]) / (stops[j] - stops[j - 1])
+    a[i] = Math.round(values[j - 1] + f * (values[j] - values[j - 1]))
+  }
+  return a
+}
+const warm = ramp([0, 0.038, 0.355, 0.702, 1], [255, 255, 153, 54, 0])
+const cool = ramp([0, 0.038, 0.355, 0.702, 1], [249, 249, 128, 41, 0])
+const windowWarm = ramp([0, 0.038, 0.577, 1], [110, 110, 39, 0])
+const windowCool = ramp([0, 0.038, 0.577, 1], [105, 105, 37, 0])
+const contact = ramp([0, 0.03, 1], [192, 192, 0])
+
+type Sources = { lights: XYZ[]; windows: XYZ[]; fixed: XYZ[]; obstacles: Footprint[] }
+
+export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
+  const cx = Math.round(x / pitch) * pitch,
+    cz = Math.round(z / pitch) * pitch
+  const ox = cx - lightSpan / 2,
+    oz = cz - lightSpan / 2
+  const pixels = new Uint8Array(lightSize * lightSize * 4)
+  function stamp(u: number, v: number, radius: number, channel: number, lut: Uint8Array, amber = false) {
+    const a = (u - ox) / step - 0.5,
+      b = (v - oz) / step - 0.5,
+      r = radius / step
+    const left = Math.max(0, Math.ceil(a - r)),
+      right = Math.min(lightSize - 1, Math.floor(a + r))
+    const top = Math.max(0, Math.ceil(b - r)),
+      bottom = Math.min(lightSize - 1, Math.floor(b + r))
+    if (left > right || top > bottom) return
+    const k = 1024 / (r * r)
+    for (let j = top; j <= bottom; j++) {
+      const dy = (j - b) * (j - b)
+      let at = (j * lightSize + left) * 4 + channel
+      for (let i = left; i <= right; i++, at += 4) {
+        const d = ((i - a) * (i - a) + dy) * k
+        if (d >= 1024) continue
+        const c = lut[d | 0]
+        pixels[at] = Math.min(255, pixels[at] + c)
+        if (amber) pixels[at + 1] = Math.min(255, pixels[at + 1] + Math.round(c * 0.145))
+      }
+    }
+  }
+  const positions = new Float32Array(src.lights.length * 3),
+    temperature = new Float32Array(src.lights.length)
+  for (let i = 0; i < src.lights.length; i++) {
+    const [u, h, v] = src.lights[i]
+    const blue = Math.abs(Math.round(u * 3 + v)) % 5 === 1
+    positions.set([u, h, v], 3 * i)
+    temperature[i] = +blue
+    stamp(u, v, 20, +blue, blue ? cool : warm)
+  }
+  for (const [u, cold, v] of src.windows) stamp(u, v, 4.76, +!!cold, cold ? windowCool : windowWarm, !cold)
+  for (const [u, v, r] of src.fixed) stamp(u, v, r + 1.48, 2, contact)
+
+  // Scan-convert the actual building rings with even/odd fill, including courtyards.
+  // Pad the height field to keep the sky integral continuous near the edge.
+  const roofs = new Float32Array(stride * stride)
+  const crosses: number[] = []
+  const wall = new Uint8Array(lightSize * lightSize)
+  wall.fill(32)
+  for (const b of src.obstacles) {
+    const reach = lightSpan / 2 + pitch * pad + b.radius
+    if (Math.abs(b.x - cx) > reach || Math.abs(b.z - cz) > reach) continue
+    const rings = [b.v, ...b.holes]
+    const y = b.y + (b.eave ?? b.h)
+    let lo = Infinity,
+      hi = -Infinity
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const a = (ring[j] - ox) / step - 0.5,
+          c = (ring[j + 1] - oz) / step - 0.5
+        const du = (ring[i] - ring[j]) / step,
+          dv = (ring[i + 1] - ring[j + 1]) / step
+        lo = Math.min(lo, ring[i + 1])
+        hi = Math.max(hi, ring[i + 1])
+        // Mark the centreline once. A pair of linear distance sweeps below
+        // replaces dozens of overlapping strokes per pixel in dense blocks.
+        const length = Math.max(1, Math.ceil(Math.max(Math.abs(du), Math.abs(dv))))
+        const dx = du / length,
+          dz = dv / length
+        for (let k = 0; k <= length; k++) {
+          const p = Math.round(a + k * dx),
+            q = Math.round(c + k * dz)
+          if (p >= 0 && q >= 0 && p < lightSize && q < lightSize) wall[q * lightSize + p] = 0
+        }
+      }
+    }
+    const end = Math.min(stride, Math.ceil((hi - oz) / pitch + pad - 0.5))
+    for (let q = Math.max(0, Math.ceil((lo - oz) / pitch + pad - 0.5)); q < end; q++) {
+      const v = oz + (q - pad + 0.5) * pitch
+      crosses.length = 0
+      for (const ring of rings)
+        for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+          if (v < ring[i + 1] === v < ring[j + 1]) continue
+          crosses.push(ring[j] + ((ring[i] - ring[j]) * (v - ring[j + 1])) / (ring[i + 1] - ring[j + 1]))
+        }
+      crosses.sort((a, b) => a - b)
+      for (let k = 1; k < crosses.length; k += 2) {
+        const left = Math.max(0, Math.ceil((crosses[k - 1] - ox) / pitch + pad - 0.5))
+        const right = Math.min(stride, Math.ceil((crosses[k] - ox) / pitch + pad - 0.5))
+        for (let p = left; p < right; p++) {
+          const idx = q * stride + p
+          roofs[idx] = Math.max(roofs[idx], y)
+        }
+      }
+    }
+  }
+  distanceSweep(wall, 1)
+  distanceSweep(wall, -1)
+  return finishLight(cx, cz, ox, oz, pixels, positions, temperature, grade, roofs, wall)
+}
+
+// Orthogonal steps cost four, diagonals six. Outer texels fade to zero
+// in the shader long before the one-pixel gutter can enter a visible draw.
+function distanceSweep(wall: Uint8Array, dir: number, size = lightSize) {
+  const row = size * dir
+  for (let z = 1; z < size - 1; z++) {
+    let i = dir === 1 ? z * size + 1 : (size - z) * size - 2
+    for (let x = 1; x < size - 1; x++, i += dir) {
+      const a = wall[i - dir] + 4,
+        b = wall[i - row] + 4
+      const c = wall[i - row - dir] + 6,
+        d = wall[i - row + dir] + 6
+      wall[i] = Math.min(wall[i], a, b, c, d)
+    }
+  }
+}
+const falloff = Uint8Array.from({ length: 33 }, (_, i) => {
+  const d = (i / 4) ** 2
+  return Math.round((188 / (1 + d * 0.3)) * (1 - d / 64))
+})
+
+function finishLight(
+  cx: number,
+  cz: number,
+  ox: number,
+  oz: number,
+  pixels: Uint8Array<ArrayBuffer>,
+  positions: Float32Array<ArrayBuffer>,
+  temperature: Float32Array<ArrayBuffer>,
+  grade: Grade,
+  roofs: Float32Array,
+  wall: Uint8Array,
+) {
+  // Cosine-weighted hemispherical obstruction is mean sin²(horizon elevation).
+  // Evaluate eight directions at increasing radii, then tent filter onto the
+  // finer contact grid. Occlusion affects indirect daylight, never direct sun.
+  const field = new Float32Array((n + 1) * (n + 1))
+  const directions = [1, -1, stride, -stride, stride + 1, stride - 1, 1 - stride, -1 - stride]
+  const radii = [1, 2, 4, 7, 11, 16, 22]
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const origin = gradeAt(grade, ox + (i + 0.5) * pitch, oz + (j + 0.5) * pitch) + 1.4
+      const start = (j + pad) * stride + i + pad
+      let sum = 0
+      for (let k = 0; k < 8; k++) {
+        const dir = directions[k]
+        let slope = 0
+        for (let t = 0; t < radii.length; t++) {
+          const r = radii[t]
+          slope = Math.max(slope, (roofs[start + r * dir] - origin) / r)
+        }
+        const h2 = slope * slope
+        sum += h2 / (h2 + pitch * pitch * (k < 4 ? 1 : 2))
+      }
+      field[j * (n + 1) + i] = sum * (255 / 8)
+    }
+  for (let j = 0; j < lightSize; j++) {
+    const v = Math.max(0, (j + 0.5) / scale - 0.5),
+      f = v - (v | 0)
+    for (let i = 0; i < lightSize; i++) {
+      const u = Math.max(0, (i + 0.5) / scale - 0.5),
+        g = u - (u | 0)
+      const a = (v | 0) * (n + 1) + (u | 0),
+        b = a + n + 1
+      const k = j * lightSize + i
+      pixels[k * 4 + 2] = Math.min(255, pixels[k * 4 + 2] + falloff[wall[k]])
+      pixels[k * 4 + 3] = Math.round(
+        (field[a] * (1 - g) + field[a + 1] * g) * (1 - f) + (field[b] * (1 - g) + field[b + 1] * g) * f,
+      )
+    }
+  }
+  const probe = bakeProbe(roofs)
+  return { cx, cz, pixels, positions, temperature, probe }
+}
+
+// A low-resolution height field for short reflected rays. Store roof elevation
+// in quarter metres across RG, occupancy in B, and clearance in A. Bilinear
+// interpolation of RG divided by B preserves elevations across silhouettes.
+function bakeProbe(roofs: Float32Array) {
+  const map = new Uint8Array(n * n * 4)
+  const clearance = new Uint8Array(n * n)
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = i + j * n
+      const roof = roofs[i + pad + (j + pad) * stride]
+      const y = Math.min(65535, Math.round(Math.max(0, roof) * 4))
+      map[4 * k] = y >> 8
+      map[4 * k + 1] = y & 255
+      map[4 * k + 2] = y > 0 ? 255 : 0
+      clearance[k] = y > 0 ? 0 : 128
+    }
+  // Same chamfer metric, at the coarser pitch. Rays stop well inside the border.
+  distanceSweep(clearance, 1, n)
+  distanceSweep(clearance, -1, n)
+  for (let i = 0; i < n * n; i++) map[4 * i + 3] = clearance[i]
+  return map
+}

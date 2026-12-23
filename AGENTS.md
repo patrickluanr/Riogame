@@ -78,7 +78,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
   `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
 - Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
-  `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/solar.ts`,
+  `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/streetLight.ts` (worker lighting and roof field), `src/solar.ts`,
   `src/collision.ts` (rotated-box bodies), `src/plates.ts` (sign symbols),
   `src/attractors.ts` (pedestrian density field; live use is a density
   scalar at the player, scenario agents are not site-placed yet),
@@ -103,8 +103,12 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/fsr.ts` (retained MSAA scene target + present; 1:1 blit at the
   current equal render/output ratios),
   `src/perf.ts` (`?perf` instrumentation, lazy-loaded).
+- City landmarks: `src/landmarkSites.ts` owns metric frames, access and
+  collision, `src/waterfront.ts` builds the meshes, `src/landmarkRenderer.ts`
+  binds geometry and animates the wheel. See `tests/landmarks.mjs`.
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
-  buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets.
+  buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets,
+  `src/waterfront.worker.ts` one-time landmark assembly.
 - Data access: `src/data.ts` (gzip fetch/decode, tile paths, clearance
   filter, bounded in-memory body LRU + in-flight de-duplication).
 - Types: `src/delatin.d.ts` (declarations for the untyped delatin package).

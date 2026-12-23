@@ -19,6 +19,8 @@ no network.
 | `tests/utilities.mjs` | Footways, signs, PARE interpolation, wire clearance, stair heights, rail gauges and shared pylons. |
 | `tests/districts.js` | **Not** in `npm test` and **not** in CI/deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry and spawns. Run it manually for streaming/street changes. |
 | `tests/hardening.mjs` | Asset-resolver idempotence/data-version wiring, coordinate round-trip + NaN guard, collision edge cases, stubbed-fetch failure paths (404/retry/timeout/corrupt gzip), no-`Math.random`/no-`any` grep invariants. |
+| `tests/rendering.mjs` | Tests angular seams, near-field gaps, per-camera clipping, lighting coordinates, probe holes and retained MSAA depth. |
+| `tests/landmarks.mjs` | Checks survey substitutions, mesh buffers, cabin motion, six walking starts and promenade clearance on real paving-worker output. |
 | `tests/tiles.mjs` | All published map cells/materials present; building ring lengths, winding, descending height; waterfront roads/fixtures; marina clearances. |
 | `tests/paving.mjs` | Crossing planarity/no duplicate overdraw, parallel lanes, grade sharing road↔physics, curve endpoints, junction corners, zebra phantoms, traffic splits/signals, lane lookup = rendered road, instance culling restore, worker packet partitioning. |
 | `tests/decks.mjs` | Shared bridge stations, bay profile routing, crossing decks above surface roads, Rio–Niterói joins, storefront categories, viaduct traffic blocking, open space under bridge. |
@@ -385,3 +387,20 @@ Changing any of these affects streaming pop-in, memory or battery; measure
 on a real device and note the evidence in the change description.
 
 The controls simulation also exercises Cessna GTA flight: pitch direction on keyboard and stick, throttle/energy, stall and recovery, gentle landing, rollout braking, takeoff, hard-arrival and terrain crashes, ditching, boundary turnback, camera cycling and return to driving. For manual checks open `?start=flight`, push the touch stick forward to climb, land on Avenida Atlântica, and crash into the sea to see the wreck state; real-device touch, audio and GPU behaviour still need a phone check.
+
+## Building submission benchmark
+
+Run `node scripts/renderBudget.mjs` from the repository root. Both sides
+use current worker geometry. The default isolates index range clipping.
+To also compare the angular visibility algorithm, supply an absolute path to
+a previous revision of `src/visibility.ts` as the first argument. The module
+must export the same Visibility API. Only load trusted local code.
+
+This uses 8 bearings per location, a 56° vertical field of view, a 16:9
+viewport and an eye 1.75 m above local grade. It loads the full height range
+of the same nearby survey cells on both sides. Live LOD residency varies.
+The four totals are building triangles before and after, then building draws
+before and after. Worker bake timings are isolated CPU samples. To measure
+playable frame rate and streaming hitches use the real-device procedure above.
+The graphics telemetry also reports `trimmedBuildingTriangles` (range clipping
+alone) and `distantBuildingPackets` for the most recent full main view.

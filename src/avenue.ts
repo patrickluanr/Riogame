@@ -11,6 +11,7 @@ import { Parking } from './vehicle'
 import { Nursery, yieldFrame } from './trees'
 import { physical, writeSigns, writeShops } from './physical'
 import { StreetMap } from './streetMap'
+import { lightSize, probeSize } from './streetLight'
 import type { RoadTile } from './paving.worker'
 import { mapSize, paintMask } from './streetMask'
 export class Avenue extends StreetMap {
@@ -25,7 +26,7 @@ export class Avenue extends StreetMap {
   pavement: T.ShaderMaterial
   nursery: Nursery
   lights: XYZ[] = []
-  windows: XYZ[] = []
+  light?: RoadTile['light']
   private lastShopKey = ''
   private lastSignKey = ''
   // Ping-pong mask canvases: paintMask runs into the staging canvas
@@ -275,7 +276,7 @@ export class Avenue extends StreetMap {
   // cleared, bitmap closed, and the old scene remains. Returns
   // false when aborted.
   private async rebuild(
-    { segments, g, geo, scene, coastal, cuts, bitmap }: RoadTile,
+    { segments, g, geo, scene, light, coastal, cuts, bitmap }: RoadTile,
     x: number,
     z: number,
     version: number,
@@ -441,7 +442,13 @@ export class Avenue extends StreetMap {
       cutTex.flipY = false
       cutTex.generateMipmaps = false
       cutTex.minFilter = T.LinearFilter
-      stagingTextures.push(cutTex)
+      const lightTex = new T.DataTexture(light.pixels, lightSize, lightSize)
+      lightTex.minFilter = lightTex.magFilter = T.LinearFilter
+      lightTex.needsUpdate = true
+      const probeTex = new T.DataTexture(light.probe, probeSize, probeSize)
+      probeTex.minFilter = probeTex.magFilter = T.LinearFilter
+      probeTex.needsUpdate = true
+      stagingTextures.push(cutTex, lightTex, probeTex)
       // Prewarm clones for the two physical materials: identical
       // shaders/defines (program-cache hit), shared uniform entries
       // except the staging textures, so a zero-draw pass uploads
@@ -455,6 +462,8 @@ export class Avenue extends StreetMap {
             ...src.uniforms,
             ...(shopTex ? { localShops: { value: shopTex } } : {}),
             ...(signTex ? { streetAtlas: { value: signTex } } : {}),
+            cityLight: { value: lightTex },
+            urbanProbe: { value: probeTex },
             cutMap: { value: cutTex },
           },
           vertexShader: src.vertexShader,
@@ -574,7 +583,11 @@ export class Avenue extends StreetMap {
       }
       this.coastal = coastal
       this.lights = scene.lights
-      this.windows = scene.windows
+      this.light = light
+      this.city.shared.cityLight.value?.dispose()
+      this.city.shared.cityLight.value = lightTex
+      this.city.shared.urbanProbe.value?.dispose()
+      this.city.shared.urbanProbe.value = probeTex
       this.bitmap?.close()
       this.bitmap = bitmap
       if (!bitmap) {

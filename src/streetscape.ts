@@ -1,3 +1,13 @@
+import {
+  bespoke,
+  deckY,
+  fixturesNear,
+  landmarksNear,
+  onPier,
+  pier,
+  squareSeats,
+  trees as quayTrees,
+} from './landmarkSites'
 import { loadPracas, furnishPracas, curbDetail, rosette, understory } from './pracas'
 import { Form, parcelStyle } from './typology'
 import earcut from 'earcut'
@@ -84,7 +94,7 @@ export class Streetscape extends StreetMap {
   private pracas = retryable(loadPracas)
   private spaces = retryable(() => publicSpaces())
   private free(x: number, z: number, r: number, permit?: Strip, stairs = false) {
-    if (this.tracks.covers(x, z, r)) return false
+    if (onPier(x, z) || this.tracks.covers(x, z, r)) return false
     for (const [u, v, , dx, dz, l, w] of this.steps.near(x, z)) {
       if (Math.abs((x - u) * dx + (z - v) * dz) < l + r && Math.abs((z - v) * dx - (x - u) * dz) < w + r)
         return false
@@ -124,6 +134,10 @@ export class Streetscape extends StreetMap {
         y = src[i++] / 10,
         h = src[i++] / 10,
         profile = src[i++] >> 2
+      if (bespoke(id, src, i)) {
+        for (let j = 0; j < rings; j++) i += 1 + 2 * src[i]
+        continue
+      }
       const facade = parcelStyle(src, i, id, profile, src[i - 2])
       const holes: number[][] = []
       for (let r = 0; r < rings; r++) {
@@ -257,6 +271,7 @@ export class Streetscape extends StreetMap {
       spaces,
       obstacles: (() => {
         const out: Footprint[] = []
+        landmarksNear(x, z, out)
         for (const list of buildings)
           for (const f of list) if ((f.x - x) ** 2 + (f.z - z) ** 2 < (f.radius + 353) ** 2) out.push(f)
         return out
@@ -334,6 +349,7 @@ export class Streetscape extends StreetMap {
       posts.set(best, signs.push(label) - 1)
     }
     if (added) this.bind(segments, g, obstacles)
+    fixturesNear(x, z, (item) => this.registerBody(item))
     const sign = (s: Strip, u: number, h: number, v: number) => {
       if (!s.road.name) return
       let slot = signs.indexOf(s.road.name)
@@ -343,6 +359,17 @@ export class Streetscape extends StreetMap {
 
     const trees: Tree[] = []
     this.lights = []
+    if (Math.hypot(x - 26749, z + 3060) < 540) {
+      for (const [u, v] of quayTrees) {
+        const [a, c] = pier.point(u, v)
+        if (Math.hypot(a - x, c - z) < 304)
+          trees.push([a, deckY, c, v > 40 ? 0.75 : 0.84, true, v < 0 ? 103 : 101])
+      }
+      for (let i = 0; i < 14; i++) {
+        const [a, c] = pier.point(12 + i * 25, 27.67 + (i > 3 ? 1.35 : 0))
+        if (Math.hypot(a - x, c - z) < 247) this.lights.push([a, deckY + 6.39, c])
+      }
+    }
     const light = (props: Batch, x: number, y: number, z: number, heading: number) => {
       lamp(props, x, y, z, heading)
       this.lights.push([x + Math.cos(heading) * 3.22, y + 8.89, z + Math.sin(heading) * 3.22])
@@ -378,6 +405,14 @@ export class Streetscape extends StreetMap {
     const clear = this.free.bind(this),
       fix = this.register.bind(this)
     this.tracks = railway(props, this, survey, x, z, clear, fix)
+    if (Math.hypot(x - 26586, z + 2815) < 385) {
+      for (const [a, c] of squareSeats) {
+        const angle = a > 26600 ? -1.195 : 0.368
+        if (Math.hypot(a - x, c - z) > 185 || !this.free(a, c, 1.06)) continue
+        bench(props, a, ground(a, c), c, angle)
+        this.registerBody(body(a, c, angle, 1.04, 0.33))
+      }
+    }
     transmission(props, this, survey, x, z, clear, fix)
     const courts: Court[] = [],
       amenities: Facility[] = []
@@ -1074,6 +1109,7 @@ export class Streetscape extends StreetMap {
     const accents = [0x176a65, 0x315273, 0xac4828, 0xc37e22, 0x3a6442, 0x1b3b47, 0x9d2f39, 0x3b4856, 0x706053]
     const rail = [0x62787c, 0x325357, 0x445366, 0x8b9384, 0x446a69, 0x655f54]
     for (const f of this.obstacles) {
+      if (f.landmark) continue
       if (f.h === 25.4 && f.v.length === 744 && f.v[0] === 21644.4 && f.v[1] === -1191.5) continue
       const range = Math.hypot(x - f.x, z - f.z)
       if (range > f.radius + 260 || (f.radius < 3.1 && !posts.has(f)) || f.h < 2.37) continue

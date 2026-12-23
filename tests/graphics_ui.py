@@ -28,7 +28,7 @@ SAVE = json.dumps({"version": 1, "save": {
     "position": {"x": 26352.1, "y": 1.0, "z": 5360.49},
     "yaw": .125, "timeHours": 17, "weather":"clear",
 }}, separators=(",", ":"))
-GFX_KEYS = {"schema", "msaa", "shadowQuality", "reflectionQuality"}
+GFX_KEYS = {"schema", "msaa", "shadowQuality", "reflectionQuality", "ssao"}
 
 
 with sync_playwright() as pw:
@@ -60,7 +60,7 @@ with sync_playwright() as pw:
     assert expected.issubset(scripts), (expected, scripts)
     prefs = page.evaluate("world.settings.settings")
     assert set(prefs["graphics"]) == GFX_KEYS
-    assert prefs["graphics"] == {"schema":4,"msaa":2,"shadowQuality":"medium","reflectionQuality":"high"}
+    assert prefs["graphics"] == {"schema":4,"ssao":"medium","msaa":2,"shadowQuality":"medium","reflectionQuality":"high"}
     assert prefs["masterVolume"] == .45 and prefs["pedestrianDensity"] == .8
     snapshot = page.evaluate("world.perfSnapshot()")
     assert snapshot["lastPassDrawCalls"] == 1
@@ -71,21 +71,21 @@ with sync_playwright() as pw:
       const y = Math.floor((target.height - size) / 2)
       const scene = new Uint8Array(size * size * 4), canvas = new Uint8Array(scene.length)
       renderer.readRenderTargetPixels(target, x, y, size, size, scene)
-      fsr.present(renderer)
+      fsr.present(renderer, world.camera)
       const gl = renderer.getContext()
       gl.readPixels(x, y, size, size, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
       let differing = 0, nonzero = 0
       for (let i = 0; i < scene.length; i++) {
         if (i % 4 === 3) continue
         if (scene[i] > 0) nonzero++
-        if (scene[i] !== canvas[i]) differing++
+        if (canvas[i] > scene[i]+1 || canvas[i] < scene[i]*.63-1) differing++
       }
       return [differing, nonzero, 'display' in fsr || 'setEffects' in fsr]
     }""")
     assert pixels[0] == 0 and pixels[1] > 0 and not pixels[2], pixels
-    print("Canvas matches the authored scene buffer exactly at 1×", flush=True)
+    print("SSAO stays within its attenuation bounds at 1×", flush=True)
     gfx = snapshot["graphics"]
-    assert {"preset", "msaa", "shadowQuality", "reflectionQuality"}.issubset(gfx)
+    assert {"preset", "msaa", "shadowQuality", "reflectionQuality", "ssao"}.issubset(gfx)
     assert not any(k.lower().startswith("post") or k in ("bloom","vignette","grain") for k in gfx)
     assert gfx["msaa"] == 2 and gfx["reflectionQuality"] == "high"
     print("Preview assets loaded; v3 effects discarded, render preferences preserved", sorted(expected), flush=True)
@@ -117,7 +117,7 @@ with sync_playwright() as pw:
 
     page.set_viewport_size({"width": 844, "height": 390})
     page.wait_for_function("innerWidth === 844 && innerHeight === 390", timeout=T)
-    for name in ("graphicsBack", "gfxPreset", "gfxMsaa", "gfxShadow", "gfxReflection",
+    for name in ("graphicsBack", "gfxPreset", "gfxMsaa", "gfxShadow", "gfxReflection", "gfxSsao",
                  "gfxReset", "gfxResume"):
         assert reachable(name).bounding_box(timeout=T)["height"] >= 42
     tap("graphicsBack")

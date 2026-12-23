@@ -224,3 +224,39 @@ before placing anything. This layer omits relation-only sites.
 The building files retain their existing layout. Both workers pass the same
 offset to the first ring count, tile id, profile and height in decimetres to
 `src/typology.ts`. It uses the absolute outer ring area in square metres.
+
+## Praça Mauá and central landmarks
+
+The inputs are the OSM elements listed in [DATA.md](../DATA.md) and the
+existing IPP building cells 433 and 473. No tile or image download is added.
+To refresh the hand-fitted outlines, project WGS84 nodes to EPSG:31983,
+subtract 660000 from easting and subtract northing from 7464000. Rotate
+the offsets from each anchor into its local frame in `src/landmarkSites.ts`.
+Keep the projected shape of the promenade and the basin edges together.
+The pier uses one walking plane at 2.93 m to bridge the water and the
+coarse terrain. The pedestrian-only guide strip never enters vehicle routing.
+
+Both building geometry and street collisions skip matching survey records.
+A signature stores the four record header words, first ring length and first
+coordinate. On a survey refresh, unmatched records remain visible and
+can overlap the model. Inspect the old and new outlines before updating the
+signatures. Run `node --test tests/landmarks.mjs` to check the replacement
+counts and walk the clearance samples. Inspect all six starts from the pause
+menu in daylight and rain, including the transition between plaza and pier.
+
+## Transient rendering data
+
+Building worker `spans` are Int32 records of seven words. Each holds an
+exclusive index end, minimum XYZ and maximum XYZ in tile-local decimetres.
+City offsets X and Z to world decimetres once on receipt. Small batches
+can have an empty span array. These records do not change the survey files.
+
+The street worker scan-converts footprint rings with even-odd fill at
+2.1875 m spacing, including courtyard holes, and uses eave or roof height
+above the terrain datum. The probe stores quarter-metre elevation, high
+byte first in RG, occupancy in B and chamfer clearance in A (four units
+per orthogonal cell). The worker transfers both lighting textures and lamp
+buffers. Avenue stages their GPU uploads and swaps them with the matching
+street geometry. An aborted tile retains the previous fields. Both
+textures use linear filtering, no mipmaps and increasing world Z down the
+grid. See [shader details](shaders.md#building-variants-and-indirect-light).

@@ -292,7 +292,7 @@ test('reducedMotionActive resolves system/on/off', () => {
 test('graphics: fresh install keeps the authored Quality render settings', () => {
   assert.deepEqual(DEFAULT_SETTINGS.graphics, DEFAULT_GRAPHICS)
   assert.deepEqual(DEFAULT_GRAPHICS, { schema: GRAPHICS_SCHEMA,
-    msaa: 4, shadowQuality: 'high', reflectionQuality: 'high' })
+    msaa: 4, shadowQuality: 'high', ssao: 'high', reflectionQuality: 'high' })
   assert.equal(graphicsPreset(DEFAULT_GRAPHICS), 'high')
   assert.deepEqual(parseSettings({ pedDensity: 0.5 }).graphics, DEFAULT_GRAPHICS)
 })
@@ -307,7 +307,7 @@ test('graphics: legacy v1 quality tiers migrate without old effect preferences',
   assert.equal(old.masterVolume, .3)
   assert.equal(old.language, 'en')
   assert.deepEqual(old.graphics, {
-    schema: GRAPHICS_SCHEMA, msaa: 2, shadowQuality: 'medium', reflectionQuality: 'high',
+    schema: GRAPHICS_SCHEMA, msaa: 2, shadowQuality: 'medium', ssao: 'medium', reflectionQuality: 'high',
   })
   assert.deepEqual(parseSettings({ version: 1, settings: { muted: true } }).graphics, DEFAULT_GRAPHICS)
 })
@@ -320,7 +320,7 @@ test('graphics: both v2 and v3 retain MSAA, shadow/reflection values and unrelat
         postEnabled: true, bloom: 1, vignette: 1, sharpen: 1, contrast: 1.5 },
     } })
     assert.deepEqual(restored.graphics, {
-      schema: GRAPHICS_SCHEMA, msaa: 0, shadowQuality: 'off', reflectionQuality: 'medium',
+      schema: GRAPHICS_SCHEMA, msaa: 0, shadowQuality: 'off', ssao: 'off', reflectionQuality: 'medium',
     })
     assert.equal(restored.cameraShake, .4)
     assert.equal(restored.pedestrianDensity, .5)
@@ -333,8 +333,8 @@ test('graphics: quality presets, Custom fallback and unknown effect patches', ()
     assert.ok(Object.isFrozen(GRAPHICS_PRESETS[name]))
     assert.equal(graphicsPreset(GRAPHICS_PRESETS[name]), name)
   }
-  assert.deepEqual(GRAPHICS_PRESETS.low, { msaa: 0, shadowQuality: 'off', reflectionQuality: 'off' })
-  assert.deepEqual(GRAPHICS_PRESETS.medium, { msaa: 2, shadowQuality: 'medium', reflectionQuality: 'medium' })
+  assert.deepEqual(GRAPHICS_PRESETS.low, { msaa: 0, shadowQuality: 'off', ssao: 'off', reflectionQuality: 'off' })
+  assert.deepEqual(GRAPHICS_PRESETS.medium, { msaa: 2, shadowQuality: 'medium', ssao: 'medium', reflectionQuality: 'medium' })
   const custom = mergeSettings(DEFAULT_SETTINGS, { graphics: {
     msaa: 3, shadowQuality: 'bogus', reflectionQuality: 'off', bloom: 1,
   } })

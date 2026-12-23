@@ -318,6 +318,78 @@ void main(){
     gl_FragColor=vec4(aerial(skin*(.38+.62*day)),1.);
     return;
   }
+  #ifdef LANDMARK
+  if(k>69.5&&k<70.5){
+    vec2 grid=st*vec2(.68,.97);
+    grid.x+=.5*mod(floor(grid.y),2.);
+    vec2 joints=abs(fract(grid)-.5);
+    float vein=smoothstep(.486,.498,max(joints.x,joints.y));
+    float variation=fract(dot(floor(grid),vec2(.371,.673)));
+    col*=.827+.242*texture2D(paving,st*.24).r+.08*variation;
+    col*=1.-.28*vein*(1.-smoothstep(12.,67.,d));
+    col*=1.-.21*weather.y;
+    roughness=.77-.5*weather.y;
+    enamel=.18*weather.y;
+  }else if(k>70.5&&k<71.5){
+    vec2 cell=abs(fract(st)-.5);
+    col=mix(vec3(.156,.249,.314),vec3(.624,.719,.78),smoothstep(.43,.49,max(cell.x,cell.y)));
+    enamel=.51;spec=.57;roughness=.19;
+  }else if(k>71.5&&k<72.5){
+    spec=.71;enamel=.56;roughness=.138;
+    float level=.5+.5*cos(P.y*1.8);
+    col*=.78+.27*level;
+    col=mix(col,vec3(.982,.671,.309),afterDark()*(.38+.27*level));
+    emit=.98*afterDark();
+  }else if(k>72.5&&k<73.5){
+    emit=.4+2.7*afterDark();
+  }else if(k>73.5&&k<74.5){
+    // Intersect the pool's reflected ray with the ribbed canopy in pier
+    // coordinates. The water and underside move in parallax as the eye moves.
+    vec2 waves=texture2D(noiseTex,st*.065+clock*vec2(.015,-.019)).gb-.5;
+    norm=normalize(vec3(waves.x*.099,1.,waves.y*.099));
+    vec3 ray=reflect(normalize(P-cameraPosition),norm);
+    vec2 shift=ray.xz*14.6/max(.07,ray.y);
+    vec2 hit=st+vec2(dot(shift,vec2(.358715,-.933443)),dot(shift,vec2(.933443,.358715)));
+    float halfSpan=min(7.05+hit.x*.128,22.41-(hit.x-120.)*.059);
+    float side=abs(hit.y-clamp(hit.x*.0095,0.,1.16));
+    float roof=step(.0,hit.x)*step(hit.x,331.)*(1.-smoothstep(halfSpan-1.,halfSpan,side));
+    float rib=max(1.-smoothstep(.2,.58,side),smoothstep(.23,.31,abs(fract(hit.x*.72)-.5)));
+    vec3 skyWater=mix(vec3(.032,.133,.173),skySample(ray),day);
+    vec3 steel=mix(vec3(.453,.287,.574),vec3(.842,.884,.864),day);
+    vec3 reflection=mix(skyWater,steel,roof*(.39+.61*rib));
+    float glints=pow(max(0.,1.-abs(waves.x+waves.y)),11.);
+    vec3 basin=vec3(.185,.667,.724)*(.44+.56*day)*(1.+.234*glints);
+    vec3 water=mix(basin,reflection,.19+.62*pow(1.-clamp(ray.y,0.,1.),3.));
+    gl_FragColor=vec4(aerial(water),1.);
+    return;
+  }else if(k>74.5&&k<75.5){
+    vec2 pane=fract(st);
+    vec2 lead=abs(pane-.5);
+    vec3 jewel=mix(paint,paint.gbr,.52*fract(dot(floor(st),vec2(.43,.7))));
+    col=jewel*(.66+.39*step(.7,pane.y+pane.x))*(1.-.81*smoothstep(.44,.49,max(lead.x,lead.y)));
+    emit=1.61*afterDark()+.18;
+    enamel=.23;
+  }else if(k>76.5&&k<77.5){
+    vec2 front=vec2(dot(P.xz-vec2(26565.46,-2700.2),vec2(.94187,.33594)),P.y-2.8);
+    float across=abs(dot(norm.xz,vec2(.94187,.33594)));
+    if(across>.7)front.x=dot(P.xz-vec2(26565.46,-2700.2),vec2(-.33594,.94187));
+    vec2 grid=front/vec2(3.1,3.81);
+    vec2 q=abs(fract(grid)-.5);
+    float frame=max(q.x*1.18,q.y*1.46);
+    float light=fract(dot(floor(grid),vec2(.73,.431)));
+    float glass=1.-smoothstep(.37,.402,frame);
+    float glazing=glass*smoothstep(.011,.025,q.x)*smoothstep(.013,.026,q.y);
+    col=mix(vec3(.794,.748,.665)*(.91+.09*texture2D(paving,front*.3).r),vec3(.193,.265,.285),glazing);
+    if(light>.73){col=mix(col,vec3(.963,.749,.423),glazing*afterDark());emit=glazing*afterDark();}
+    enamel=glazing*.41;
+  }else if(k>75.5&&k<76.5){
+    vec2 q=fract(st);
+    vec2 border=abs(q-.5);
+    float aperture=(1.-smoothstep(.32,.435,border.x))*(1.-smoothstep(.21,.34,border.y));
+    col*=.72+.55*texture2D(paving,st*.211).r;
+    col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
+  }else
+  #endif
   if(k>67.5&&k<68.5){
     vec2 grid=st*vec2(12.,4.);
     vec2 q=fract(grid);
@@ -627,13 +699,15 @@ void main(){
   // Negative material codes are tunnel paving. Keep ambient and local
   // lights without sunlight leaking through the mountain.
   float shadow=tag.x<0.?0.:occult(P,norm);
-  vec3 lux=radialLight(P);
+  vec4 lux=radialLight(P);
   vec3 result=surfaceLight(col,norm,shadow,lux)*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
     vec3 ref=reflect(dir,norm);
     float grazing=max(0.,1.-abs(dot(dir,norm)));grazing*=grazing;
-    vec3 skyValue=skySample(ref);
+    // Nearby paint and glass see less sky inside a city block.
+    vec3 skyValue=skySample(ref)*(1.-lux.a*.35*(1.-smoothstep(.0,.73,ref.y)));
+    if(enamel>.3)skyValue=streetReflection(ref,norm,d,skyValue);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
     if(k<1.5){
@@ -643,13 +717,13 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
-    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*vec3(.33,.279,.214);
+    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*shadow*vec3(.33,.279,.214);
   }
   #else
   if(norm.y>.4){
     vec2 roadUV=P.xz;
     float dusk=afterDark();
-    result+=dusk*lampColor(lux)*.147;
+    result+=dusk*lampColor(lux.rgb)*.147;
     if(wet>.01){
       vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
       float textureMask=texture2D(noiseTex,roadUV*.245).b;
@@ -657,7 +731,7 @@ void main(){
       float align=smoothstep(.002,.66,abs(dot(-dir,norm)));
       float fresnel=((1.-align)*.29+.082+standing*.29)*(.68+.32*standing);
       vec3 ref=reflect(dir,norm);
-      vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49);
+      vec3 reflection=mix(horizon(ref),skySample(ref)*day,.49)*(1.-lux.a*.52);
       float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
       if(weight>.001){
         vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
@@ -669,7 +743,7 @@ void main(){
       }
       result*=1.-.42*wet;
       result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
-      result+=wet*lampColor(lux)*(.08+standing*.21)*dusk;
+      result+=wet*lampColor(lux.rgb)*(.08+standing*.21)*dusk;
       if(weather.z>.1&&d<21.&&standing>.01){
         vec2 u=P.xz*2.3;
         vec3 seed=textureLod(noiseTex,(floor(u)+.5)/512.,0.).rgb;
@@ -677,7 +751,7 @@ void main(){
         vec2 center=.32+.36*fract(seed.rg*47.);
         float fall=length(fract(u)-center)-phase*.31;
         float ripple=(1.-smoothstep(.005,.045,abs(fall)))*(1.-phase)*standing*(1.-smoothstep(4.,21.,d));
-        result+=ripple*(.064+.152*day+.34*dusk*lampColor(lux));
+        result+=ripple*(.064+.152*day+.34*dusk*lampColor(lux.rgb));
       }
     }
   }
@@ -698,9 +772,9 @@ void main(){
   result+=emit*col*(1.-.69*day);
   gl_FragColor=vec4(aerial(result),1.);
 }`
-export function physical(uniforms: Record<string, T.IUniform>, pavement = false) {
+export function physical(uniforms: Record<string, T.IUniform>, pavement = false, landmark = false) {
   return new T.ShaderMaterial({
-    defines: pavement ? { PAVEMENT: 1 } : {},
+    defines: pavement ? { PAVEMENT: 1 } : landmark ? { LANDMARK: 1 } : {},
     uniforms,
     vertexShader: vertex,
     fragmentShader: fragment,

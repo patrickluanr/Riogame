@@ -1,3 +1,4 @@
+import { entries } from './landmarkSites'
 import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
 import { pitch } from './maracana'
@@ -122,6 +123,7 @@ export function interfaceFor(w: World) {
     <label class="video-field"><span><b>Anti-aliasing</b><small>Smooth edges with multisample AA.</small></span><select id="gfxMsaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option></select></label>
     <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
     <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Ambient occlusion (SSAO)</b><small>Shade corners and contact points.</small></span><select id="gfxSsao">${qualityOptions}</select></label>
    </div></fieldset>
   </div>
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
@@ -145,11 +147,12 @@ export function interfaceFor(w: World) {
   // canvas is tabindex=-1, so Tab from here still reaches the HUD in order.
   const view = el('view')
   view.tabIndex = -1
-  type Spot = [string, number, number, number?]
+  type Spot = [string, number, number, number?, number?]
   let index: Spot[] = []
   const quick: Spot[] = [
     ['Praia de Copacabana', 26352.1, 5360.49],
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
+    ...entries.map(([, name, x, z, yaw, pitch]): Spot => [name, x, z, yaw, pitch]),
     ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
     ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
     ['Rocinha · Rua Dioneia', 19502, 7208],
@@ -218,7 +221,7 @@ export function interfaceFor(w: World) {
       notice.textContent = 'Places unavailable — reopen to retry'
       fragment.append(notice)
     }
-    for (const [name, x, z, yaw] of result) {
+    for (const [name, x, z, yaw, pitch] of result) {
       const btn = document.createElement('button'),
         label = document.createElement('span')
       label.textContent = name
@@ -231,7 +234,7 @@ export function interfaceFor(w: World) {
         p.menu()
         const mode = g.driving ? 'drive' : 'walk'
         if (g.flying) void g.enter('flight', { ...p.view, x, z })
-        else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw)
+        else if (yaw !== undefined) void g.enter('walk', { ...p.view, x, z }, yaw, pitch)
         else if (name === 'Praia de Copacabana') void g.enter(mode)
         else void g.enter(mode, { ...p.view, x, z })
       }
@@ -409,6 +412,7 @@ export function interfaceFor(w: World) {
   const graphicsSelects = [
     [el('gfxMsaa') as HTMLSelectElement, 'msaa'],
     [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
+    [el('gfxSsao') as HTMLSelectElement, 'ssao'],
     [el('gfxReflection') as HTMLSelectElement, 'reflectionQuality'],
   ] as const
   const gfxPaint = () => {
