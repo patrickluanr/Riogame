@@ -6,6 +6,7 @@ import { fetchJson, read } from './data'
 import {
   createElement,
   Plane,
+  Ship,
   Camera,
   CarFront,
   Footprints,
@@ -29,7 +30,7 @@ import { climates, type Weather } from './environment'
 import { sharedAudio } from './audio'
 import { BARK_COOLDOWN_MS } from './barks'
 import {
-  DEFAULT_GRAPHICS, GRAPHICS_PRESETS, clearSave, graphicsPreset,
+  reducedMotionActive, DEFAULT_GRAPHICS, GRAPHICS_PRESETS, clearSave, graphicsPreset,
   savePersistenceBlocked, type GraphicsPreset,
 } from './settings'
 
@@ -73,7 +74,7 @@ export function interfaceFor(w: World) {
     )
   const qualityOptions = '<option value="off">Off</option><option value="medium">Medium</option><option value="high">High</option>'
   hud.innerHTML = `
- <nav>${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
+ <nav>${action('boat', 'Speedboat · B', Ship)}${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
  <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
  <div id="bark" role="status" aria-live="polite" hidden></div>
  <div id="social" hidden><button id="greet" aria-label="Greet pedestrian">👋</button><button id="insult" aria-label="Insult pedestrian">👎</button></div>
@@ -86,6 +87,7 @@ export function interfaceFor(w: World) {
  <div id="shade" hidden><section role="dialog" aria-modal="true" aria-label="Pause menu">
  <header><h1 class="wordmark">Rio <em>de Janeiro</em></h1>${action('full', 'Fullscreen', Maximize)}${action('close', 'Resume', X)}</header><div class="wave"></div>
  <div class="pause-actions"><div class="row"><button id="resume">${icon(Play)}Resume</button><button id="reset">${icon(RotateCcw)}Recover</button><button id="takeoff">${icon(Plane)}<span>Cessna 172</span></button></div>
+ <h2 class="launch-label">Speedboat</h2><div class="launches"><button id="launchBay">${icon(Ship)} Guanabara</button><button id="launchSea">Copacabana</button><button id="launchLake">Lagoa</button></div>
  <button id="graphicsOpen" aria-controls="graphicsPanel" aria-expanded="false">Graphics <span aria-hidden="true">›</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
  <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
@@ -110,6 +112,7 @@ export function interfaceFor(w: World) {
  </div></div><details><summary>Controls</summary>
  <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
  <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
+ <p>Speedboat &nbsp; B launch or return to land · W S throttle and reverse · A D steer · Space slow · C helm · R relaunch. Choose a launch point above.</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
  </details>
@@ -355,6 +358,14 @@ export function interfaceFor(w: World) {
     p.menu()
     p.recover()
   }
+  el('boat').onclick = () => { void g.enter(g.boating ? 'drive' : 'boat') }
+  for (const [i, id] of ['launchBay', 'launchSea', 'launchLake'].entries()) {
+    el(id).onclick = () => {
+      if (p.paused) p.menu()
+      g.boat.launch = i
+      void g.enter('boat')
+    }
+  }
   el('takeoff').onclick = el('flight').onclick = () => {
     if (p.paused) p.menu()
     void g.enter(g.flying ? 'drive' : 'flight')
@@ -433,6 +444,8 @@ export function interfaceFor(w: World) {
   // to the engine and the checkbox. No second mute state anywhere.
   sharedAudio.onMuteToggle = (muted) => store.update({ muted })
   const applyMotionPrefs = () =>
+    g.boat.motion = reducedMotionActive(store.settings, matchMedia('(prefers-reduced-motion: reduce)').matches)
+      ? 0 : store.settings.cameraShake
     g.flight.setMotionPreferences(store.settings.reducedMotion, store.settings.cameraShake)
   applyMotionPrefs()
   // Keep every control honest when settings change from elsewhere (M key).
@@ -584,6 +597,13 @@ export function interfaceFor(w: World) {
       hornBtn.classList.remove('held')
     }
     hud.classList.toggle('flying', g.flying)
+    hud.classList.toggle('boating', g.boating)
+    const boat = el('boat')
+    boat.title = g.boating ? 'Return to road · B' : 'Speedboat · B'
+    boat.setAttribute('aria-label', boat.title)
+    boat.setAttribute('aria-pressed', String(g.boating))
+    boat.innerHTML = icon(g.boating ? CarFront : Ship)
+    el('brake').setAttribute('aria-label', g.boating ? 'Slow down' : 'Handbrake')
     takeoffLabel.textContent = g.flying ? 'Drive' : 'Cessna 172'
     flightBtn.innerHTML = icon(g.flying ? CarFront : Plane)
     takeoffEl
@@ -688,6 +708,24 @@ export function interfaceFor(w: World) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) resetStick()
   })
+  const chart = document.createElement('canvas')
+  chart.width = chart.height = 101
+  const chartCtx = chart.getContext('2d')!
+  const pixels = chartCtx.createImageData(101, 101)
+  function drawChannel() {
+    const field = g.boat.channel.shore
+    for (let i=0; i<101*101; i++) {
+      const x = Math.round(g.pos.x/20) + 1950 + i%101
+      const z = 1250 - Math.round(g.pos.z/20) - Math.floor(i/101)
+      const depth = x<0 || z<0 || x>4000 || z>2400 ? 0 : field?.[z*4001+x] ?? 90
+      pixels.data[i*4] = depth ? 13 : 116
+      pixels.data[i*4+1] = depth ? 44+Math.max(0,53-depth) : 121
+      pixels.data[i*4+2] = depth ? 58+Math.max(0,42-depth) : 119
+      pixels.data[i*4+3] = 248
+    }
+    chartCtx.putImageData(pixels,0,0)
+    ctx.drawImage(chart,Math.round(g.pos.x/20)*20-1010,Math.round(g.pos.z/20)*20-1010,2020,2020)
+  }
   const localMap = document.createElement('canvas')
   localMap.width = localMap.height = 1024
   let mapped: typeof p.ground.avenue.profiles | undefined
@@ -806,7 +844,7 @@ export function interfaceFor(w: World) {
   g.streetText = () => {
     const speed = String(Math.round(Math.abs(g.speed) * 3.6))
     if (digits.textContent !== speed) digits.textContent = speed
-    const gear = g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
+    const gear = g.boating ? (g.speed < -.1 ? 'R' : 'D') : g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)
     if (gearEl.textContent !== gear) gearEl.textContent = gear
     if (previous !== g.street) {
       streetEl.textContent = previous = g.street
@@ -846,24 +884,25 @@ export function interfaceFor(w: World) {
       setLoad(f.throttle * 100)
       return
     }
-    if (!a.ready || now - stamp < 65) return
+    if ((!g.boating && !a.ready) || now - stamp < 65) return
     stamp = now
     setLoad(Math.min(100, 6 + g.engine * 22 + (Math.abs(g.speed) * 7) / Math.max(1, g.gear)))
-    paintBlocks()
+    if (!g.boating) paintBlocks()
     ctx.resetTransform()
     ctx.clearRect(0, 0, 372, 246)
     ctx.translate(186, 140)
     ctx.save()
     ctx.rotate(-g.yaw)
-    const zoom = g.driving ? 1.45 - Math.min(0.39, Math.abs(g.speed) * 0.012) : 2.05
+    const zoom = g.boating ? .28 : g.driving ? 1.45 - Math.min(0.39, Math.abs(g.speed) * 0.012) : 2.05
     ctx.scale(zoom, zoom)
     ctx.translate(-g.pos.x, -g.pos.z)
-    ctx.drawImage(localMap, a.center.x - 400, a.center.y - 400, 800, 800)
-    if (markerSource !== a.amenities) {
+    if (g.boating) drawChannel()
+    else ctx.drawImage(localMap, a.center.x - 400, a.center.y - 400, 800, 800)
+    if (!g.boating && markerSource !== a.amenities) {
       markerSource = a.amenities
       markers = a.amenities.filter(([, , kind]) => kind === 'metro' || kind === 'bike')
     }
-    for (const [x, z, kind] of markers) {
+    if (!g.boating) for (const [x, z, kind] of markers) {
       if (kind !== 'metro' && g.driving) continue
       ctx.save()
       ctx.translate(x, z)

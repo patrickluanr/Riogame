@@ -1,6 +1,7 @@
 import { carBody, touches } from './collision'
 import * as T from 'three'
 import { Avenue } from './avenue'
+import { Speedboat } from './speedboat'
 import { Flight } from './flight'
 import { coupe } from './vehicle'
 import type { Pilot, View } from './navigation'
@@ -18,10 +19,10 @@ export interface StimulusEvent {
   yaw: number
   speed: number
   energy: number
-  mode: '' | 'walk' | 'drive' | 'flight'
+  mode: '' | 'walk' | 'drive' | 'flight' | 'boat'
 }
 export interface PlayerState {
-  mode: '' | 'walk' | 'drive' | 'flight'
+  mode: '' | 'walk' | 'drive' | 'flight' | 'boat'
   x: number
   y: number
   z: number
@@ -46,7 +47,7 @@ const keyDown = (p: Pilot, g: Ground, a: string, b?: string) =>
   )
 
 export class Ground {
-  mode: '' | 'walk' | 'drive' | 'flight' = ''
+  mode: '' | 'walk' | 'drive' | 'flight' | 'boat' = ''
   pos = new T.Vector3()
   yaw = 0
   pitch = 0
@@ -113,7 +114,7 @@ export class Ground {
       y: this.pos.y,
       z: this.pos.z,
       yaw: this.yaw,
-      speed: this.driving || this.flying ? this.speed : Math.hypot(this.velocityX, this.velocityZ),
+      speed: this.driving || this.flying || this.boating ? this.speed : Math.hypot(this.velocityX, this.velocityZ),
       vx: this.velocityX,
       vz: this.velocityZ,
       driving: this.driving,
@@ -144,11 +145,20 @@ export class Ground {
   private rangeKey = ''
   private rangeProfiles?: Avenue['profiles']
   private cachedRange = 0
+  boat = new Speedboat(this)
+  get boating() {
+    return this.mode === 'boat'
+  }
   flight = new Flight()
   get flying() {
     return this.mode === 'flight'
   }
   toggleCamera() {
+    if (this.boating) {
+      this.boat.helm = !this.boat.helm
+      this.pitch = this.look = 0
+      return
+    }
     if (this.flying) {
       const f = this.flight
       f.view = f.view === 'chase' ? 'nose' : f.view === 'nose' ? 'rear' : 'chase'
@@ -217,7 +227,7 @@ export class Ground {
       dz = this.pos.z - this.car.group.position.z
     return dx * dx + dy * dy + dz * dz < 30.25
   }
-  async enter(mode: 'walk' | 'drive' | 'flight', target?: View, fieldYaw?: number, fieldPitch = 0) {
+  async enter(mode: 'walk' | 'drive' | 'flight' | 'boat', target?: View, fieldYaw?: number, fieldPitch = 0) {
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -243,7 +253,8 @@ export class Ground {
     this.resetVelocity()
     this.keys.clear()
     this.p.move.set(0, 0, 0)
-    const parking = !target && previous === 'drive' && !this.driving
+    this.boat.hide()
+    const parking = mode !== 'boat' && !target && previous === 'drive' && !this.driving
     this.car.group.visible = this.driving || parking
     this.avenue.traffic.parked = parking ? this.car.group : undefined
     if (mode === 'flight') {
@@ -261,13 +272,21 @@ export class Ground {
     if (this.flight.model) this.flight.model.plane.visible = false
     this.flight.hideSmoke()
     this.flight.silenceAudio()
+    if (mode === 'boat') {
+      this.avenue.reset()
+      this.entering = false
+      this.avenue.city.changed = true
+      this.boat.spawn(target?.x, target?.z, fieldYaw)
+      this.onMode()
+      return
+    }
     let completed = false
     try {
       if (target && mode === 'walk' && fieldYaw !== undefined) {
         this.pos.set(target.x, 0, target.z)
         this.yaw = fieldYaw
         this.pitch = fieldPitch
-      } else if (!target && previous && previous !== 'flight' && previous !== mode) {
+      } else if (!target && previous && previous !== 'flight' && previous !== 'boat' && previous !== mode) {
         this.pos.copy(current)
         if (mode === 'walk') {
           this.parkedYaw = this.yaw
@@ -333,7 +352,9 @@ export class Ground {
       // superseded enter() leaves state to the newer call.
       if (rev !== this.revision) return
       console.warn('enter failed; staying in place', err)
-      if (previous && previous !== 'flight') {
+      if (previous === 'boat') {
+        this.spawn()
+      } else if (previous && previous !== 'flight') {
         this.mode = previous
         this.pos.copy(current)
         this.yaw = previousYaw
@@ -363,6 +384,12 @@ export class Ground {
     this.yaw = this.driving ? 0.949 : 1.16
   }
   drag(dx: number, dy: number) {
+    if (this.boating) {
+      this.boat.look()
+      this.look = Math.atan2(Math.sin(this.look + dx * .005), Math.cos(this.look + dx * .005))
+      this.pitch = bound(this.pitch + dy * .004, -.22, .95)
+      return
+    }
     if (this.flying) {
       this.flight.look()
       this.look += dx * 0.005
@@ -558,6 +585,11 @@ export class Ground {
     }
     const forward = bound(keyDown(p, this, 'KeyW', 'ArrowUp') - keyDown(p, this, 'KeyS', 'ArrowDown') + p.move.z, -1, 1)
     const side = bound(keyDown(p, this, 'KeyD', 'ArrowRight') - keyDown(p, this, 'KeyA', 'ArrowLeft') + p.move.x, -1, 1)
+    if (this.boating) {
+      this.boat.update(dt, forward, side, !!keyDown(p, this, 'Space'), !!keyDown(p, this, 'KeyV'))
+      this.trackVelocity(dt)
+      return
+    }
     const block = this.avenue
     if (block.ready && !this.wasReady) {
       // A spawn may have moved from the door of a car onto a planted curb.

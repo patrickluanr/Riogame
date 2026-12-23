@@ -1,13 +1,14 @@
 import * as T from 'three'
 import earcut from 'earcut'
 import type { City } from './city'
+import { swellGLSL } from './swell'
 import { physical } from './physical'
 import { Batch, type XYZ } from './mesh'
 import { fetchJson } from './data'
 
 type Deck = [rock: number, rings: number[][]]
 type Vessel = [x: number, z: number, kind: number, length: number, bearing: number]
-type Marine = { piers: Deck[]; boats: Vessel[]; buoys: [number, number][] }
+export type Marine = { piers: Deck[]; boats: Vessel[]; buoys: [number, number][] }
 const white = 0xefece1,
   rubber = 0x20232b,
   navy = 0x12283d,
@@ -347,13 +348,19 @@ function level(root: T.Group, x: number, z: number, near: T.Group, far: T.Group,
   lod.addLevel(new T.Group(), range + 8300, 0.035)
   root.add(lod)
 }
-export async function marinas(city: City) {
+export async function marinas(city: City, index?: (data: Marine) => void) {
   // fetchJson carries the shared timeout/retry; a raw fetch here could
   // hang forever on a stalled connection.
   const data = await fetchJson<Marine>('data/marina.json')
+  index?.(data)
   const root = new T.Group()
   root.name = 'Marinas'
   const material = physical(city.shared)
+  // Only near leisure vessels need wave motion. Keep decks, freighters
+  // and far LOD batches on the cheaper static program.
+  const afloat = physical(city.shared)
+  afloat.defines.MOORED = 1
+  afloat.vertexShader = swellGLSL + afloat.vertexShader
   const bins = new Map<string, Sector>()
   const bin = (x: number, z: number) => {
     x = Math.floor(x / 2400) * 2400 + 1200
@@ -418,6 +425,7 @@ export async function marinas(city: City) {
           mesh.setColorAt(i, color)
         }
       })
+      if (kind < 3) copies[0].material = afloat
       near.add(copies[0])
       far.add(copies[1])
     }

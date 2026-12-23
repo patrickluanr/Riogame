@@ -1331,6 +1331,7 @@ uniform sampler2D mirror;
 uniform sampler2D shore;
 uniform mat4 mirrorVP;
 uniform float mirrorReady;
+uniform vec4 skiff;
 uniform float clock;
 void main(){
   vec3 ray=normalize(P-cameraPosition);
@@ -1345,14 +1346,21 @@ void main(){
   vec2 ripples=(n.ga-.5)*.34+(n2.ba-.5)*.64+(n3.rg-.5)*.67;
   // The Atlantic has a longer swell than the sheltered lagoon and bay.
   float oceanExposure=clamp(smoothstep(3400.,5200.,P.z)*smoothstep(24400.,28200.,P.x)+smoothstep(7000.,8400.,P.z),0.,1.);
-  vec2 crest=cos(vec2(dot(P.xz,vec2(.121,.377))+clock*1.96,dot(P.xz,vec2(-.428,.612))+clock*2.62));
-  ripples=ripples*(.68+.43*oceanExposure+.29*weather.z)+crest*vec2(.133,.205)*oceanExposure;
+  vec2 crest=N.xz;
+  ripples*=.68+.43*oceanExposure+.29*weather.z;
   // Fade subpixel capillary waves toward the horizon, retaining long swell.
   float chop=1.-smoothstep(120.,1750.,dist);
   ripples=mix((n.ga-.5)*.39+.21*ripples,ripples,chop);
-  vec3 normal=normalize(vec3(ripples.x*.13,1.,ripples.y*.16));
+  vec2 slope=crest+ripples*vec2(.13,.16);
+  if(dist<135.){
+    vec4 capillary=texture2D(noiseTex,vec2(.119*P.x+.053*P.z,.24*P.z-.038*P.x)+t.yx*3.);
+    slope+=(capillary.ba-.5)*(.074+.035*weather.z)*(1.-smoothstep(25.,135.,dist));
+  }
+  vec3 normal=normalize(vec3(slope.x,1.,slope.y));
   vec3 r=reflect(ray,normal);
-  float fresnel=clamp(1.+dot(ray,normal),0.,1.);fresnel*=fresnel;fresnel*=fresnel;
+  float grazing=clamp(1.+dot(ray,normal),0.,1.);
+  float g2=grazing*grazing;
+  float fresnel=.0204+.9796*g2*g2*grazing;
   // Reflections Off (or a cold capture) uses the existing procedural
   // horizon, keeping water shading intact without sampling a stale FBO.
   vec3 reflected=horizon(r);
@@ -1361,29 +1369,50 @@ void main(){
     vec2 coord=projected.xy/max(.001,projected.w)*.5+.5;
     vec2 frameEdge=min(coord,1.-coord);
     float capture=step(.01,projected.w)*smoothstep(.0,.073,min(frameEdge.x,frameEdge.y));
-    vec3 planar=texture2D(mirror,clamp(coord+ripples*vec2(.021,.091),.003,.997)).rgb;
+    vec3 planar=texture2D(mirror,clamp(coord+slope*vec2(.136,.39),.003,.997)).rgb;
     reflected=mix(reflected,planar,capture);
   }
   float shelf=1.-smoothstep(.0,.43,depth+.04*(n.r-.5));
   // Smaller protected ripples and a greener attenuation in the inner bay.
   float openSea=oceanExposure;
+  // Sunlight through the steep, thin windward faces of the swell.
+  float transmission=smoothstep(.06,.43,P.y)*max(0.,dot(-ray,sunDir));
   vec3 deep=mix(vec3(.032,.237,.282),vec3(.016,.214,.353),openSea);
   vec3 shallows=mix(vec3(.107,.474,.438),vec3(.064,.587,.567),openSea);
   vec3 base=mix(deep,shallows,shelf);
   base=mix(base,vec3(.148,.254,.291),weather.x*.67);
+  base+=vec3(.04,.28,.22)*transmission*(1.-weather.x);
+  base+=vec3(.016,.054,.046)*P.y;
   base+=vec3(.031,.102,.118)*((n.r-.5)+ripples.r*.74)*(1.-smoothstep(6500.,22500.,dist));
   float sun=max(dot(r,sunDir),0.);
   vec3 lights=vec3(1.,.89,.63)*day*(.10*pow(sun,21.)+1.4*pow(sun,340.)+1.6*chop*pow(sun,1100.));
   float shadow=occult(P,vec3(.0,1.,.0));
   float foam=(1.-smoothstep(.025,.086,depth))*smoothstep(.29,.68,n2.a+n3.a*.20);
+  foam+=smoothstep(.38,.68,P.y+.48*length(crest))*smoothstep(.29,.69,n3.g+.13*n2.a);
   float wave=depth*39.+clock*1.13+(n2.g-.5)*2.12;
   float breaker=smoothstep(.81,.995,sin(wave))*(1.-smoothstep(.06,.29,depth));
   foam+=breaker*openSea*smoothstep(.125,.73,n3.b)*.84;
-  float speck=clamp(.35+n3.a*.62+abs(ripples.y)*.54,0.,1.);float speck2=speck*speck;float speck4=speck2*speck2;speck*=speck4*speck4*speck2;
-  lights+=vec3(.4,.64,.72)*speck*1.3*day;
-  base=mix(base,vec3(.836,.948,.901),foam*.9*(1.-smoothstep(6500.,19500.,dist)));
+  // Break up the glitter path. Away from the sun only whitecaps shine.
+  float glitter=smoothstep(.56,.88,n3.a+abs(slope.y)*.46);
+  lights+=vec3(1.,.93,.79)*glitter*day*pow(sun,37.)*1.65;
+  vec2 rel=P.xz-skiff.xy;
+  if(skiff.w>.5&&dot(rel,rel)<100.){
+    vec2 side=vec2(cos(skiff.z),sin(skiff.z));
+    vec2 local=vec2(abs(dot(rel,side)),dot(rel,vec2(-side.y,side.x)));
+    float power=smoothstep(1.4,19.,skiff.w);
+    float width=1.36-.39*max(0.,-local.y-1.1);
+    float contact=length(max(vec2(local.x-width,abs(local.y)-3.44),0.));
+    base*=.53+.47*smoothstep(.0,1.39,contact);
+    float flow=smoothstep(-3.7,-1.,local.y)*(1.-smoothstep(2.3,5.1,local.y));
+    float bow=1.-smoothstep(.07,.77,abs(local.x-width-.23-.16*local.y));
+    float jets=(1.-smoothstep(.09,.71,abs(local.x-.43)))*smoothstep(3.,4.,local.y)*(1.-smoothstep(5.,8.8,local.y));
+    foam+=power*(bow*flow+jets)*(.36+1.36*n3.b);
+  }
+  base=mix(base,vec3(.836,.948,.901),min(1.,foam*.9)*(1.-smoothstep(6500.,19500.,dist)));
   base*=mix(.68,1.,shadow)*(.25+.75*day);
-  vec3 col=mix(base,reflected,.114+.71*fresnel);
+  // Diffuse sky return on the wave faces, independent of planar capture.
+  base+=day*vec3(.08,.134,.143)*clamp(dot(slope,vec2(.81,.59))+.19,0.,.56);
+  vec3 col=mix(base,reflected,(.069+.87*fresnel)*(1.-.69*clamp(foam,0.,1.)));
   col+=lights*shadow*(1.-weather.x*.94)*(1.-smoothstep(4800.,21000.,dist));
   gl_FragColor=vec4(aerial(col),1.);
 }`

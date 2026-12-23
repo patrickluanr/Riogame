@@ -23,6 +23,20 @@ void main(){
     world=instanceMatrix*world;
   #endif
   world=modelMatrix*world;
+  #if defined(MOORED) && defined(USE_INSTANCING)
+    // Use one tangent plane per anchor. All vertices rotate together,
+    // including the mast. Ease back to the static pose beyond the swell.
+    vec3 center=(modelMatrix*instanceMatrix[3]).xyz;
+    float radius=length(center.xz-cameraPosition.xz);
+    if(radius<155.){
+      vec3 wave=swell(center.xz)*(1.-smoothstep(41.,155.,radius));
+      vec3 n=normalize(vec3(-wave.y*.54,1.,-wave.z*.54));
+      vec3 axis=vec3(n.z,0.,-n.x);
+      vec3 turn=cross(axis,world.xyz-center);
+      world.xyz+=turn+cross(axis,turn)/(1.+n.y);
+      world.y+=wave.x;
+    }
+  #endif
   #ifdef PAVEMENT
   stopAhead=stopDistances*.01;
   #else
