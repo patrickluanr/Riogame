@@ -153,6 +153,9 @@ presence/no-stale, not duplicate-freedom — see above).
 | `lojas.ts` | Shop records: brand colours from names, storefront interior category selection. |
 | `main.ts` | Boot: start lazy `ui.ts`/`game.ts` imports in parallel with World construction/init, expose `window.world` immediately (`window.rio`/UI attach when chunks land), fade loading card, register the service worker (production only). |
 | `maracana.ts` | Modelled Maracanã stadium geometry and fitted pitch frame constants. |
+| `speedboat.ts` | Player runabout, helm and chase cameras, spray particles and wake history. |
+| `hydrodynamics.ts` | Four-point buoyancy, thrust, drift, bank, land and marine collisions. |
+| `swell.ts` | Shared CPU and vertex wave model and camera-centred water grid. |
 | `marina.ts` | Waterfront piers/breakwaters/boats/buoys from `marina.json`. |
 | `mesh.ts` | `Batch` geometry builder (position/tint/uv/fx) and `attach()` for packet draw ranges. |
 | `navigation.ts` | Pilot: camera rig, destinations/fast-travel views, pause and mode transitions. |

@@ -149,6 +149,9 @@ tileColor/streets/atlas` in City).
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |
 | `haze` | float | Aerial density multiplier per weather preset. |
 | `weather` | vec3 | Climate vector from `climates`: x=overcast, y=wetness, z=rainfall (streaks/ripples). |
+| `MOORED` | define | Near instanced pleasure craft rotate about their anchor using the local wave gradient. |
+| `swellTime` | float | Simulation seconds shared by hull, wake, spray and sea vertices. Retained frames preserve the last displaced depth. |
+| `skiff` | vec4 | Player boat XZ, yaw and absolute speed plus one. W is zero when inactive. |
 | `clock`, `skySeconds` | float | Frame time for flags and rain, and throttled sky drift time. |
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
 | `skyTex` + material maps | sampler2D | From `surfaces()`: sky, asphalt, paving, wall, tiles, brick, terracotta, rock, sand, grass, bark, shop signage. |

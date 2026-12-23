@@ -1143,3 +1143,32 @@ details[open] summary {
   .video-render-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
   .video-render-grid .video-field { border-top: 0; }
 }
+
+.boating #walk { display: none; }
+.launch-label { margin: 12px 0 0; }
+.launches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+.launches button {
+  min-height: 42px;
+  padding: 0 3px;
+  background: #ffffff13;
+  font-size: clamp(11px, 2.6vw, 14px);
+  touch-action: manipulation;
+}
+.launches svg { width: 16px; height: 16px; }
+.launches button:hover { background: #ffffff28; }
+
+/* Keep the map clear of the mode buttons on narrow phones. The plane
+   and the three launch choices are also available in the pause menu. */
+@media (max-width: 390px) and (pointer: coarse) {
+  #hud:not(.flying) nav #flight { display: none; }
+  #hud.flying nav #boat { display: none; }
+  #hud nav button { width: clamp(38px, 11vw, 44px); }
+}
+@media (max-width: 330px) and (pointer: coarse) {
+  #hud #mini { width: 106px; }
+}

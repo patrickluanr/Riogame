@@ -1008,7 +1008,7 @@ export class FlightAudio extends AudioEngine {
       tc = 0.06
     const flying = active && state !== 'crashed' && state !== 'ditched'
     const rpm = engineRpm(throttle, flying)
-    const fire = firingFrequency(rpm)
+    const fire = firingFrequency(rpm) * (state === 'boat' ? 1.42 : 1)
     const sent = this.sent
     if (Math.abs(fire - sent.fire) > 0.25) {
       sent.fire = fire

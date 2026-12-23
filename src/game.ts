@@ -37,7 +37,7 @@ export function game(world: World) {
         yaw: ground.yaw,
         speed: ground.speed,
         gear: ground.gear,
-        camera: ground.flying
+        camera: ground.boating ? (ground.boat.helm ? 'helm' : 'chase') : ground.flying
           ? ground.flight.view
           : ground.driving
             ? ground.hood
@@ -45,6 +45,7 @@ export function game(world: World) {
               : 'chase'
             : ground.mode || 'loading',
         street: ground.street,
+        boat: ground.boating ? { roll: ground.boat.hull.roll, pitch: ground.boat.hull.pitch, drift: ground.boat.hull.drift } : undefined,
         flight: ground.flying
           ? {
               state: ground.flight.state,
@@ -58,10 +59,10 @@ export function game(world: World) {
               warning: ground.flight.warning,
             }
           : undefined,
-        loaded: ground.flying ? world.city.ready : local(x, z),
+        loaded: ground.flying || ground.boating ? world.city.ready : local(x, z),
       }
     },
-    async enter(mode: 'walk' | 'drive' | 'flight', latitude?: number, longitude?: number) {
+    async enter(mode: 'walk' | 'drive' | 'flight' | 'boat', latitude?: number, longitude?: number) {
       if (
         (latitude !== undefined || longitude !== undefined) &&
         !(Number.isFinite(latitude) && Number.isFinite(longitude))

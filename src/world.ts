@@ -18,6 +18,7 @@ import { InstanceVisibility } from './instances'
 import { StreetLight, rain, climates, type Weather } from './environment'
 import { Pedestrians } from './pedestrians'
 import { Breakables } from './breakables'
+import { seaVertex, waterGrid } from './swell'
 import { marinas } from './marina'
 import { trimRanges, Visibility } from './visibility'
 import { Forest } from './trees'
@@ -73,6 +74,8 @@ export class World {
     warmth: { value: 0 },
     haze: { value: 1 },
     clock: { value: 0 },
+    swellTime: { value: 0 },
+    skiff: { value: new T.Vector4() },
     skySeconds: { value: 0 },
     noiseTex: { value: noiseMap() },
     leaves: { value: leafMap() },
@@ -453,12 +456,12 @@ export class World {
     this.sky.renderOrder = 5
     this.sky.frustumCulled = false
     const seaMat = new T.ShaderMaterial({
-      vertexShader: vertex,
+      vertexShader: seaVertex,
       fragmentShader: ocean,
       uniforms: this.uniforms,
     })
-    this.sea = new T.Mesh(new T.PlaneGeometry(310000, 310000, 144, 144), seaMat)
-    this.sea.rotation.x = -Math.PI / 2
+    this.sea = new T.Mesh(waterGrid(), seaMat)
+    this.sea.frustumCulled = false
     this.sea.renderOrder = 3
     this.waterOnly.add(this.sea.clone())
     this.scene.add(this.city.root, this.sky, this.sea)
@@ -591,6 +594,7 @@ export class World {
       tex.minFilter = T.LinearMipmapLinearFilter
       tex.generateMipmaps = true
       tex.needsUpdate = true
+      this.pilot.ground.boat.channel.shore = red
       this.uniforms.shore.value = tex
       this.dirty = true
     } catch (err) {
@@ -909,6 +913,10 @@ export class World {
     const site = entries.find(([slug]) => start === slug)
     if (site)
       await this.pilot.ground.enter('walk', { ...this.pilot.view, x: site[2], z: site[3] }, site[4], site[5])
+    else if (start === 'boat' || start === 'atlantic' || start === 'lagoon') {
+      this.pilot.ground.boat.launch = start === 'atlantic' ? 1 : start === 'lagoon' ? 2 : 0
+      await this.pilot.ground.enter('boat')
+    }
     else if (start === 'flight') await this.pilot.ground.enter('flight')
     else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
@@ -918,7 +926,7 @@ export class World {
     this.landmarks = waterfront(this.city.root, physical(this.uniforms, false, true), await models)
     this.city.blocks.add(stadium(this.pilot.ground.avenue.material))
     this.loadLater('details', () => details(this.city))
-    this.loadLater('marinas', () => marinas(this.city))
+    this.loadLater('marinas', () => marinas(this.city, (data) => this.pilot.ground.boat.channel.index(data)))
     this.pilot.update(0.016, performance.now())
     this.city.refresh(this.camera)
     this.city.stream()
@@ -981,6 +989,9 @@ export class World {
     )
     const aircraft = this.pilot.ground.flight.model?.plane
     if (aircraft?.visible) animated.push(aircraft)
+    const boat = this.pilot.ground.boat
+    if (boat.mesh?.visible) animated.push(boat.mesh)
+    if (boat.wake?.mesh.visible) animated.push(boat.wake.mesh)
     animated.forEach((obj) => (obj.visible = false))
     for (const obj of trees.children)
       if (obj instanceof T.InstancedMesh && obj.material === nursery.mat) obj.material = nursery.shadow
@@ -1041,7 +1052,7 @@ export class World {
     // The street surface, player and people are entirely above the water
     // plane and occluded from below by terrain. Keep boats and coastline.
     const av = this.pilot.ground.avenue
-    const hide = [
+    const hide: T.Object3D[] = [
       av.root,
       av.cityDetail,
       av.trees,
@@ -1050,6 +1061,8 @@ export class World {
       this.pilot.ground.car.group,
       this.lighting.lamps,
     ].filter((o) => o.visible)
+    const trail = this.pilot.ground.boat.wake?.mesh
+    if (trail?.visible) hide.push(trail)
     hide.forEach((o) => (o.visible = false))
     this.cullBounds(b)
     this.gpuBegin('mirror')
@@ -1291,6 +1304,9 @@ export class World {
     const frameStart = this.perfEnabled ? performance.now() : 0
     const dt = clamp((now - this.last) * 0.001, 0.001, 0.1)
     this.last = now
+    // Only advance the displaced surface on full frames. A retained
+    // water-only pass must test against the exact same wave depth.
+    if (!this.pilot.paused && this.pilot.ground.boating) this.uniforms.swellTime.value += dt
     this.pilot.update(dt, now)
     this.mark('pilot', frameStart)
     if (this.pilot.paused && this.frames) {
@@ -1331,6 +1347,7 @@ export class World {
       this.redraw = true
     }
     const car = ground.car.group
+    this.uniforms.skiff.value.set(ground.pos.x, ground.pos.z, ground.yaw, ground.boating ? 1 + Math.abs(ground.speed) : 0)
     this.uniforms.autoBody.value.set(
       car.position.x,
       car.position.z,
@@ -1392,7 +1409,7 @@ export class World {
           sharedAudio.updateAmbient({
             active: !!ground.mode && !ground.flying, hour: this.time, rain: this.rainAmount,
             traffic: clamp(ground.avenue.traffic.agents.length / 16, 0, 1),
-            waterfront: ground.avenue.coastal ? 0.8 : 0.1, crowd: this.crowdDensity,
+            waterfront: ground.boating || ground.avenue.coastal ? 0.8 : 0.1, crowd: this.crowdDensity,
           })
         }
         // Traffic pass-by whoosh: nearest fast agent closing on the
@@ -1517,7 +1534,7 @@ export class World {
       mirror,
       // Reflection cadence by tier, scaling the historical intervals.
       mirrorInterval:
-        (ground.flying || !ground.mode ? 160 : ground.avenue.coastal ? 650 : 5500) *
+        (ground.boating ? 85 : ground.flying || !ground.mode ? 160 : ground.avenue.coastal ? 650 : 5500) *
         (this.reflectionQuality === 'medium' ? 1.8 : 1),
       wet,
       // Wet capture uses the slow cadence below High.
@@ -1527,6 +1544,7 @@ export class World {
     // even on the first frame after a pause or a jump.
     if (now * .001 - env.skySeconds.value > (this.slow ? .6 : .125)) this.redraw = true
     if (passes || change || this.redraw) {
+      if (!ground.boating) env.swellTime.value += Math.min(.15, now*.001-env.skySeconds.value)
       const seconds = now * .001
       env.skySeconds.value = env.clock.value = seconds
       env.skyMotion.value.x = .32 * Math.sin(seconds * .0015)

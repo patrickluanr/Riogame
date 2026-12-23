@@ -183,6 +183,7 @@ export const destinations: Place[] = [
 ]
 const actions = new Set([
   'KeyP',
+  'KeyB',
   'KeyW',
   'KeyA',
   'KeyS',
@@ -268,10 +269,12 @@ export class Pilot {
       if (e.repeat) return
       this.pressed.add(e.code)
       if (e.code === 'Escape') this.menu()
+      else if (e.code === 'KeyB' && this.city.ready && this.ground.mode)
+        void this.ground.enter(this.ground.boating ? 'drive' : 'boat')
       else if (e.code === 'KeyP' && this.city.ready && this.ground.mode)
         void this.ground.enter(this.ground.flying ? 'drive' : 'flight')
       else if (e.code === 'KeyF') this.swap()
-      else if (e.code === 'KeyC' && (this.ground.driving || this.ground.flying)) this.ground.toggleCamera()
+      else if (e.code === 'KeyC' && (this.ground.driving || this.ground.flying || this.ground.boating)) this.ground.toggleCamera()
       else if (e.code === 'KeyR') this.recover()
     })
     window.addEventListener('keyup', (e) => this.pressed.delete(e.code))
@@ -282,12 +285,13 @@ export class Pilot {
   }
   swap() {
     const g = this.ground
-    if (g.flying) void g.enter('drive')
+    if (g.flying || g.boating) void g.enter('drive')
     else if (g.mode && g.avenue.ready) void g.enter(g.driving ? 'walk' : 'drive')
   }
   recover() {
     const g = this.ground
-    if (g.mode) void g.enter(g.mode, { ...this.view, x: g.pos.x, z: g.pos.z })
+    if (g.boating) void g.enter('boat')
+    else if (g.mode) void g.enter(g.mode, { ...this.view, x: g.pos.x, z: g.pos.z })
   }
   cancel() {
     this.padKeys.clear()
@@ -310,7 +314,7 @@ export class Pilot {
       if (tap(9)) this.menu()
       if (!this.paused) {
         if (tap(3)) this.swap()
-        if (tap(1) && (g.driving || g.flying)) g.toggleCamera()
+        if (tap(1) && (g.driving || g.flying || g.boating)) g.toggleCamera()
         if (tap(8)) this.recover()
       }
       this.buttons.clear()
@@ -328,7 +332,7 @@ export class Pilot {
       }
       this.move.x = axis(0)
       this.move.y = g.flying ? trigger(7) - trigger(6) : 0
-      this.move.z = g.driving ? trigger(7) - trigger(6) : -axis(1)
+      this.move.z = g.driving || g.boating ? trigger(7) - trigger(6) : -axis(1)
       if (!this.paused && (axis(2) || axis(3))) g.drag(590 * dt * axis(2), 480 * dt * axis(3))
       for (const [i, code] of padKeys)
         if (down(i)) this.padKeys.add(code)

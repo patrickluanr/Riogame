@@ -306,3 +306,47 @@ av.roads = { nearest: async () => undefined }
 await g.enter('drive')
 assert(!model.visible && g.driving && g.car.group.visible && g.pos.y === 0)
 console.log('Cessna GTA flight: pitch, energy, stall, landing, crash, ditch, turnback and exit OK')
+
+// Marine mode transitions and wake geometry.
+{
+  const shared = { swellTime: { value: 0 }, weather: { value: new T.Vector3() } }
+  const city = { root: new T.Group(), ground: () => 0, shared }
+  const av = {
+    city,
+    traffic: {},
+    reset() {},
+    material: new T.MeshBasicMaterial(),
+    roads: { nearest: async () => undefined },
+  }
+  const p = {
+    camera: new T.PerspectiveCamera(),
+    move: new T.Vector3(),
+    cancel() {},
+    pressed: new Set(),
+    padKeys: new Set(),
+    view: {},
+  }
+  const g = new Ground(p, av)
+  await g.enter('boat')
+  g.keys.add('KeyW')
+  for (let i = 0; i < 100; i++) {
+    shared.swellTime.value += 1 / 60
+    g.update(1 / 60, (i * 1000) / 60)
+  }
+  assert(g.speed > 5 && g.boat.wake.mesh.visible)
+  assert(g.boat.mesh.geometry.attributes.position.array.every(Number.isFinite))
+  g.toggleCamera()
+  g.update(1 / 60, 1700)
+  assert(g.boat.helm && p.camera.matrixWorld.elements.every(Number.isFinite))
+  const mesh = g.boat.mesh
+  await g.enter('drive')
+  assert(!mesh.visible && !g.boat.wake.mesh.visible)
+  await g.enter('boat')
+  assert.equal(g.boat.mesh, mesh)
+  assert(!g.boat.wake.mesh.visible)
+  await g.enter('boat', { x: 23340, z: 5300 }, 1.14)
+  assert.equal(g.boat.launch, 2)
+  assert.equal(g.yaw, 1.14)
+  assert(g.pos.x === 23340 && g.pos.z === 5300)
+  console.log('Boat controls, wake, helm, vehicle transitions and lagoon restore OK')
+}

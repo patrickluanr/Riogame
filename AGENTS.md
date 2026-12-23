@@ -93,6 +93,9 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   cone/fence/newspaper-box kinds exist in math but have no placed data),
   `src/breakableMath.ts` (pure impact thresholds, topple curve, spark/
   debris parameters), `src/roof.ts` (hip-roof decisions).
+- Water: `src/speedboat.ts` (hull, cameras, foam and spray),
+  `src/hydrodynamics.ts` (motion and coastal collision),
+  `src/swell.ts` (wave coefficients and displaced sea grid).
 - Flight: `src/flight.ts` (Cessna 172 model, landing/crash states, cameras),
   `src/audio.ts` (synthesized shared audio: flight + ambient/footsteps/horns/barks, no assets).
 - Rendering core: `src/shaders.ts` (atmosphere/sky/earth/facade/ocean GLSL),
