@@ -201,7 +201,9 @@ const fragmentShader =
       base*=.69+.31*smoothstep(.0,.74,dim.z);
     }
     float shadow=occult(P,norm);
-    vec3 color=lit(base,norm,shadow);
+    float wood=dim.x>.5?0.:.85*(1.-smoothstep(32.,110.,length(P-cameraPosition)));
+    vec2 ra=surfaceDetail(vec4(st*vec2(1.27,.48),BARK,wood),norm);
+    vec3 color=materialLight(base,norm,shadow,radialLight(P),ra.x-.19*weather.y,0.,wood)*mix(1.,ra.y,.55);
     if(dim.x>.5){
       vec3 view=normalize(cameraPosition-P);
       float back=pow(max(.0,dot(-view,sunDir)),3.);

@@ -287,7 +287,7 @@ mediump float cloudShadow(){
   mediump float cover=smoothstep(.545-.22*weather.x,.741-.17*weather.x,textureLod(noiseTex,cloudUV(P,sunDir),.6).r);
   return 1.-.46*cover*fade;
 }
-mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux){
+mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux,out highp float sun){
   mediump vec3 sd=vec3(sunDir);
   mediump float facing=clamp(.5+.5*normal.y,.0,1.);
   mediump float wall=1.-abs(normal.y);
@@ -300,7 +300,11 @@ mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float sh
   indirect+=wall*day*(vec3(.065,.057,.039)+vec3(.073,.042,.018)*canyon*(1.-weather.x));
   mediump float wrap=clamp((dot(normal,sd)+.058)/1.058,.0,1.);
   mediump vec3 light=indirect;
-  if(beamColor.r*wrap*shadow>.001)light+=beamColor*wrap*shadow*cloudShadow();
+  sun=0.;
+  if(beamColor.r*wrap*shadow>.001){
+    sun=shadow*cloudShadow();
+    light+=beamColor*wrap*sun;
+  }
   highp vec3 localDelta=P-cameraPosition;
   if(streetUV.z>.1&&dot(localDelta,localDelta)<83521.){
     light*=(1.-lux.b*mix(.42,.53,day*(1.-weather.x*.5))*ground);
@@ -315,8 +319,68 @@ mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float sh
   }
   return base*light;
 }
+// Poly Haven tangent XY, perceptual roughness, cavity AO. The tile order
+// matches scripts/surface_maps.py. Evaluate gradients before wrapping UVs.
+uniform sampler2D surfaceAtlas;
+const float TAR=0., PAVER=1., PLASTER=2., BRICK=3., TILE=4., CLAY=5.;
+const float STONE=6., SAND=7., TURF=8., BARK=9.;
+vec2 surfaceDetail(vec4 mapping,inout vec3 n){
+  vec2 uv=mapping.xy;
+  vec2 dx=dFdx(uv),dy=dFdy(uv);
+  vec3 px=dFdx(P-cameraPosition),py=dFdy(P-cameraPosition);
+  float footprint=max(dot(dx,dx),dot(dy,dy))*495616.;
+  // Stop before mip footprints can extend beyond the 32 texel border.
+  float weight=mapping.w*(1.-smoothstep(144.,900.,footprint));
+  if(weight<=.001)return vec2(.76,1.);
+  vec2 cell=vec2(mod(mapping.z,5.),floor(mapping.z*.2));
+  vec2 coord=(cell*768.+32.+704.*fract(uv))/vec2(3840.,1536.);
+  vec4 data=textureLod(surfaceAtlas,coord,.5*log2(max(1.,footprint)));
+  // Cotangent frame handles sloping terrain, rotated roofs and mirrored UVs.
+  vec3 a=cross(py,n),b=cross(n,px);
+  vec3 t=a*dx.x+b*dy.x,bt=a*dx.y+b*dy.y;
+  float scale=inversesqrt(max(1.e-20,max(dot(t,t),dot(bt,bt))));
+  vec2 xy=(data.rg*2.-1.)*weight;
+  n=normalize(n*sqrt(max(.12,1.-dot(xy,xy)))+(t*xy.x+bt*xy.y)*scale);
+  return mix(vec2(.76,1.),data.ba,weight);
+}
+// GGX with height-correlated Smith visibility. The existing light rig and
+// albedo are display-referred, so combine reflected energies in gamma-2 linear space.
+vec3 materialLight(vec3 base,vec3 n,float shadow,vec4 lux,float rough,float metal,float amount){
+  float sun;
+  vec3 diffuse=surfaceLight(base,n,shadow,lux,sun);
+  if(amount<.001)return diffuse;
+  vec3 v=normalize(cameraPosition-P);
+  float nv=clamp(dot(n,v),.035,1.);
+  float nl=max(dot(n,sunDir),0.);
+  float r=clamp(rough,.15,.98);
+  vec3 f0=mix(vec3(.04),clamp(base*base,.0,1.),metal);
+  vec3 reflected=vec3(0.);
+  if(sun*nl>.001){
+    vec3 h=normalize(sunDir+v+vec3(.00001));
+    float nh=clamp(dot(n,h),0.,1.);
+    float a2=r*r*r*r;
+    float den=1.+nh*nh*(a2-1.);
+    float vis=.5/max(.0001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
+    vec3 f=f0+(1.-f0)*pow(clamp(1.-dot(v,h),0.,1.),5.);
+    vec3 key=beamColor*sun;
+    reflected=key*key*f*(nl*a2*vis/(den*den));
+    reflected/=1.+reflected;
+  }
+  // Lamp pools have no directional data. Use their local colour as a
+  // broad reflection, modulated by the perturbed normal and surface finish.
+  if(day<.95&&streetUV.z>.1){
+    vec3 pool=lampColor(lux.rgb)*afterDark();
+    reflected+=pool*pool*f0*(.2+.8*max(0.,n.y))*(1.-.82*r);
+  }
+  vec3 env=mix(groundFill,skyFill,smoothstep(-.42,.6,reflect(-v,n).y));
+  vec3 grazing=f0+(max(vec3(1.-r),f0)-f0)*pow(1.-nv,5.);
+  reflected+=env*env*grazing*(1.-.74*r)*(1.-.63*lux.a);
+  vec3 energy=diffuse*diffuse*(1.-metal)*(1.-f0)+reflected;
+  return mix(diffuse,sqrt(max(energy,vec3(0.))),clamp(amount,0.,1.));
+}
 mediump vec3 lit(mediump vec3 base,mediump vec3 normal,mediump float shadow){
-  return surfaceLight(base,normal,shadow,radialLight(P));
+  float sun;
+  return surfaceLight(base,normal,shadow,radialLight(P),sun);
 }`
 export const sky =
   atmosphere +
@@ -396,9 +460,7 @@ export const earth =
   /*glsl*/ `
 uniform sampler2D atlas;
 uniform sampler2D cliffMap;
-uniform sampler2D rock_n;
 uniform sampler2D sand;
-uniform sampler2D sand_n;
 uniform sampler2D grass;
 uniform sampler2D paving;
 uniform sampler2D cutMap;
@@ -553,9 +615,7 @@ void main(){
   if(nearFade>0.){
     if(rock>.001){
     vec3 crag=texture2D(cliffMap,cliff*4.).rgb;
-    vec3 pores=texture2D(rock_n,cliff*5.).rgb-.5;
     a*=mix(vec3(1.),.62+crag*1.8,rock*nearFade);
-    norm=normalize(norm+pores*rock*nearFade*.64);
     }
     float groundDetail=1.-smoothstep(70.,460.,camDist);
     if(groundDetail>0.){
@@ -567,13 +627,15 @@ void main(){
       floorColor*=1.-weather.y*(.24-.11*micro.g);
       if(beach>.001){
       vec3 beachSand=texture2D(sand,tex).rgb;
-      vec2 sandNormal=texture2D(sand_n,tex).rg-.5;
       floorColor=mix(floorColor,beachSand*vec3(1.77,1.77,1.80),beach);
-      norm=normalize(norm+vec3(sandNormal.x,0.,sandNormal.y)*beach*.46);
       }
       a=mix(a,floorColor,groundDetail*(1.-rock)*.91);
     }
   }
+  vec4 detail=vec4(P.xz*.27,PAVER,.82);
+  if(green>.5)detail=vec4(P.xz*.1566,TURF,.68);
+  if(beach>.5)detail=vec4(P.xz*.27,SAND,.62);
+  if(rock>.5)detail=vec4(cliff*4.,STONE,.84);
   float route=0.;
   if(roads>.5 && showRoads>.5){
     route=texture2D(streets,uv).r;
@@ -600,9 +662,14 @@ void main(){
     float band=1.-smoothstep(.08,.165,min(abs(ring-10.48),abs(ring-13.17)));
     vec3 stone=vec3(.822,.796,.735)*(.77+.4*texture2D(paving,q*.21).g);
     stone*=1.-.29*smoothstep(.483,.499,max(seam.x,seam.y))*(1.-smoothstep(15.,80.,camDist));
+    if(mask>.5)detail=vec4(q*.21,PAVER,.72);
     a=mix(a,stone*(1.-.56*band)*(1.-.21*weather.y),mask);
   }
-  vec3 result=lit(a,norm,occult(P,norm));
+  float fadePBR=1.-smoothstep(100.,420.,camDist);
+  detail.w*=fadePBR;
+  float groundShadow=occult(P,norm);
+  vec2 ra=surfaceDetail(detail,norm);
+  vec3 result=materialLight(a,norm,groundShadow,radialLight(P),ra.x-.36*weather.y,0.,fadePBR)*mix(1.,ra.y,.54);
   result+=vec3(.99,.58,.245)*route*.67*(1.-day);
   gl_FragColor=vec4(aerial(result),1.);
 }`
@@ -619,7 +686,6 @@ uniform sampler2D wall;
 uniform sampler2D tiles;
 uniform sampler2D brick;
 uniform sampler2D terracotta;
-uniform sampler2D wall_n;
 float hash(vec2 x){vec3 p=fract(x.xyx*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 uniform sampler2D apartments;
 uniform sampler2D shopRooms;
@@ -809,18 +875,23 @@ void main(){
   float dist=length(cameraPosition-P);
   float close=1.-smoothstep(150.,800.,dist);
   vec3 color;
+  vec4 concreteMap=vec4(0.);
     color=kind>7.5?vec3(.22,.42,.49):kind>6.5?vec3(.16):kind>5.5?vec3(.94,.94,.88):vec3(.60,.605,.585);
     if(kind<5.51 && close>.0){
       // Formwork seams, aggregate, rain streaks and salt deposits on viaducts.
       vec2 plane=abs(norm.y)>.68?P.xz:vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
       vec2 joints=abs(fract(plane/vec2(2.44,1.22))-.5);
+      concreteMap=vec4(plane*.35,PLASTER,.84*(1.-smoothstep(85.,245.,dist)));
       vec3 concrete=texture2D(wall,plane*.35).rgb;
       float weep=texture2D(noiseTex,plane*vec2(.31,.021)).r;
       float seam=1.-smoothstep(.002,.01+min(.1,dist*.00023),min(joints.x,joints.y));
       color*=mix(vec3(1.),(.64+.72*concrete)*(.9+.23*weep)*(1.-.16*seam),close);
       color*=1.-.247*(1.-smoothstep(.1,2.4,P.y));
     }
-  gl_FragColor=vec4(aerial(lit(color,norm,occult(P,norm))),1.);
+  float bridgeShadow=occult(P,norm);
+  vec2 ra=surfaceDetail(concreteMap,norm);
+  color=materialLight(color,norm,bridgeShadow,radialLight(P),ra.x-.28*weather.y,0.,concreteMap.w);
+  gl_FragColor=vec4(aerial(color*mix(1.,ra.y,.6)),1.);
   #else
   float v=variant;
   float style=floor(v*11.);
@@ -905,6 +976,8 @@ void main(){
     }
   }
   float shadow=occult(P,norm);
+  vec4 mapping=vec4(0.);
+  float metalness=0.;
   float glow=0.;
   vec3 transmitted=vec3(0.);
   if(abs(norm.y)>.72){
@@ -920,6 +993,8 @@ void main(){
     color=roof*(.816+.346*dirt);
     if(close>0.){
       vec2 uv=roofGrid*(clay?.293:.19);
+      mapping=vec4(uv,clay?CLAY:PLASTER,metal?.24:.94);
+      metalness=metal?.56:0.;
       vec3 grain=clay?texture2D(terracotta,uv).rgb:texture2D(wall,uv).rgb;
       float runoff=texture2D(noiseTex,roofGrid*vec2(.21,.062)).b;
       vec2 st=roofGrid*vec2(metal?2.3:.292,.24);
@@ -1231,16 +1306,18 @@ void main(){
       reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
       float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*day*(1.-weather.x);
       }
-      if(glassAmount<.999&&dist<250.){
-      vec3 fibres=texture2D(wall_n,wallUV).rgb-.5;
-      norm=normalize(norm+fibres*.35*(1.-smoothstep(140.,250.,dist))*(1.-glassAmount));
-      }
+      bool masonry=style==0.&&h<18.&&!laje&&!shed&&!ceramic;
+      mapping=vec4(wallUV*(masonry?.7:1.),ceramic?TILE:masonry?BRICK:PLASTER,.92*(1.-glassAmount));
     }
   }
   vec4 lightField=radialLight(P);
   // Suppress ground-level contact shading on roofs and higher floors.
   lightField.ba*=1.-smoothstep(2.,11.,dim.y);
-  color=surfaceLight(color,norm,shadow,lightField);
+  float detailFade=1.-smoothstep(115.,345.,dist);
+  mapping.w*=detailFade;
+  vec2 ra=surfaceDetail(mapping,norm);
+  float finish=mix(ra.x,.39,metalness*1.65)-weather.y*(abs(norm.y)>.72?.38:.16);
+  color=materialLight(color,norm,shadow,lightField,finish,metalness,max(mapping.w,metalness*detailFade))*mix(1.,ra.y,.63);
   color+=vec3(.055,.053,.047)*day*smoothstep(.0,12.,h)*(1.-lightField.a);
   color+=(reflections*day+transmitted)*glassAmount;
   color+=glow*mix(vec3(1.34,.845,.465),vec3(.848,.984,1.122),step(.72,materialSeed));

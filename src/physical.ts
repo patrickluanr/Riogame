@@ -68,9 +68,7 @@ uniform sampler2D shopRooms;
 uniform sampler2D shopAlt;
 uniform sampler2D shopSpecialists;
 uniform sampler2D asphalt;
-uniform sampler2D asphalt_n;
 uniform sampler2D paving;
-uniform sampler2D paving_n;
 uniform sampler2D bark;
 uniform sampler2D tiles;
 uniform sampler2D streetAtlas;
@@ -94,6 +92,8 @@ void main(){
   float emit=0.;
   float ao=1.;
   float roughness=.62;
+  vec4 mapping=vec4(0.);
+  float metalness=0.;
   #ifdef PAVEMENT
   float wet=tag.x<0.?0.:weather.y;
   {
@@ -101,19 +101,15 @@ void main(){
     if(k<12.5){
       vec2 p=P.xz*.168;
       vec3 textureColor=texture2D(asphalt,p).rgb;
-      // Normal-map bump only perturbs norm; past ~140 m its mip chain has
-      // averaged to the flat .5 centre, so skip the fetch there.
-      vec3 bump=d<140.?texture2D(asphalt_n,p).rgb:vec3(.5);
+      mapping=vec4(p,TAR,.78);
       if(d<80.){
         float fade=1.-smoothstep(26.,80.,d);
         vec2 secondary=mat2(.8,.6,-.6,.8)*p*2.27;
         vec3 pebbles=texture2D(asphalt,secondary).rgb;
         textureColor=mix(textureColor,pebbles,.28*fade);
-        bump.rg+=.32*fade*(texture2D(asphalt_n,secondary).rg-.5);
       }
 
       vec4 tar=texture2D(noiseTex,P.xz*.071);
-      norm=normalize(norm+vec3(bump.r-.5,0.,bump.g-.5)*.75);
       float w=max(.01,abs(tag.y));
       float span=max(1.,floor(k==12.?1.:paint.r*10.+.5));
       float mid=st.x;
@@ -136,11 +132,13 @@ void main(){
         col*=1.-.19*(1.-smoothstep(.002,.005+aa*.07,joint))*smoothstep(.12,.78,tar.a);
         float finish=floor(fract(k)*16.+.5);
         if(finish>3.5){
+          mapping=vec4(P.xz*.27,SAND,.75);
           float dust=.64+.38*tar.r+.5*textureColor.g;
           col=mix(vec3(.562,.421,.293),vec3(.712,.608,.472),tar.g)*dust;
         }else if(finish>.5){
           bool slab=finish<1.5;
           bool granite=finish>2.5;
+          mapping=vec4(P.xz*.32,granite?STONE:PAVER,.78);
           vec2 blocks=slab?st/vec2(3.1,4.4):st*(granite?vec2(4.5,7.6):vec2(5.,9.));
           if(!slab)blocks.x+=mod(floor(blocks.y),2.)*.5;
           vec2 edgeUV=abs(fract(blocks)-.5);
@@ -190,7 +188,9 @@ void main(){
         float aggregate=d<90.?texture2D(noiseTex,P.xz*.86).b:.5;
         col*=.90+.20*aggregate-.101*track;
         col+=vec3(.048,.034,.016)*(1.-smoothstep(.29,.92,margin))*tar.a;
-        roughness=mix(.78,.46,track)-.17*wet;
+        float stripePaint=max(max(band,mark*max(arrow,max(dashed,edge))),mark*center);
+        roughness=mix(finish>.5?.74:mix(.78,.46,track),.49,stripePaint)-.17*wet;
+        mapping.w*=1.-.51*stripePaint;
         float wear=.68+.32*smoothstep(.18,.58,texture2D(noiseTex,p*.42).a);
         col*=.88+.24*texture2D(noiseTex,P.xz*.041).r;
         col=mix(col,vec3(.98,.94,.82),max(band,mark*max(arrow,max(dashed,edge)))*wear*(.64+.34*aging));
@@ -204,6 +204,8 @@ void main(){
           col=mix(col,vec3(grain,grain*.982,grain*.945),hatch*mark);
           float stud=stripe(margin-.375,.054,aa)*stripe(mod(st.y,11.6)-2.3,.096,aa)*mark;
           col=mix(col,vec3(.956,.899,.716),stud);
+          metalness=.58*hatch*mark;
+          roughness=mix(roughness,.34-.12*wet,max(stud,hatch*mark));
           spec+=hatch*.43+stud*.66;
         }
         // Recessed drain grates and metal edge channels in the asphalt.
@@ -212,6 +214,8 @@ void main(){
         float slots=step(.51,fract(longitudinal*14.));
         if(finish>3.5)grate=0.;
         col=mix(col,mix(vec3(.039),vec3(.23,.238,.226),slots),grate*.92);
+        metalness=max(metalness,.64*slots*grate);
+        roughness=mix(roughness,.42-.13*wet,grate);
         col*=.86+.14*smoothstep(.05,.375,margin);
       }else{
         col=vec3(.58,.24,.17)*(.72+.95*textureColor.g)*(.86+.23*tar.b);
@@ -228,8 +232,8 @@ void main(){
     }else{
       vec2 uv=P.xz*.32;
       vec3 pavement=texture2D(paving,uv).rgb;
-      vec2 bump=d<140.?texture2D(paving_n,uv).rg-.5:vec2(0.);
-      norm=normalize(norm+vec3(bump.x,0.,bump.y)*.92);
+      mapping=vec4(uv,PAVER,.86);
+      vec2 bump=pavement.rg-.5;
       col=pavement*vec3(paint.rg,k<13.5?1.:paint.b)*1.32;
       if(k>13.01&&k<13.5){
         float motif=floor((k-13.)*16.+.5);
@@ -298,6 +302,7 @@ void main(){
           vec2 face=vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y);
           vec2 joint=abs(fract(face*vec2(.45,.81))-.5);
           float salt=texture2D(noiseTex,face*vec2(.19,.032)).a;
+          mapping.xy=face*.34;
           pavement=texture2D(paving,face*.34).rgb*(.74+.42*salt)*(.83+.17*smoothstep(.0,.025,min(joint.x,joint.y)));
         }
         float seam=1.-smoothstep(.002,.014+aa,abs(fract(st.y*.91)-.5));
@@ -325,6 +330,7 @@ void main(){
     vec2 joints=abs(fract(grid)-.5);
     float vein=smoothstep(.486,.498,max(joints.x,joints.y));
     float variation=fract(dot(floor(grid),vec2(.371,.673)));
+    mapping=vec4(st*.24,PAVER,.78);
     col*=.827+.242*texture2D(paving,st*.24).r+.08*variation;
     col*=1.-.28*vein*(1.-smoothstep(12.,67.,d));
     col*=1.-.21*weather.y;
@@ -335,7 +341,7 @@ void main(){
     col=mix(vec3(.156,.249,.314),vec3(.624,.719,.78),smoothstep(.43,.49,max(cell.x,cell.y)));
     enamel=.51;spec=.57;roughness=.19;
   }else if(k>71.5&&k<72.5){
-    spec=.71;enamel=.56;roughness=.138;
+    metalness=.64;spec=.71;enamel=.56;roughness=.138;
     float level=.5+.5*cos(P.y*1.8);
     col*=.78+.27*level;
     col=mix(col,vec3(.982,.671,.309),afterDark()*(.38+.27*level));
@@ -386,6 +392,7 @@ void main(){
     vec2 q=fract(st);
     vec2 border=abs(q-.5);
     float aperture=(1.-smoothstep(.32,.435,border.x))*(1.-smoothstep(.21,.34,border.y));
+    mapping=vec4(st*.211,PAVER,.76);
     col*=.72+.55*texture2D(paving,st*.211).r;
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
@@ -528,7 +535,8 @@ void main(){
       if(edge+feed<.29)discard;
       col=vec3(.112,.12,.116);
     }else{
-      vec3 gravel=texture2D(paving,P.xz*.727).rgb;
+      mapping=vec4(P.xz*.727,PAVER,.93);
+    vec3 gravel=texture2D(paving,P.xz*.727).rgb;
       float sleeper=stripe(mod(st.y,.642)-.321,.123,min(fwidth(st.y)*.45,.157));
       float pad=stripe(rail,.152,aa);
       col=vec3(.284,.249,.216)*(.36+gravel*1.64);
@@ -542,6 +550,7 @@ void main(){
     roughness=.26;
   }else if(k>51.5&&k<52.5){
     // Overlapping clay barrel tiles with filtered troughs and chipped lips.
+    mapping=vec4(st*.293,CLAY,.75);
     vec2 row=st*vec2(6.3,3.13);
     float fade=1.-smoothstep(.22,.85,max(fwidth(row.x),fwidth(row.y)));
     float lip=1.-smoothstep(.0,.12,fract(row.y));
@@ -564,6 +573,7 @@ void main(){
     roughness=.41;
   }else if(k>47.5&&k<48.5){
     vec2 coord=vec2(st.x*1.16,P.y);
+    mapping=vec4(coord*.87,PAVER,.83);
     float pits=texture2D(paving,coord*.87).r;
     float damp=texture2D(noiseTex,coord*vec2(1.7,.04)).g;
     col*=.55+.72*pits+.186*damp;
@@ -571,12 +581,14 @@ void main(){
     float band=1.-smoothstep(.007,.02+min(.09,d*.00045),abs(fract(P.y*.84)-.5));
     col*=1.-.134*band;
   }else if(k>48.5&&k<49.5){
+    mapping=vec4(P.xz*.86,PAVER,.8);
     vec3 grit=texture2D(paving,P.xz*.86).rgb;
     float wear=1.-smoothstep(.001,.038+min(.03,d*.0006),st.y);
     col=paint*(.58+.86*grit)+vec3(.132,.12,.094)*wear;
     col*=.85+.15*smoothstep(0.,.15,st.x);
     roughness=.82;
   }else if(k>14.5&&k<15.5){
+    mapping=vec4(P.xz*.32,PAVER,.78);
     col=vec3(.67,.64,.585)*(.7+.5*texture2D(paving,P.xz*.32).r);
   }else if(k>30.5&&k<36.5){
     float phase=mod(signalClock+floor((k-31.)/3.)*18.,36.);
@@ -593,6 +605,7 @@ void main(){
     emit=.23+ink*.61;
     spec=.26;
   }else if(k>20.5&&k<21.5){
+    mapping=vec4(vec2(st.x,P.y*.23),BARK,.92);
     col*=texture2D(bark,vec2(st.x,P.y*.23)).rgb*1.75;
     col*=.91+.09*sin(P.y*43.);
   }else if(k>21.5&&k<22.5){
@@ -600,8 +613,10 @@ void main(){
     norm=normalize(mix(norm,vec3(0.,1.,0.),.47));
   }else if(k>22.5&&k<23.5){
     vec2 grid=vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y);
+    mapping=vec4(grid*.47,TILE,.9);
     col*=.6+texture2D(tiles,grid*.47).rgb*1.86;
   }else if(k>23.5&&k<24.5){
+    mapping=vec4(P.xz*.33+P.y*.07,PAVER,.8);
     col*=.63+texture2D(paving,P.xz*.33+P.y*.07).rgb*.52;
   }else if(k>24.5&&k<25.5){
     float blob=length((st-.5)*2.);
@@ -700,7 +715,18 @@ void main(){
   // lights without sunlight leaking through the mountain.
   float shadow=tag.x<0.?0.:occult(P,norm);
   vec4 lux=radialLight(P);
-  vec3 result=surfaceLight(col,norm,shadow,lux)*ao;
+  float nearMaterial=1.-smoothstep(80.,230.,d);
+  mapping.w*=nearMaterial;
+  vec2 ra=surfaceDetail(mapping,norm);
+  ao*=mix(1.,ra.y,.57);
+  #ifdef PAVEMENT
+  // Tyre polishing and surface water modify the measured dry finish.
+  roughness+=mapping.w*(ra.x-(mapping.z==TAR?.86:.74));
+  if(k>=12.5)roughness-=.26*wet;
+  #else
+  roughness+=mapping.w*(ra.x-.67);
+  #endif
+  vec3 result=materialLight(col,norm,shadow,lux,roughness,metalness,max(mapping.w,spec*nearMaterial))*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
     vec3 ref=reflect(dir,norm);
@@ -717,7 +743,6 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
-    float glint=max(dot(ref,sunDir),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;result+=glint8*glint8*glint8*(1.-weather.x)*day*shadow*vec3(.33,.279,.214);
   }
   #else
   if(norm.y>.4){
@@ -756,19 +781,6 @@ void main(){
     }
   }
   #endif
-  // Energy-limited microfacet highlight with roughness-dependent spread.
-  if(spec>.001&&day>.02){
-    vec3 halfVec=normalize(sunDir-dir+vec3(.00001));
-    float ndh=max(0.,dot(norm,halfVec));
-    float ndl=max(0.,dot(norm,sunDir));
-    float ndv=max(.02,-dot(norm,dir));
-    float alpha=roughness*roughness;
-    float denom=ndh*ndh*(alpha*alpha-1.)+1.;
-    float distribution=alpha*alpha/max(.000001,3.14159*denom*denom);
-    float fresnel=clamp(1.-dot(-dir,halfVec),0.,1.);float fresnel2=fresnel*fresnel;fresnel=.054+.946*fresnel*fresnel2*fresnel2;
-    float lobe=fresnel*distribution*ndl/(.27+ndv);
-    result+=spec*(1.-weather.x*.94)*shadow*day*vec3(1.,.887,.723)*lobe/(1.+lobe);
-  }
   result+=emit*col*(1.-.69*day);
   gl_FragColor=vec4(aerial(result),1.);
 }`
@@ -1051,16 +1063,11 @@ export function surfaces(onLoaded: () => void) {
   for (const name of [
     'sky',
     'asphalt',
-    'asphalt_n',
     'sand',
-    'sand_n',
     'rock',
-    'rock_n',
     'grass',
     'wall',
-    'wall_n',
     'paving',
-    'paving_n',
     'bark',
     'terracotta',
     'marble',
@@ -1080,14 +1087,11 @@ export function surfaces(onLoaded: () => void) {
     }
     const key =
       name === 'sky' ? 'skyTex' : name === 'rock' ? 'cliffMap' : name.replace('marble', 'tiles')
-    // Normal maps (~5.4 MB of JPG) only perturb lighting; deferring
-    // them to idle behind a flat-normal placeholder takes them off
-    // the startup critical path like the shop atlases. Shading is
-    // briefly flatter, never wrong-coloured.
-    result[key] = name.endsWith('_n')
-      ? lazyTexture(asset('materials/' + name + '.jpg'), onLoaded, [128, 128, 255, 255], configure)
-      : textureEntry(asset('materials/' + name + '.jpg'), onLoaded, configure)
+    result[key] = textureEntry(asset('materials/' + name + '.jpg'), onLoaded, configure)
   }
+  // All ten materials share a linear, mipmapped texture. A neutral normal,
+  // dry roughness and full visibility keep the first frames usable.
+  result.surfaceAtlas = lazyTexture(asset('materials/surface.webp'), onLoaded, [128, 128, 194, 255])
   return result
 }
 

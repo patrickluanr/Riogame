@@ -90,7 +90,7 @@ const UASTC_NORMAL = {
 }
 
 // Decode (and if needed resample to a multiple of 4) to raw RGBA for the
-// Basis encoder. Alpha is forced opaque: every source here is opaque, and
+// Basis encoder. Preserve AO alpha on packed maps. For RGB sources
 // an alpha channel would make ETC1S spend codebook entries on it.
 async function decode(buffer, flip = true) {
   const image = sharp(buffer)
@@ -162,11 +162,14 @@ const materialsDir = join(root, 'public/materials')
 for (const file of (await readdir(materialsDir)).sort()) {
   if (!/\.(jpg|webp|png)$/.test(file)) continue
   if (DEAD.has(file.replace(/\.[^.]+$/, ''))) continue
-  const options = file.endsWith('_n.jpg')
-    ? UASTC_NORMAL
-    : file === 'sky.jpg'
-      ? { ...ETC1S, generateMipmap: false }
-      : ETC1S
+  // Surface RGBA contains four independent linear channels, including AO.
+  const options = file === 'surface.webp'
+    ? { ...UASTC_NORMAL, isNormalMap: false }
+    : file.endsWith('_n.jpg')
+      ? UASTC_NORMAL
+      : file === 'sky.jpg'
+        ? { ...ETC1S, generateMipmap: false }
+        : ETC1S
   // flip=true for everything: see the vertical-flip note in the header.
   jobs.push([join(materialsDir, file), options, true])
 }
