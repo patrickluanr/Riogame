@@ -1,3 +1,4 @@
+import { read } from './data'
 import { civicModels } from './civic'
 // Bespoke exteriors in metre-scale local frames. See DATA.md for the
 // footprint references and which details are reconstructed.
@@ -6,6 +7,7 @@ import earcut from 'earcut'
 import { Batch, type XYZ } from './mesh'
 import {
   cabins,
+  coast,
   orbit,
   pier,
   mar,
@@ -46,10 +48,10 @@ function slab(b: Batch, ring: Point2[], y: number, depth: number, c: number, k =
 function circle(b: Batch, x: number, y: number, z: number, r: number, h: number, c: number, k = 0, n = 48) {
   slab(
     b,
-    Array.from({ length: n }, (_, i): Point2 => [
-      x + r * Math.cos((tau * i) / n),
-      z + r * Math.sin((tau * i) / n),
-    ]),
+    Array.from(
+      { length: n },
+      (_, i): Point2 => [x + r * Math.cos((tau * i) / n), z + r * Math.sin((tau * i) / n)],
+    ),
     y,
     h,
     c,
@@ -608,7 +610,7 @@ const places = [
   { name: 'Yup Star Rio', f: wheel, y: 3.27, model: starWheel },
   ...civicModels,
 ]
-export function bakeLandmarks() {
+function standardLandmarks() {
   return places.map(({ name, f, y, model }) => {
     const base = new Batch(),
       detail = new Batch()
@@ -626,7 +628,56 @@ export function bakeLandmarks() {
     }
   })
 }
-export type Models = ReturnType<typeof bakeLandmarks>
+export type Models = ReturnType<typeof standardLandmarks>
+
+// Two indexed packets per Blender collection. Decode in the landmark
+// worker, with independent buffers for the one-time transfer to Three.
+export async function bakeLandmarks(): Promise<Models> {
+  const pending = read('data/coast.bin')
+  const models = standardLandmarks()
+  const buffer = await pending
+  const stream = new DataView(buffer)
+  if (stream.getUint32(0) !== 0x52494f31) throw new Error('Invalid RIO1 header')
+  let at = 4
+  function packet(): Packet {
+    const n = stream.getUint32(at, true)
+    const count = stream.getUint32(at + 4, true)
+    at += 8
+    if (at + n * 12 + count * 4 > buffer.byteLength) throw new Error('Truncated Blender packet')
+    const p = new Float32Array(n * 3)
+    const tint = new Uint8Array(n * 3)
+    const fx = new Float32Array(n * 2)
+    const uv = new Float32Array(n * 2)
+    for (let i = 0; i < n; i++, at += 12) {
+      for (let axis = 0; axis < 3; axis++) {
+        p[i * 3 + axis] = stream.getInt16(at + axis * 2, true) / 100
+        tint[i * 3 + axis] = stream.getUint8(at + 6 + axis)
+      }
+      fx[i * 2] = stream.getUint8(at + 9)
+      uv[i * 2] = stream.getUint8(at + 10)
+      uv[i * 2 + 1] = stream.getUint8(at + 11)
+    }
+    const indices = new Uint32Array(buffer, at, count)
+    at += count * 4
+    const ix = n < 65536 ? new Uint16Array(indices) : indices.slice()
+    return { p, tint, fx, uv, ix }
+  }
+  for (const { name, f, y } of coast) {
+    models.push({
+      name,
+      x: f.x,
+      z: f.z,
+      angle: f.angle,
+      y,
+      near: 570,
+      base: packet(),
+      detail: packet(),
+      moving: undefined,
+    })
+  }
+  if (at !== buffer.byteLength) throw new Error('Unexpected Blender packet')
+  return models
+}
 
 // First tall landmark of the waterfront. Vertical stone fins and setbacks
 // break up the broad facade facing the square.

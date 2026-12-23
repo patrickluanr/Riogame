@@ -411,6 +411,14 @@ void main(){
     emit=lamp*(1.-sash);
     spec=.52;
     roughness=.24;
+  }else if(k>81.5&&k<82.5){
+    // Shallow hotel pools and MAM reflecting pool, independent of sea level.
+    vec2 ripple=texture2D(noiseTex,P.xz*.081+clock*vec2(.012,-.016)).gb-.5;
+    norm=normalize(vec3(ripple.x*.124,1.,ripple.y*.124));
+    vec3 ray=reflect(normalize(P-cameraPosition),norm);
+    float fresnel=pow(1.-clamp(ray.y,0.,1.),4.);
+    col=mix(paint*(.82+.38*ripple.x),skySample(ray),.18+.61*fresnel);
+    roughness=.13;spec=.62;
   }else if(k>79.5&&k<80.5){
     float oxide=texture2D(noiseTex,P.xz*.221+P.y*.063).r;
     col*=.8+.38*oxide;

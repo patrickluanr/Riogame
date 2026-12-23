@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 globalThis.fetch = async (path) => new Response(readFileSync('public' + path))
-const { civic, pier, pierWalk, deckY, entries, underMuseum, onPier, bespoke, cabins } =
-  await import('../src/landmarkSites.ts')
+const { civic, coast, pier, pierWalk, deckY, entries, underMuseum, onPier, bespoke, cabins } = await import(
+  '../src/landmarkSites.ts'
+)
 const { waterfront, prepareLandmarks } = await import('../src/landmarkRenderer.ts')
 const { urbanParcels } = await import('../src/data.ts')
 const { StreetMap } = await import('../src/streetMap.ts')
@@ -41,12 +42,16 @@ test('replacement signatures cover only matched survey shells', async () => {
   for (const [id, expected] of [
     [432, 0],
     [433, 13],
-    [473, 31],
-    [513, 3],
+    [434, 3],
+    [473, 38],
+    [513, 4],
+    [593, 3],
+    [633, 1],
+    [669, 3],
   ]) {
     const src = await urbanParcels(id)
     let count = 0
-    for (let i = 0; i < src.length;) {
+    for (let i = 0; i < src.length; ) {
       const rings = src[i]
       i += 4
       if (bespoke(id, src, i)) count++
@@ -57,7 +62,7 @@ test('replacement signatures cover only matched survey shells', async () => {
 })
 test('landmarks have finite geometry, a working fallback, and upright wheel cabins', async () => {
   const models = await prepareLandmarks()
-  assert.equal(models.length, 14)
+  assert.equal(models.length, 21)
   for (const entry of models) {
     for (const m of [entry.base, entry.detail, ...(entry.moving ?? [])]) {
       for (const a of Object.values(m)) assert(a.every(Number.isFinite), entry.name)
@@ -108,8 +113,8 @@ test('both sides of the pier connect via the end walkway, without leaking into p
   assert(underMuseum(x, deckY + 2, z))
   assert(!underMuseum(x, deckY + 24, z))
 })
-test('all thirteen walks start on clear ground and avoid surface carriageways', async () => {
-  assert.equal(new Set(entries.map(([slug]) => slug)).size, 13)
+test('all twenty walks start on clear ground and avoid surface carriageways', async () => {
+  assert.equal(new Set(entries.map(([slug]) => slug)).size, 20)
   for (const [slug, , x, z, yaw, pitch] of entries) {
     const street = await stream(x, z)
     assert(Number.isFinite(yaw + pitch))
@@ -117,14 +122,14 @@ test('all thirteen walks start on clear ground and avoid surface carriageways', 
     assert(s.ground > 0.2, slug)
     assert(!street.blocked(x, z, 0.38), slug)
     assert(!(s.nearest?.road.tier >= 0 && s.off < 0 && !s.nearest.road.kind), slug)
-    const place = civic.find(({ walk }) => walk[0] === slug)
+    const place = [...civic, ...coast].find(({ walk }) => walk[0] === slug)
     if (place) {
       const { f, blocks } = place
       const aim = Math.atan2(f.x - x, z - f.z)
-      assert(Math.cos(yaw - aim) > .9999, slug)
+      assert(Math.cos(yaw - aim) > 0.9999, slug)
       for (const [l, a, r, b] of blocks)
-        assert(street.blocked(...f.point((l+r)/2, (a+b)/2), .25), slug)
-      if (slug === 'capanema') assert(!street.blocked(...f.point(-21, -9), .25))
+        assert(street.blocked(...f.point((l + r) / 2, (a + b) / 2), 0.25), slug)
+      if (slug === 'capanema') assert(!street.blocked(...f.point(-21, -9), 0.25))
     }
     if (slug === 'maua') {
       assert(street.obstacles.filter((f) => f.landmark).length >= 4)
@@ -141,4 +146,32 @@ test('all thirteen walks start on clear ground and avoid surface carriageways', 
       assert.equal(h, deckY)
     }
   }
+})
+
+test('the Ilha Fiscal quay ends at the seawall and MAM remains open below the gallery', async () => {
+  const [island, mam] = coast.slice(1, 3)
+  const quay = await stream(island.f.x, island.f.z)
+  assert.equal(quay.locate(...island.f.point(-15, 24), false).ground, 2.05)
+  assert(quay.locate(...island.f.point(56, 26), false).ground < 1)
+  const street = await stream(mam.f.x, mam.f.z)
+  for (let v = -20; v <= 20; v += 0.5) assert(!street.blocked(...mam.f.point(30, v), 0.32))
+  for (let v = 16; v < 40; v += 0.5) {
+    const p = mam.f.point(5, v)
+    assert(!street.blocked(...p, 0.32))
+    if (v >= 19 && v <= 37) assert.equal(street.locate(...p, false).ground, 4.46)
+  }
+  assert(street.blocked(...mam.f.point(20, 28), 0.32))
+})
+
+test('new walks look up at the buildings and the Glória steps follow the hillside', async () => {
+  for (const { walk } of coast) assert(walk[5] < 0, walk[0])
+  const { f } = coast[5]
+  const street = await stream(f.x, f.z)
+  let last = street.locate(...f.point(0, 29.5), false).ground
+  for (let v = 29.4; v >= 18; v -= 0.1) {
+    const h = street.locate(...f.point(0, v), false).ground
+    assert(Math.abs(h - last) < 0.35, v)
+    last = h
+  }
+  assert(last > 33)
 })

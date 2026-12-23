@@ -247,6 +247,173 @@ export const civic = [
 // The ministry's free-standing pilotis leave most of the plaza open.
 for (const u of [-31, -24, -17, -10, -3, 4])
   for (const v of [-16, -2]) civic[4].blocks.push([u - 0.6, v - 0.6, u + 0.6, v + 0.6])
+
+// Keep export order in sync with the collection order in scripts/coast.py.
+export const coast = [
+  site(
+    'copacabana-palace',
+    'Copacabana Palace',
+    frame(26700, 5030, -0.508),
+    3.5,
+    38.5,
+    [[-36, -14.5, 36, 15.8]],
+    -6,
+    52,
+    -0.33,
+  ),
+  site(
+    'ilha-fiscal',
+    'Castelo da Ilha Fiscal',
+    frame(28078.8, -2721.4, -0.284),
+    2,
+    36,
+    [
+      [-36, 4.5, 32, 14.5],
+      [-36, -12.5, -28, 5],
+      [24, -12.5, 32, 5],
+      [-8, 14, 4, 16.5],
+    ],
+    -15,
+    24,
+    -0.57,
+  ),
+  site(
+    'mam',
+    'Museu de Arte Moderna',
+    frame(27494.5, -866.2, -0.044),
+    4,
+    17.2,
+    [
+      [-65, -4.5, -55, 4.5],
+      [0, -4.5, 10, 4.5],
+      [-30, -1, -22, 7],
+    ],
+    -38,
+    49,
+    -0.14,
+  ),
+  site(
+    'forte',
+    'Forte de Copacabana',
+    frame(26072.2, 7104.4, 0.144),
+    3.5,
+    10.7,
+    [
+      [-53, -19, -38, 18],
+      [-51, 4, 39, 29],
+      [-27, -26, 41, 13],
+      [-19, -34, 26, -22],
+      [-44, 28, 25, 35],
+      [40, -17, 50, 16],
+      [49, -8, 53, 10],
+    ],
+    -62,
+    -26,
+    -0.09,
+  ),
+  site(
+    'nacional',
+    'Hotel Nacional',
+    frame(18636.9, 8338.2, -0.112),
+    5.5,
+    106,
+    [
+      [-17, -8, 17, 8],
+      [-13, -13, 13, 13],
+      [-8, -17, 8, 17],
+      [-32, 4, 43, 41],
+      [-45, 30, -26, 47],
+      [13, 40, 43, 65],
+      [22, 64, 43, 78],
+      [-48, 43, -40, 61],
+      [-29, 48, 0, 67],
+      [-43, 65, -6, 73],
+    ],
+    -16,
+    98,
+    -0.38,
+  ),
+  site(
+    'outeiro',
+    'Glória do Outeiro',
+    frame(27118.9, -7.6, -2.80659),
+    32.1,
+    27.5,
+    [
+      [-7.7, -3, 7.7, 7],
+      [-5, -6, 5, 10],
+      [-6, -13, 6, -5],
+      [-4, -16, 4, -12],
+      [-3.3, 9, 3.3, 17.5],
+    ],
+    10,
+    32,
+    -0.55,
+  ),
+  site(
+    'guanabara',
+    'Palácio Guanabara',
+    frame(26206.3, 1765.1, -2.016),
+    7.3,
+    23,
+    [
+      [-14, -24, 14, 0],
+      [-26, 0, 26, 20],
+      [-5, 20, 5, 24.6],
+      [-24, 20, -15, 23],
+      [15, 20, 24, 23],
+    ],
+    5,
+    44,
+    -0.18,
+  ),
+]
+for (let u = -65; u <= 65; u += 10)
+  for (const z of [-12, 12]) coast[2].blocks.push([u - 0.55, z - 0.74, u + 0.55, z + 0.74])
+const buildings = [...civic, ...coast]
+const quay: Point2[] = [
+  [-51, -25],
+  [-50, 28],
+  [32, 29],
+  [53, 23],
+  [71, 13],
+  [72, 7],
+  [48, -21],
+]
+
+// The coastal DEM rolls down towards sea level underneath the masonry.
+// Limit corrections to the actual platform, including its clipped east end.
+export function landmarkFloor(x: number, z: number, ground: number) {
+  if (x > 28014 && x < 28163 && z > -2770 && z < -2676) {
+    const { f, y } = coast[1]
+    const u = (x - f.x) * f.dx + (z - f.z) * f.dz
+    const v = (z - f.z) * f.dx - (x - f.x) * f.dz
+    for (let i = 0; i < quay.length; i++) {
+      const [a, b] = quay[i],
+        [c, d] = quay[(i + 1) % quay.length]
+      if ((c - a) * (v - b) > (d - b) * (u - a)) return ground
+    }
+    return Math.max(ground, y + 0.05)
+  }
+  if (x > 27484 && x < 27512 && z > -855 && z < -820) {
+    const { f, y } = coast[2]
+    const u = (x - f.x) * f.dx + (z - f.z) * f.dz
+    const v = (z - f.z) * f.dx - (x - f.x) * f.dz
+    if (Math.abs(u - 5) <= 3.05 && Math.abs(v - 28) < 11) {
+      const tread = Math.max(0, Math.floor((Math.abs(v - 28) - 9.5) / 0.36))
+      return Math.max(ground, y + 0.46 - 0.164 * tread)
+    }
+  }
+  if (x > 27114 && x < 27138 && z > -41 && z < -20) {
+    const { f, y } = coast[5]
+    const u = (x - f.x) * f.dx + (z - f.z) * f.dz
+    const v = (z - f.z) * f.dx - (x - f.x) * f.dz
+    const step = Math.floor((v - 17.915) / 0.33)
+    if (step >= 0 && step < 34 && Math.abs(u) <= 3 + step * 0.0465)
+      return Math.max(ground, y + 1.15 - step * 0.184)
+  }
+  return ground
+}
 export const entries = [
   ['maua', 'Museu do Amanhã · Praça Mauá', ...pier.point(-38, 6), pier.angle + Math.PI / 2 - 0.06, -0.117],
   ['pier', 'Píer Mauá · Baía de Guanabara', ...pier.point(346, 31), pier.angle - Math.PI / 2 + 0.31, -0.13],
@@ -254,7 +421,7 @@ export const entries = [
   ['mar', 'Museu de Arte do Rio', ...mar.point(55, 16), mar.angle - Math.PI / 2 - 0.48, -0.17],
   ['roda', 'Yup Star Rio · Porto Maravilha', ...wheel.point(-19, 75), wheel.angle + 0.25, -0.431],
   ['catedral', 'Catedral Metropolitana', ...cathedral.point(12, 79), cathedral.angle - 0.15, -0.43],
-  ...civic.map((place) => place.walk),
+  ...buildings.map((place) => place.walk),
 ] as const
 // Matching full signatures makes this fail safely if a survey tile is rebuilt.
 // Both geometry and obstacle workers skip only the replaced IPP records.
@@ -276,6 +443,15 @@ const replaced: Record<number, number[][]> = {
     [1, 24, 264, 6, 4931, 11929],
   ],
   473: [
+    // MAM
+    [1, 40, 173, 5, 15596, 11185],
+    [1, 39, 171, 5, 14398, 11432],
+    [1, 40, 169, 11, 15611, 11515],
+    [1, 40, 167, 4, 15096, 11402],
+    [2, 40, 137, 10, 14398, 11432],
+    // Glória
+    [1, 321, 154, 12, 11188, 19781],
+    [1, 321, 104, 8, 11108, 19984],
     [1, 50, 741, 1534, 5801, 7477],
     // Theatro Municipal
     [1, 48, 322, 88, 10104, 5695],
@@ -314,10 +490,34 @@ const replaced: Record<number, number[][]> = {
     [4, 27, 174, 34, 12982, 207],
   ],
   513: [
+    // Guanabara
+    [2, 73, 122, 26, 2184, 17342],
     // Palácio do Catete
     [1, 29, 238, 6, 10406, 4841],
     [1, 29, 213, 4, 10330, 4774],
     [3, 29, 194, 10, 10116, 4629],
+  ],
+  593: [
+    // Copacabana Palace
+    [4, 34, 384, 46, 7155, 10073],
+    [1, 36, 351, 64, 6948, 10151],
+    [1, 36, 42, 29, 7015, 10492],
+  ],
+  434: [
+    // Ilha Fiscal
+    [1, 20, 163, 78, 853, 12839],
+    [1, 20, 90, 15, 1128, 12842],
+    [1, 20, 90, 10, 481, 12756],
+  ],
+  633: [
+    // Forte de Copacabana
+    [1, 35, 83, 405, 600, 10677],
+  ],
+  669: [
+    // Hotel Nacional
+    [1, 55, 1058, 540, 6371, 3208],
+    [1, 56, 82, 715, 6856, 3895],
+    [1, 56, 32, 31, 5989, 4157],
   ],
 }
 export function bespoke(id: number, src: Int16Array, at: number) {
@@ -370,7 +570,7 @@ export function landmarksNear(x: number, z: number, obstacles: Footprint[]) {
     const radius = Math.max(...a.map(([u, v]) => Math.hypot(u - cx, v - cz)))
     obstacles.push({ landmark: true, x: cx, z: cz, radius, h, y: base, v: a.flat(), holes: [] })
   }
-  for (const { f, y, h, blocks } of civic) {
+  for (const { f, y, h, blocks } of buildings) {
     if (Math.hypot(x - f.x, z - f.z) > 470) continue
     for (const [l, a, r, b] of blocks)
       add(f, y, h, [
@@ -430,6 +630,38 @@ export function fixturesNear(x: number, z: number, solid: (b: Body) => void) {
   const add = (f: ReturnType<typeof frame>, u: number, v: number, w: number, d: number, a = 0) => {
     const [px, pz] = f.point(u, v)
     if (Math.hypot(x - px, z - pz) < 300 + w) solid(body(px, pz, f.angle + a, w, d))
+  }
+  if (Math.abs(x - coast[1].f.x) < 390 && Math.abs(z - coast[1].f.z) < 390) {
+    const f = coast[1].f
+    for (let i = 0; i < quay.length; i++) {
+      if (i === 1) continue
+      const [a, b] = quay[i],
+        [c, d] = quay[(i + quay.length - 1) % quay.length]
+      add(f, (a + c) / 2, (b + d) / 2, Math.hypot(c - a, d - b) / 2, 0.27, Math.atan2(d - b, c - a))
+    }
+    for (const u of [-39, -17, 13, 33]) add(f, u, 20, 0.25, 0.25)
+    for (let i = 0; i < 7; i++) add(f, -45 + i * 13, 25, 0.13, 0.13)
+  }
+  if (Math.abs(x - coast[0].f.x) < 390 && Math.abs(z - coast[0].f.z) < 390) {
+    add(coast[0].f, -49.55, -6.8, 6.6, 13.35)
+    for (const s of [-1, 1]) {
+      for (const u of [4, 8]) add(coast[0].f, u * s, 24, 0.29, 0.29)
+      for (const u of [10, 32]) add(coast[0].f, u * s, 19.5, 0.26, 0.26)
+    }
+  }
+  if (Math.abs(x - coast[2].f.x) < 390 && Math.abs(z - coast[2].f.z) < 390) {
+    add(coast[2].f, -15.35, 28, 17.15, 7.47)
+    add(coast[2].f, 39.35, 28, 31.15, 7.47)
+    for (let i = 0; i < 10; i++) {
+      const u = -29 + i * 10
+      if (Math.abs(u - 5) > 6) add(coast[2].f, u, 37.93, 4, 2.54)
+    }
+  }
+  for (const s of [-1, 1]) {
+    add(coast[6].f, 17.5 * s, 31, 12.5, 0.2)
+    add(coast[6].f, 12 * s, 28, 0.29, 0.29)
+    add(coast[6].f, 26 * s, 26, 0.29, 0.29)
+    add(coast[5].f, 11.6 * s, 1, 0.12, 17)
   }
   if (Math.hypot(x - 26749, z + 3060) < 545) {
     for (const ring of [pierEdge, ...pools]) {
