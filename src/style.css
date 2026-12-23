@@ -871,9 +871,6 @@ details[open] summary {
     display: flex;
     bottom: var(--y);
   }
-  .flying #rear {
-    right: 0;
-  }
 }
 @media (max-width: 520px) {
   .flying #altimeter {
@@ -902,6 +899,13 @@ details[open] summary {
   width: max-content;
   max-width: 92vw;
   animation: flightTip 7s forwards;
+}
+#loading ~ .flying #flightHint,
+.flying.paused #flightHint {
+  animation-play-state: paused;
+}
+.flying #flightWarn:not(:empty) + #flightHint {
+  display: none;
 }
 @keyframes flightTip {
   0%,
@@ -989,6 +993,13 @@ details[open] summary {
   }
 }
 @media (max-width: 520px) {
+  .flying #flightWarn {
+    top: calc(var(--t) + 126px);
+    width: 95%;
+    text-align: center;
+    font-size: 14px;
+    letter-spacing: 1px;
+  }
   .flying #horizon {
     display: none;
   }
@@ -1145,6 +1156,7 @@ details[open] summary {
 }
 
 .boating #walk { display: none; }
+.row.aircraft { margin-top: 6px; }
 .launch-label { margin: 12px 0 0; }
 .launches {
   display: grid;

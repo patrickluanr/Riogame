@@ -919,7 +919,7 @@ export class World {
       this.pilot.ground.boat.launch = start === 'atlantic' ? 1 : start === 'lagoon' ? 2 : 0
       await this.pilot.ground.enter('boat')
     }
-    else if (start === 'flight') await this.pilot.ground.enter('flight')
+    else if (start === 'flight' || start === 'helicopter') await this.pilot.ground.enter(start)
     else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
     else if (start === 'maracana')

@@ -62,7 +62,7 @@ export function game(world: World) {
         loaded: ground.flying || ground.boating ? world.city.ready : local(x, z),
       }
     },
-    async enter(mode: 'walk' | 'drive' | 'flight' | 'boat', latitude?: number, longitude?: number) {
+    async enter(mode: 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat', latitude?: number, longitude?: number) {
       if (
         (latitude !== undefined || longitude !== undefined) &&
         !(Number.isFinite(latitude) && Number.isFinite(longitude))

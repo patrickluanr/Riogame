@@ -191,6 +191,13 @@ mediump vec3 horizon(mediump vec3 dir){
   mediump vec3 dusk=mix(vec3(.078,.128,.22),vec3(.32,.248,.239),amber*.47);
   return mix(dusk,cool,day);
 }
+// Shared low-altitude emission for the dome and distant haze. Keep it
+// outside the shoulder so the warm horizon stays visible at twilight.
+mediump vec3 horizonGlow(mediump float elev){
+  mediump float twilight=(1.-smoothstep(.02,.32,abs(sunDir.y)))*warmth;
+  return vec3(.147,.062,.028)*twilight*exp(-elev*6.)*(1.-weather.x)
+       +vec3(.21,.103,.031)*exp(-elev*14.)*(1.-day)*.875;
+}
 // The single display-referred tone grade for every opaque path. All terms
 // scale with day, so it is the identity at night (except the soft shoulder)
 // and the night-rain mood is preserved. skySample()/horizon() stay ungraded:
@@ -226,10 +233,8 @@ mediump vec3 grade(mediump vec3 c){
 mediump vec3 aerial(mediump vec3 color){
   highp vec3 delta=P-cameraPosition;
   highp float dist=length(delta);
-  // Fog factor first: at street level most fragments sit within ~250 m,
-  // where fog < 0.002 and the horizon()+grade(atm) pair (the second full
-  // tone grade per fragment) contributes under half an LSB. Skipping it
-  // there is the single biggest exact-ish fragment saving in this file.
+  // Nearby fragments skip horizon evaluation. A fog weight under .002
+  // moves an ordinary display-referred colour by about half a code value.
   color=mix(color,mix(vec3(.18,.21,.235),color,.91),weather.x*mix(.52,.34,day));
   if(dist<=60.)return grading>.5?grade(color):color;
   mediump float high=smoothstep(1700.,18800.,abs(float(cameraPosition.y)));
@@ -250,13 +255,11 @@ mediump vec3 aerial(mediump vec3 color){
   mediump vec3 dir=vec3(delta/max(.01,dist));
   mediump vec3 atm=horizon(dir);
   mediump float sunDot=max(0.,dot(dir,vec3(sunDir)));mediump float sun2=sunDot*sunDot;mediump float sun4=sun2*sun2;
-  if(grading>.5)atm=grade(atm);
-  // Sun glow is an ungraded emissive (like the sky dome's disc/glow):
-  // adding it before grade() let the soft shoulder dim it.
-  atm+=vec3(.087,.066,.036)*(sun4*sun4*sunDot)*day*(1.-weather.x);
-  if(fog>.998)return atm;
-  if(grading>.5)color=grade(color);
-  return mix(color,atm,fog);
+  mediump vec3 composite=mix(color,atm,fog);
+  if(grading>.5)composite=grade(composite);
+  mediump vec3 glow=horizonGlow(max(0.,dir.y));
+  glow+=vec3(.087,.066,.036)*(sun4*sun4*sunDot)*day*(1.-weather.x);
+  return composite+glow*fog;
 }
 mediump float occult(highp vec3 pos,mediump vec3 normal){
   if(bias<=0.||reflecting>.5)return 1.;
@@ -425,9 +428,8 @@ void main(){
   // Grade the dome like the scene; twilight, stars and the sun disc added
   // below stay ungraded emissives, matching lamp sprites and rain.
   if(grading>.5)color=grade(color);
-  color+=vec3(.147,.062,.028)*twilight*exp(-elev*6.)*(1.-moisture);
-  // Harbour glow and stable stars, attenuated by the humid marine layer.
-  color+=vec3(.21,.103,.031)*exp(-elev*14.)*(1.-day)*(.76+.23*low.r);
+  color+=horizonGlow(elev);
+  // Stable stars, attenuated by cloud cover and humidity.
   if(day<.46&&elev>.04){
     vec2 grid=ray.xz/(ray.y+1.)*340.;
     float seed=fract(sin(dot(floor(grid),vec2(.748,27.234)))*4828.);

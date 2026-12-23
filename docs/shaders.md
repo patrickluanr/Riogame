@@ -55,11 +55,9 @@ and provides:
 ### Tone grade design (current state)
 
 Today `grade()` is the **single display-referred tone grade** for every
-opaque path. It lives inside `aerial()`: when the `grading` uniform is 1,
-both the surface colour and the fog/atmosphere colour are graded before
-mixing, so distant geometry converges to graded horizon colour with no seam.
-This describes the pipeline as shipped, not a permanent ban on post FX —
-see "Post FX / HDR migration path" below.
+opaque path. Inside `aerial()`, the surface blends into atmospheric haze
+before grading. The sky dome and distant haze use the same horizon colour
+and share the twilight and harbour glow added after the grade.
 
 - `grading = 1` on the main pass; `grading = 0` while rendering planar
   reflections (water mirror, wet-road mirror). The receiving surface grades

@@ -818,11 +818,16 @@ void main(){
       float weight=1.-smoothstep(.5,2.76,abs(P.y-wetPlane));
       if(weight>.001){
         vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
-        vec2 proj=q.xy/max(.001,q.w)*.5+.5;
-        vec2 rough=norm.xz*(.168-.132*standing)+.012*(puddle-.5)*(1.-standing);
-        float edge=max(abs(proj.x-.5),abs(proj.y-.5));
-        vec3 geometry=texture2D(wetMirror,clamp(proj+rough,vec2(.002),vec2(.998))).rgb;
-        reflection=mix(reflection,geometry,weight*(1.-smoothstep(.4,.49,edge)));
+        if(q.w>.01){
+          vec2 proj=q.xy/q.w*.5+.5;
+          vec2 rough=norm.xz*(.168-.132*standing)+.012*(puddle-.5)*(1.-standing);
+          vec2 sides=max(abs(proj-.5),abs(proj+rough-.5));
+          float fade=1.-smoothstep(.4,.49,max(sides.x,sides.y));
+          if(fade>.001){
+            vec3 geometry=texture2D(wetMirror,proj+rough).rgb;
+            reflection=mix(reflection,geometry,weight*fade);
+          }
+        }
       }
       result*=1.-.42*wet;
       result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));

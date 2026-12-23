@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
 import type { Ground } from './ground'
+import { helicopter } from './helicopter'
 import { sharedAudio } from './audio'
 import { reducedMotionActive, type ReducedMotion } from './settings'
 
@@ -169,7 +170,12 @@ function skyhawk(material: T.Material) {
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 export class Flight {
-  model?: ReturnType<typeof skyhawk>
+  model?: ReturnType<typeof skyhawk> | ReturnType<typeof helicopter>
+  private fixedWing?: ReturnType<typeof skyhawk>
+  private rotary?: ReturnType<typeof helicopter>
+  private forward = 0
+  private lateral = 0
+  private yawRate = 0
   bank = 0
   climb = 0
   pitch = 0
@@ -227,10 +233,13 @@ export class Flight {
   get nose() {
     return this.view === 'nose'
   }
-  spawn(g: Ground, x: number, z: number) {
-    if (!this.model) {
-      this.model = skyhawk(g.avenue.material)
-      g.avenue.city.root.add(this.model.plane)
+  spawn(g: Ground, x: number, z: number, yaw = -1.15) {
+    if (this.model) this.model.plane.visible = false
+    this.model = g.helicopter
+      ? (this.rotary ??= helicopter(g.avenue.material))
+      : (this.fixedWing ??= skyhawk(g.avenue.material))
+    if (!this.model.plane.parent) g.avenue.city.root.add(this.model.plane)
+    if (!this.smoke) {
       const n = 220
       const geo = new T.BufferGeometry()
       geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3))
@@ -274,9 +283,23 @@ export class Flight {
     for (const d of this.smokeData) d.life = 0
     this.smokeAlive = 0
     this.smokeDirty = this.smokeColorDirty = true
-    g.pos.set(x, Math.max(570, g.p.city.ground(x, z) + 390), z)
-    g.yaw = -1.15
-    g.speed = 58
+    this.forward = this.lateral = this.yawRate = this.vspeed = 0
+    const ground = g.p.city.ground(x, z)
+    if (g.helicopter) {
+      // Start high enough to clear towers even before a remote tile arrives.
+      // A local launch can use the streamed geometry for a closer view.
+      let altitude = ground + (g.avenue.ready ? 90 : 205)
+      if (g.avenue.ready) {
+        altitude = Math.max(altitude, Math.min(3200, g.pos.y + 18))
+        let roof
+        while ((roof = g.avenue.buildingAt(x, z, 7, undefined, altitude - 12))) {
+          altitude = roof.y + roof.h + 20
+        }
+      }
+      g.pos.set(x, altitude, z)
+    } else g.pos.set(x, Math.max(570, ground + 390), z)
+    g.yaw = yaw
+    g.speed = g.helicopter ? 0 : 58
     this.camYaw = g.yaw
     this.camPos.copy(g.pos)
     this.update(g, 0, 0, 0, 0, false, 0, false)
@@ -316,13 +339,13 @@ export class Flight {
     this.surfTerrain = terrain
     this.surfRoad = road
   }
-  private buildingHit(g: Ground, x: number, y: number, z: number) {
+  private buildingHit(g: Ground, x: number, y: number, z: number, margin = .6) {
     const a = g.avenue
     if (!a.ready) return false
     const dx = a.center.x - x,
       dz = a.center.y - z
     if (dx * dx + dz * dz > 102400) return false
-    const f = a.buildingAt(x, z, 0.6, undefined, y)
+    const f = a.buildingAt(x, z, margin, undefined, y)
     return !!f && y < f.y + f.h && y > f.y - 2
   }
   private emit(g: Ground, count: number, fire: boolean, spread = 3) {
@@ -400,6 +423,55 @@ export class Flight {
     this.emit(g, this.state === 'ditched' ? 30 : 90, this.state === 'crashed')
     this.emit(g, 70, false, 6)
   }
+  retainSpeed(factor: number) {
+    this.forward *= factor
+    this.lateral *= factor
+  }
+  // Releasing the cyclic arrests drift. Collective release holds altitude.
+  private hoverStep(g: Ground, h: number, turn: number, cyclic: number, lift: number, strafe: number, brake: boolean) {
+    const { pos } = g
+    if (brake) turn = cyclic = lift = strafe = 0
+    if (this.state === 'ground') {
+      this.throttle = .32
+      if (lift <= 0) return
+      this.state = 'air'
+    }
+    const response = 1 - Math.exp(-h * (brake ? 7 : 3.6))
+    this.yawRate += (turn * (1.55 - .014 * g.speed) - this.yawRate) * response
+    g.yaw = wrap(g.yaw + this.yawRate * h)
+    this.forward += (cyclic * (cyclic < 0 ? 19 : 49) - this.forward) *
+      (cyclic ? 1 - Math.exp(-h * 1.05) : response)
+    this.lateral += (strafe * 19 - this.lateral) * response
+    this.pitch += (-cyclic * .28 - this.pitch) * response
+    this.bank += (this.yawRate * g.speed * .008 + strafe * .24 - this.bank) * response
+    // Cushion the last metres of descent so a held touch button lands gently.
+    const sink = clamp(this.agl * .77 + 1.25, 1.25, 16)
+    this.vspeed += (lift * (lift < 0 ? sink : 19) - this.vspeed) * response
+    const sin = Math.sin(g.yaw), cos = Math.cos(g.yaw)
+    pos.x = clamp(pos.x + (sin * this.forward + cos * this.lateral) * h, -39980, 39980)
+    pos.z = clamp(pos.z + (sin * this.lateral - cos * this.forward) * h, -23980, 23980)
+    pos.y = Math.min(pos.y + this.vspeed * h, 3200)
+    if (pos.y >= 3200) this.vspeed = Math.min(0, this.vspeed)
+    g.speed = Math.hypot(this.forward, this.lateral)
+    this.throttle = clamp(.56 + this.vspeed * .016 + g.speed * .003, .25, 1)
+    this.surface(g, pos.x, pos.z)
+    this.agl = pos.y - 1.28 - this.surfY
+    if (this.buildingHit(g, pos.x, pos.y - .7, pos.z, 1.35) ||
+        this.buildingHit(g, pos.x, pos.y + 1.6, pos.z, 5.55) ||
+        this.buildingHit(g, pos.x - sin * 6, pos.y + .7, pos.z + cos * 6)) {
+      this.crash(g, 'building', 1)
+    } else if (this.agl <= 0) {
+      pos.y = this.surfY + 1.28
+      this.agl = 0
+      if (this.surfTerrain <= .02 && !this.surfRoad) this.crash(g, 'water', g.speed < 6 ? .3 : 1)
+      else if (g.speed > 8 || this.vspeed < -6) this.crash(g, 'hard-landing', .9)
+      else {
+        this.state = 'ground'
+        this.forward = this.lateral = this.yawRate = this.vspeed = g.speed = 0
+        this.pitch = this.bank = 0
+      }
+    }
+  }
   update(
     g: Ground,
     dt: number,
@@ -412,7 +484,8 @@ export class Flight {
   ) {
     const { p, pos } = g,
       { camera, city } = p
-    const { plane, prop, disc, aileronL, aileronR, elevator, rudderPivot } = this.model!
+    const model = this.model!
+    const { plane } = model
     this.time += dt
     const steps = Math.max(1, Math.min(12, Math.ceil(dt * 120)))
     const h = dt / steps
@@ -424,6 +497,10 @@ export class Flight {
       slideK = Math.exp(-2.2 * h)
     for (let step = 0; step < steps; step++) {
       const v = g.speed
+      if (g.helicopter && (this.state === 'air' || this.state === 'ground')) {
+        this.hoverStep(g, h, rollIn, pitchIn, power, rudder, brake)
+        continue
+      }
       this.surface(g, pos.x, pos.z)
       this.agl = pos.y - 1.28 - this.surfY
       if (this.state === 'air') {
@@ -629,23 +706,34 @@ export class Flight {
     const rearView = rear || this.view === 'rear'
     plane.visible = this.view !== 'nose' || rearView || this.state === 'crashed'
     const engineOn = this.state === 'air' || this.state === 'ground'
-    prop.rotation.z += dt * (engineOn ? 6 + 55 * this.throttle : 0)
-    prop.visible = !engineOn || this.throttle < 0.25
-    ;(disc.material as T.MeshBasicMaterial).opacity = engineOn
-      ? clamp(this.throttle * 0.22 + g.speed / 91 * 0.06, 0, 0.3)
-      : 0
-    aileronL.rotation.x = -rollIn * 0.45
-    aileronR.rotation.x = rollIn * 0.45
-    elevator.rotation.x = -pitchIn * 0.5
-    rudderPivot.rotation.y = rudder * 0.4
-    this.audio.update(this.throttle, g.speed, this.stall, this.state, true)
+    if ('rotor' in model) {
+      if (engineOn) {
+        const spin = (20 + this.throttle * 4) * dt
+        model.rotor.rotation.y += spin
+        model.antiTorque.rotation.x -= spin * 4.3
+      }
+    } else {
+      const { prop, disc, aileronL, aileronR, elevator, rudderPivot } = model
+      prop.rotation.z += dt * (engineOn ? 6 + 55 * this.throttle : 0)
+      prop.visible = !engineOn || this.throttle < 0.25
+      ;(disc.material as T.MeshBasicMaterial).opacity = engineOn
+        ? clamp(this.throttle * 0.22 + g.speed / 91 * 0.06, 0, 0.3)
+        : 0
+      aileronL.rotation.x = -rollIn * 0.45
+      aileronR.rotation.x = rollIn * 0.45
+      elevator.rotation.x = -pitchIn * 0.5
+      rudderPivot.rotation.y = rudder * 0.4
+    }
+    this.audio.update(this.throttle, g.speed, this.stall, this.state, true, g.helicopter)
     this.hold -= dt
     if (this.hold <= 0 && !p.pointers.size) {
       g.look *= 1 - (1 - Math.exp(-dt * 3))
       g.pitch *= 1 - (1 - Math.exp(-dt * 3))
     }
     // GTA chase camera: heading lag, vertical lag, look-at, partial roll.
-    const targetYaw = g.yaw + (rearView ? Math.PI : 0)
+    // Show the tail in profile at hover, then centre the chase view in flight.
+    const offset = g.helicopter && this.view === 'chase' ? .38 * (1 - clamp(g.speed / 24, 0, 1)) : 0
+    const targetYaw = g.yaw + (rearView ? Math.PI : offset)
     if (rearView || dt === 0) this.camYaw = targetYaw
     else this.camYaw += wrap(targetYaw - this.camYaw) * (1 - Math.exp(-dt * 2.2))
     const yaw = this.camYaw + g.look
@@ -672,10 +760,11 @@ export class Flight {
       const floorY = city.ground(this.camPos.x, this.camPos.z) + 2.5
       if (this.camPos.y < floorY) this.camPos.y = floorY
       camera.position.copy(this.camPos)
+      const aim = g.helicopter ? yaw : g.yaw
       camera.lookAt(
-        pos.x + Math.sin(g.yaw) * 6,
+        pos.x + Math.sin(aim) * 6,
         pos.y + 1.2,
-        pos.z - Math.cos(g.yaw) * 6,
+        pos.z - Math.cos(aim) * 6,
       )
       camera.rotateZ(-this.bank * 0.22)
     } else {
@@ -706,16 +795,17 @@ export class Flight {
     p.view.distance = pos.y
     p.view.bearing = yaw * (180 / Math.PI)
     p.view.tilt = tilt * (180 / Math.PI)
+    const aircraft = g.helicopter ? 'Helicopter' : 'Cessna 172'
     g.street =
       this.state === 'crashed'
         ? 'CRASHED — R recover · P road'
         : this.state === 'ditched'
           ? 'DITCHED — R recover · P road'
           : this.state === 'ground'
-            ? 'Cessna 172 · ground'
+            ? aircraft + ' · ground'
             : this.turning
               ? 'Returning to Rio'
-              : 'Cessna 172'
+              : aircraft
     g.streetText()
   }
 }

@@ -19,10 +19,10 @@ export interface StimulusEvent {
   yaw: number
   speed: number
   energy: number
-  mode: '' | 'walk' | 'drive' | 'flight' | 'boat'
+  mode: '' | 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat'
 }
 export interface PlayerState {
-  mode: '' | 'walk' | 'drive' | 'flight' | 'boat'
+  mode: '' | 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat'
   x: number
   y: number
   z: number
@@ -47,7 +47,7 @@ const keyDown = (p: Pilot, g: Ground, a: string, b?: string) =>
   )
 
 export class Ground {
-  mode: '' | 'walk' | 'drive' | 'flight' | 'boat' = ''
+  mode: '' | 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat' = ''
   pos = new T.Vector3()
   yaw = 0
   pitch = 0
@@ -150,7 +150,10 @@ export class Ground {
   }
   flight = new Flight()
   get flying() {
-    return this.mode === 'flight'
+    return this.mode === 'flight' || this.helicopter
+  }
+  get helicopter() {
+    return this.mode === 'helicopter'
   }
   toggleCamera() {
     if (this.boating) {
@@ -226,7 +229,7 @@ export class Ground {
       dz = this.pos.z - this.car.group.position.z
     return dx * dx + dy * dy + dz * dz < 30.25
   }
-  async enter(mode: 'walk' | 'drive' | 'flight' | 'boat', target?: View, fieldYaw?: number, fieldPitch = 0) {
+  async enter(mode: 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat', target?: View, fieldYaw?: number, fieldPitch = 0) {
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -256,8 +259,9 @@ export class Ground {
     const parking = mode !== 'boat' && !target && previous === 'drive' && !this.driving
     this.car.group.visible = this.driving || parking
     this.avenue.traffic.parked = parking ? this.car.group : undefined
-    if (mode === 'flight') {
-      this.avenue.reset()
+    if (this.flying) {
+      // Keep local road heights and collision footprints during vertical launch.
+      if (!this.helicopter || target) this.avenue.reset()
       this.entering = false
       this.avenue.city.changed = true
       this.onMode()
@@ -265,6 +269,7 @@ export class Ground {
         this,
         target?.x ?? (previous ? current.x : 29980),
         target?.z ?? (previous ? current.z : 6130),
+        this.helicopter ? fieldYaw ?? (previous ? previousYaw : -1.53) : -1.15,
       )
       return
     }
@@ -285,7 +290,7 @@ export class Ground {
         this.pos.set(target.x, 0, target.z)
         this.yaw = fieldYaw
         this.pitch = fieldPitch
-      } else if (!target && previous && previous !== 'flight' && previous !== 'boat' && previous !== mode) {
+      } else if (!target && previous && previous !== 'flight' && previous !== 'helicopter' && previous !== 'boat' && previous !== mode) {
         this.pos.copy(current)
         if (mode === 'walk') {
           this.parkedYaw = this.yaw
@@ -353,13 +358,13 @@ export class Ground {
       console.warn('enter failed; staying in place', err)
       if (previous === 'boat') {
         this.spawn()
-      } else if (previous && previous !== 'flight') {
+      } else if (previous && previous !== 'flight' && previous !== 'helicopter') {
         this.mode = previous
         this.pos.copy(current)
         this.yaw = previousYaw
         this.car.group.visible = carWasVisible
         this.avenue.traffic.parked = parkedWas
-      } else if (previous === 'flight') {
+      } else if (previous === 'flight' || previous === 'helicopter') {
         this.pos.copy(current)
         this.yaw = previousYaw
       } else this.spawn()
@@ -596,7 +601,11 @@ export class Ground {
         const agl = this.pos.y - this.avenue.locate(this.pos.x, this.pos.z, false).ground
         if (agl < 12) {
           const retention = this.onPropImpact(this.pos.x, this.pos.z, this.yaw, this.speed, true, agl)
-          if (retention < 1) this.speed *= Math.max(0, Math.min(1, retention))
+          if (retention < 1) {
+            const factor = Math.max(0, retention)
+            this.speed *= factor
+            if (this.helicopter) this.flight.retainSpeed(factor)
+          }
         }
       }
       // A ditching is a gentle water landing: no flee stimulus.

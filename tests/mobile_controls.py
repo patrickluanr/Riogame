@@ -145,6 +145,29 @@ with sync_playwright() as p:
     touch("End")
     neutral()
 
+    # Launch from the walking position and combine two independent touches.
+    launch = page.evaluate("[g.pos.x, g.pos.z]")
+    page.tap("#pause")
+    page.wait_for_function("world.pilot.paused", timeout=5000)
+    page.screenshot(path=images / "mobile-aircraft.jpg", quality=90)
+    page.tap("#rotorcraft")
+    assert page.evaluate("g.helicopter && [g.pos.x, g.pos.z]") == launch
+    assert abs(centre(page.locator("#brake"))[0] - centre(page.locator("#rear"))[0]) >= 46
+    sx, sy = centred()
+    gx, gy = centre(page.locator("#gas"))
+    drag("Start", sx + 12, sy - 32)
+    client.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[
+        dict(x=sx + 12, y=sy - 32, id=1), dict(x=gx, y=gy, id=2)
+    ]))
+    page.wait_for_function("world.pilot.move.z > .7 && g.keys.has('KeyW')")
+    page.evaluate("for(let i=0;i<60;i++)g.update(1/60,i*16.6667)")
+    assert page.evaluate("g.speed>10 && g.flight.vspeed>10")
+    touch("End")
+    neutral()
+    page.evaluate("for(let i=0;i<240;i++)g.update(1/60,i*16.6667)")
+    assert page.evaluate("g.speed<.01 && Math.abs(g.flight.vspeed)<.01")
+    print("Helicopter local launch, multi-touch climb and hover OK", flush=True)
+
     # An active touch cannot retain an obsolete portrait anchor on rotation.
     drag("Start", sx, sy)
     drag("Move", sx, sy - 50)
@@ -160,6 +183,6 @@ with sync_playwright() as p:
     neutral()
     page.set_viewport_size({"width": 360, "height": 780})
     centred()
-    print("Portrait/landscape walking joystick centred, clamped and released", flush=True)
+    print("Portrait/landscape helicopter joystick centred, clamped and released", flush=True)
     assert not errors, errors
     b.close()

@@ -183,6 +183,7 @@ export const destinations: Place[] = [
 ]
 const actions = new Set([
   'KeyP',
+  'KeyJ',
   'KeyB',
   'KeyW',
   'KeyA',
@@ -271,6 +272,8 @@ export class Pilot {
       if (e.code === 'Escape') this.menu()
       else if (e.code === 'KeyB' && this.city.ready && this.ground.mode)
         void this.ground.enter(this.ground.boating ? 'drive' : 'boat')
+      else if (e.code === 'KeyJ' && this.city.ready && this.ground.mode)
+        void this.ground.enter(this.ground.helicopter ? 'drive' : 'helicopter')
       else if (e.code === 'KeyP' && this.city.ready && this.ground.mode)
         void this.ground.enter(this.ground.flying ? 'drive' : 'flight')
       else if (e.code === 'KeyF') this.swap()
