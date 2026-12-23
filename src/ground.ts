@@ -594,13 +594,17 @@ export class Ground {
       )
       const throttle = bound(keyDown(p, this, 'KeyW') - keyDown(p, this, 'KeyS') + p.move.y, -1, 1)
       const rudder = bound(keyDown(p, this, 'KeyE') - keyDown(p, this, 'KeyQ'), -1, 1)
+      const xBefore = this.pos.x, zBefore = this.pos.z
       this.flight.update(this, dt, roll, pitch, throttle, !!keyDown(p, this, 'KeyV'), rudder, !!keyDown(p, this, 'Space'))
       // Low flight clips breakable poles/posts (wing height permitting);
       // the hook filters by prop height against altitude above ground.
-      if (this.onPropImpact && this.flight.state === 'air' && Math.abs(this.speed) > 8) {
+      if (this.onPropImpact && this.avenue.ready && this.flight.state === 'air' && Math.abs(this.speed) > 8) {
         const agl = this.pos.y - this.avenue.locate(this.pos.x, this.pos.z, false).ground
         if (agl < 12) {
-          const retention = this.onPropImpact(this.pos.x, this.pos.z, this.yaw, this.speed, true, agl)
+          // A sliding helicopter can clip a pole while pointing away from it.
+          const vx = this.helicopter && dt > 0 ? (this.pos.x - xBefore) / dt : undefined
+          const vz = this.helicopter && dt > 0 ? (this.pos.z - zBefore) / dt : undefined
+          const retention = this.onPropImpact(this.pos.x, this.pos.z, this.yaw, this.speed, true, agl, vx, vz)
           if (retention < 1) {
             const factor = Math.max(0, retention)
             this.speed *= factor

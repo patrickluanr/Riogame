@@ -160,12 +160,12 @@ with sync_playwright() as p:
         dict(x=sx + 12, y=sy - 32, id=1), dict(x=gx, y=gy, id=2)
     ]))
     page.wait_for_function("world.pilot.move.z > .7 && g.keys.has('KeyW')")
-    page.evaluate("for(let i=0;i<60;i++)g.update(1/60,i*16.6667)")
-    assert page.evaluate("g.speed>10 && g.flight.vspeed>10")
+    page.evaluate("for(let i=0;i<180;i++)g.update(1/60,i*16.6667)")
+    assert page.evaluate("g.speed>9 && g.flight.vspeed>6")
     touch("End")
     neutral()
-    page.evaluate("for(let i=0;i<240;i++)g.update(1/60,i*16.6667)")
-    assert page.evaluate("g.speed<.01 && Math.abs(g.flight.vspeed)<.01")
+    page.evaluate("for(let i=0;i<720;i++)g.update(1/60,i*16.6667)")
+    assert page.evaluate("g.speed<.05 && Math.abs(g.flight.vspeed)<.05")
     print("Helicopter local launch, multi-touch climb and hover OK", flush=True)
 
     # An active touch cannot retain an obsolete portrait anchor on rotation.

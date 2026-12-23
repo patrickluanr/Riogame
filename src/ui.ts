@@ -631,7 +631,7 @@ export function interfaceFor(w: World) {
     // Restart the tip for a direct aircraft switch (the flying class stays set).
     for (const animation of hint.getAnimations()) animation.currentTime = 0
     hint.innerHTML = g.helicopter
-      ? '<span>↑ ↓ move · A D turn · W S altitude · Q E slide · Space hover</span><span>Stick to move & turn · ↑ climb · ↓ land<br>Release to hover · Drag to look</span>'
+      ? '<span>↑ ↓ move · A D turn · W S altitude · Q E slide · Space hover</span><span>Stick to move & turn · ↑ climb · ↓ land<br>Release to slow into a hover · Drag to look</span>'
       : planeTips
     takeoffLabel.textContent = g.mode === 'flight' ? 'Drive' : 'Cessna 172'
     flightBtn.innerHTML = icon(g.flying ? CarFront : Plane)
@@ -894,7 +894,7 @@ export function interfaceFor(w: World) {
         '°\nVS ' +
         (f.vspeed >= 0 ? '+' : '') +
         f.vspeed.toFixed(1) +
-        ' m/s · THR ' +
+        (g.helicopter ? ' m/s · COLL ' : ' m/s · THR ') +
         Math.round(f.throttle * 100) +
         '%'
       if (altimeter !== lastAltimeter) altimeterEl.textContent = lastAltimeter = altimeter
