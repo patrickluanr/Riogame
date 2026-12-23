@@ -325,7 +325,7 @@ and blinds by distance and pixel footprint.
 central landmark meshes. The standard physical attribute layout and shared
 uniforms apply. In this variant `fx.x` selects paving (70), solar panels
 (71), exterior glass (72), lighting (73), pool water (74), stained glass
-(75), concrete grille (76) and A Noite window bays (77). The basins use
+(75), concrete grille (76) A Noite window bays (77), sash windows (78), office curtain walls (79), patinated metal roofs (80) and patterned tiles (81). The basins use
 animated surface normals and an analytic approximation of the reflected
 canopy, avoiding another scene capture. The plaza treatment lives in the
 terrain shader. Test the landmark variant both with and without

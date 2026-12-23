@@ -375,6 +375,42 @@ void main(){
     col=jewel*(.66+.39*step(.7,pane.y+pane.x))*(1.-.81*smoothstep(.44,.49,max(lead.x,lead.y)));
     emit=1.61*afterDark()+.18;
     enamel=.23;
+  }else if(k>77.5&&k<79.5){
+    // Recessed sash windows and full-height office glazing.
+    vec2 uv=st;
+    if(k>78.5){
+      vec2 axis=abs(norm.x)>abs(norm.z)?vec2(-norm.z,norm.x):vec2(norm.z,-norm.x);
+      uv=vec2(dot(P.xz,axis),P.y)/vec2(2.08,4.15);
+    }
+    vec2 q=abs(fract(uv)-.5);
+    float frame=max(q.x,q.y);
+    float bars=min(q.x,abs(q.y-.186));
+    float cover=1.-smoothstep(.018,.033,bars);
+    float border=smoothstep(.425,.458,frame);
+    float light=fract(dot(floor(uv),vec2(.347,.495)));
+    float office=step(78.5,k);
+    float lamp=afterDark()*mix(.72,step(.69,light),office);
+    vec3 interior=mix(paint*(.72+.46*light),vec3(.956,.702,.39),lamp);
+    float sash=max(border,cover*(1.-office))*(1.-smoothstep(110.,330.,d));
+    col=mix(interior,mix(vec3(.66,.62,.53),vec3(.21,.24,.25),office),sash);
+    enamel=.46*(1.-sash);
+    emit=lamp*(1.-sash);
+    spec=.52;
+    roughness=.24;
+  }else if(k>79.5&&k<80.5){
+    float oxide=texture2D(noiseTex,P.xz*.221+P.y*.063).r;
+    col*=.8+.38*oxide;
+    roughness=.49+.27*oxide-.21*weather.y;
+    metalness=.41;
+    spec=.76;
+  }else if(k>80.5&&k<81.5){
+    vec2 tile=vec2(dot(P.xz,vec2(norm.z,-norm.x)),P.y)*3.;
+    vec2 p=fract(tile)-.5;
+    float wave=sin(tile.y*1.7+sin(tile.x*2.3));
+    col=mix(paint,vec3(.87,.883,.82),smoothstep(.1,.34,wave));
+    col*=1.-.23*smoothstep(.46,.5,max(abs(p.x),abs(p.y)));
+    mapping=vec4(tile*.21,TILE,.66);
+    roughness=.28;
   }else if(k>76.5&&k<77.5){
     vec2 front=vec2(dot(P.xz-vec2(26565.46,-2700.2),vec2(.94187,.33594)),P.y-2.8);
     float across=abs(dot(norm.xz,vec2(.94187,.33594)));

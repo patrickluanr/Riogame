@@ -104,7 +104,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   current equal render/output ratios),
   `src/perf.ts` (`?perf` instrumentation, lazy-loaded).
 - City landmarks: `src/landmarkSites.ts` owns metric frames, access and
-  collision, `src/waterfront.ts` builds the meshes, `src/landmarkRenderer.ts`
+  collision, `src/waterfront.ts` and `src/civic.ts` build the meshes, `src/landmarkRenderer.ts`
   binds geometry and animates the wheel. See `tests/landmarks.mjs`.
 - Workers (module workers, geometry off main thread): `src/blocks.worker.ts`
   buildings, `src/relief.worker.ts` terrain, `src/paving.worker.ts` streets,
