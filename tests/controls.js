@@ -370,24 +370,46 @@ console.log('Cessna GTA flight: pitch, energy, stall, landing, crash, ditch, tur
     if (m.geometry) assert(m.geometry.attributes.position.array.every(Number.isFinite))
   })
   pilot.move.set(.5, 0, .8)
-  frames(60, 'KeyW')
-  assert(g.speed > 15 && g.pos.y > start.y + 10 && g.yaw > .8, 'stick and lift together')
+  frames(12, 'KeyW')
+  assert(g.speed < 1 && g.flight.vspeed < 1, 'rotor thrust builds gradually from hover')
+  frames(168, 'KeyW')
+  assert(g.speed > 9 && g.pos.y > start.y + 12 && Math.abs(g.yaw - .37) > .4, 'stick and lift together')
+  assert(g.flight.pitch < -.15)
   pilot.move.set(0, 0, 0)
-  frames(120, 'Space')
-  assert(g.speed < .001 && Math.abs(g.flight.vspeed) < .001)
-  frames(1200, 'KeyS')
+  const approach = g.pos.clone()
+  frames(1)
+  const travel = g.pos.clone().sub(approach).setY(0).normalize()
+  const previousYaw = g.yaw
+  g.yaw += Math.PI / 2
+  const yawTestStart = g.pos.clone()
+  frames(1)
+  assert(g.pos.clone().sub(yawTestStart).setY(0).normalize().dot(travel) > .99, 'yaw does not rotate velocity')
+  g.yaw = previousYaw
+  const beforeBrake = g.pos.clone()
+  const speedBeforeBrake = g.speed
+  frames(12, 'Space')
+  assert(g.speed > speedBeforeBrake * .75 && g.pos.distanceTo(beforeBrake) > 1, 'brake preserves momentum')
+  frames(540, 'Space')
+  assert(g.speed < .05 && Math.abs(g.flight.vspeed) < .05, 'counter-cyclic and collective trim settle into hover')
+  frames(3000, 'KeyS')
   assert.equal(g.flight.state, 'ground')
   assert(Math.abs(g.pos.y - 5.28) < .001)
-  frames(60, 'KeyW')
+  frames(180, 'KeyW')
   assert(g.flight.state === 'air' && g.flight.agl > 10)
   av.city.ground = () => 0
-  frames(300, 'KeyS')
+  frames(900, 'KeyS')
   assert.equal(g.flight.state, 'ditched')
   await g.enter('flight')
   assert(!heli.plane.visible && model.visible && !g.helicopter)
   await g.enter('helicopter', { x: 1000, z: 300 })
   assert(g.flight.model === heli && !model.visible && heli.plane.visible)
   assert(g.flight.state === 'air' && g.flight.health === 100)
+  const slopeStart = g.pos.x
+  av.city.ground = x => 4 + (x - slopeStart) * .65
+  g.yaw = 0
+  g.pos.y = 6.4
+  frames(180, 'KeyS')
+  assert(g.flight.state === 'crashed' && g.flight.crashReason === 'hard-landing', 'skids detect unsafe slope')
   await g.enter('drive')
   assert(!heli.plane.visible && g.driving)
   av.city.ground = () => 4

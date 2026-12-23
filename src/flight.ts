@@ -5,7 +5,10 @@ import { helicopter } from './helicopter'
 import { sharedAudio } from './audio'
 import { reducedMotionActive, type ReducedMotion } from './settings'
 
-const { clamp } = T.MathUtils
+const { clamp, smoothstep } = T.MathUtils
+const GRAVITY = 9.81
+const SKID_CLEARANCE = 1.28
+const HELICOPTER_CEILING = 3200
 // Local nose -Z. Fuselage loft, fixed tricycle gear and braced high wing.
 function skyhawk(material: T.Material) {
   const b = new Batch(),
@@ -173,9 +176,12 @@ export class Flight {
   model?: ReturnType<typeof skyhawk> | ReturnType<typeof helicopter>
   private fixedWing?: ReturnType<typeof skyhawk>
   private rotary?: ReturnType<typeof helicopter>
-  private forward = 0
-  private lateral = 0
+  // World-space momentum is independent of where the nose is pointing.
+  private helicopterVx = 0
+  private helicopterVz = 0
   private yawRate = 0
+  private collectiveThrust = GRAVITY
+  private liftTrim = 1
   bank = 0
   climb = 0
   pitch = 0
@@ -283,14 +289,16 @@ export class Flight {
     for (const d of this.smokeData) d.life = 0
     this.smokeAlive = 0
     this.smokeDirty = this.smokeColorDirty = true
-    this.forward = this.lateral = this.yawRate = this.vspeed = 0
+    this.helicopterVx = this.helicopterVz = this.yawRate = this.vspeed = 0
+    this.collectiveThrust = GRAVITY
+    this.liftTrim = 1
     const ground = g.p.city.ground(x, z)
     if (g.helicopter) {
       // Start high enough to clear towers even before a remote tile arrives.
       // A local launch can use the streamed geometry for a closer view.
       let altitude = ground + (g.avenue.ready ? 90 : 205)
       if (g.avenue.ready) {
-        altitude = Math.max(altitude, Math.min(3200, g.pos.y + 18))
+        altitude = Math.max(altitude, Math.min(HELICOPTER_CEILING, g.pos.y + 18))
         let roof
         while ((roof = g.avenue.buildingAt(x, z, 7, undefined, altitude - 12))) {
           altitude = roof.y + roof.h + 20
@@ -424,52 +432,133 @@ export class Flight {
     this.emit(g, 70, false, 6)
   }
   retainSpeed(factor: number) {
-    this.forward *= factor
-    this.lateral *= factor
+    this.helicopterVx *= factor
+    this.helicopterVz *= factor
   }
-  // Releasing the cyclic arrests drift. Collective release holds altitude.
-  private hoverStep(g: Ground, h: number, turn: number, cyclic: number, lift: number, strafe: number, brake: boolean) {
+
+  private helicopterStep(
+    g: Ground, h: number, turn: number, cyclic: number, lift: number, strafe: number, brake: boolean,
+  ) {
     const { pos } = g
     if (brake) turn = cyclic = lift = strafe = 0
-    if (this.state === 'ground') {
-      this.throttle = .32
-      if (lift <= 0) return
+    const onSkids = this.state === 'ground'
+    const sin = Math.sin(g.yaw), cos = Math.cos(g.yaw)
+    const forwardSpeed = sin * this.helicopterVx - cos * this.helicopterVz
+    const sideSpeed = cos * this.helicopterVx + sin * this.helicopterVz
+    const forwardFlight = smoothstep(forwardSpeed, 5, 27)
+
+    // A relaxed stick applies counter-cyclic to brake. The brake button
+    // asks for a stronger flare, within the same pitch and bank limits.
+    const assist = brake ? .085 : .05
+    const pitchTarget = onSkids ? 0 : clamp(
+      -.54 * cyclic + assist * forwardSpeed * (1 - Math.abs(cyclic)), -.56, .51,
+    )
+    const bankTarget = onSkids ? 0 : clamp(
+      .35 * strafe + .42 * turn * forwardFlight
+        - assist * sideSpeed * (1 - Math.max(Math.abs(strafe), Math.abs(turn) * forwardFlight)),
+      -.5, .5,
+    )
+    const controlResponse = 1 - Math.exp(-h * 5.4)
+    this.pitch += (pitchTarget - this.pitch) * controlResponse
+    this.bank += (bankTarget - this.bank) * controlResponse
+    const coordinatedTurn = GRAVITY * Math.tan(this.bank) / Math.max(8, forwardSpeed) * forwardFlight
+    const yawTarget = onSkids ? 0 : turn * (1.25 - 1.11 * forwardFlight) + coordinatedTurn
+    this.yawRate += (yawTarget - this.yawRate) * (1 - Math.exp(-h * 3.8))
+    g.yaw = wrap(g.yaw + this.yawRate * h)
+
+    // Ground effect fades with rotor height. In forward flight, cleaner
+    // airflow through the rotor improves lift. Slow trim catches up with
+    // both effects, and compensates for the vertical lift lost in a bank.
+    const groundEffect = (1 - smoothstep(this.agl, 0, 5.6)) * (1 - smoothstep(g.speed, 0, 18))
+    const liftEfficiency = 1 + .13 * groundEffect + .11 * smoothstep(g.speed, 7, 22)
+    const verticalFraction = Math.cos(this.pitch) * Math.cos(this.bank)
+    this.liftTrim += (liftEfficiency * verticalFraction - this.liftTrim) * (1 - Math.exp(-h * 2))
+    const landingSink = Math.min(8.5, .85 + .66 * Math.max(0, this.agl))
+    const targetClimbRate = lift * (lift < 0 ? landingSink : 9.5)
+    const verticalDrag = this.vspeed * (.15 + .012 * Math.abs(this.vspeed))
+    const targetThrust = onSkids && lift <= 0 ? GRAVITY * .61 : clamp(
+      (GRAVITY + (targetClimbRate - this.vspeed) * 1.6 + verticalDrag) / this.liftTrim,
+      4.6, 15.4,
+    )
+    this.collectiveThrust += (targetThrust - this.collectiveThrust) * (1 - Math.exp(-h * 4.8))
+    this.throttle = clamp((this.collectiveThrust - 4.6) / 10.8, 0, 1)
+    const thrust = this.collectiveThrust * liftEfficiency
+    const verticalAccel = thrust * verticalFraction - GRAVITY - verticalDrag
+
+    if (onSkids) {
+      if (lift <= 0 || verticalAccel <= 0) return
       this.state = 'air'
     }
-    const response = 1 - Math.exp(-h * (brake ? 7 : 3.6))
-    this.yawRate += (turn * (1.55 - .014 * g.speed) - this.yawRate) * response
-    g.yaw = wrap(g.yaw + this.yawRate * h)
-    this.forward += (cyclic * (cyclic < 0 ? 19 : 49) - this.forward) *
-      (cyclic ? 1 - Math.exp(-h * 1.05) : response)
-    this.lateral += (strafe * 19 - this.lateral) * response
-    this.pitch += (-cyclic * .28 - this.pitch) * response
-    this.bank += (this.yawRate * g.speed * .008 + strafe * .24 - this.bank) * response
-    // Cushion the last metres of descent so a held touch button lands gently.
-    const sink = clamp(this.agl * .77 + 1.25, 1.25, 16)
-    this.vspeed += (lift * (lift < 0 ? sink : 19) - this.vspeed) * response
-    const sin = Math.sin(g.yaw), cos = Math.cos(g.yaw)
-    pos.x = clamp(pos.x + (sin * this.forward + cos * this.lateral) * h, -39980, 39980)
-    pos.z = clamp(pos.z + (sin * this.lateral - cos * this.forward) * h, -23980, 23980)
-    pos.y = Math.min(pos.y + this.vspeed * h, 3200)
-    if (pos.y >= 3200) this.vspeed = Math.min(0, this.vspeed)
-    g.speed = Math.hypot(this.forward, this.lateral)
-    this.throttle = clamp(.56 + this.vspeed * .016 + g.speed * .003, .25, 1)
+
+    // Resolve the tilted rotor thrust into world axes before integrating.
+    // Fuselage drag rises with speed and is stronger during a sideslip.
+    const forwardAccel = -thrust * Math.sin(this.pitch) * Math.cos(this.bank)
+      - forwardSpeed * (.028 + .0016 * Math.abs(forwardSpeed))
+    const sideAccel = thrust * Math.sin(this.bank)
+      - sideSpeed * (.10 + .009 * Math.abs(sideSpeed))
+    this.helicopterVx += (sin * forwardAccel + cos * sideAccel) * h
+    this.helicopterVz += (-cos * forwardAccel + sin * sideAccel) * h
+    pos.x += this.helicopterVx * h
+    pos.z += this.helicopterVz * h
+    if (Math.abs(pos.x) > 39980) {
+      pos.x = clamp(pos.x, -39980, 39980)
+      this.helicopterVx = 0
+    }
+    if (Math.abs(pos.z) > 23980) {
+      pos.z = clamp(pos.z, -23980, 23980)
+      this.helicopterVz = 0
+    }
+    this.vspeed += verticalAccel * h
+    pos.y += this.vspeed * h
+    if (pos.y > HELICOPTER_CEILING) {
+      pos.y = HELICOPTER_CEILING
+      this.vspeed = Math.min(0, this.vspeed)
+    }
+    g.speed = Math.hypot(this.helicopterVx, this.helicopterVz)
+    this.climb = Math.atan2(this.vspeed, Math.max(18, g.speed))
+
     this.surface(g, pos.x, pos.z)
-    this.agl = pos.y - 1.28 - this.surfY
-    if (this.buildingHit(g, pos.x, pos.y - .7, pos.z, 1.35) ||
+    this.agl = pos.y - SKID_CLEARANCE - this.surfY
+    if (this.buildingHit(g, pos.x + sin * 1.1, pos.y - .65, pos.z - cos * 1.1, 2.05) ||
         this.buildingHit(g, pos.x, pos.y + 1.6, pos.z, 5.55) ||
         this.buildingHit(g, pos.x - sin * 6, pos.y + .7, pos.z + cos * 6)) {
       this.crash(g, 'building', 1)
-    } else if (this.agl <= 0) {
-      pos.y = this.surfY + 1.28
-      this.agl = 0
-      if (this.surfTerrain <= .02 && !this.surfRoad) this.crash(g, 'water', g.speed < 6 ? .3 : 1)
-      else if (g.speed > 8 || this.vspeed < -6) this.crash(g, 'hard-landing', .9)
-      else {
-        this.state = 'ground'
-        this.forward = this.lateral = this.yawRate = this.vspeed = g.speed = 0
-        this.pitch = this.bank = 0
+      return
+    }
+
+    // Skids can touch before the fuselage reaches the centre-height plane.
+    // Probe the corners on unpaved terrain once the aircraft is near it.
+    if (this.agl > 4) return
+    let contactY = this.surfY + SKID_CLEARANCE
+    let uneven = false
+    const pitchSin = Math.sin(this.pitch), bankSin = Math.sin(this.bank)
+    if (!this.surfRoad && this.surfTerrain > .02 && this.surfY - this.surfTerrain < .45) {
+      let highest = -Infinity, lowest = Infinity
+      for (const side of [-1, 1]) {
+        for (const fore of [-1.5, 1]) {
+          const x = side * 1.08
+          const ground = g.p.city.ground(pos.x + cos * x + sin * fore, pos.z + sin * x - cos * fore)
+          highest = Math.max(highest, ground)
+          lowest = Math.min(lowest, ground)
+          contactY = Math.max(contactY, ground + SKID_CLEARANCE + bankSin * x - pitchSin * fore)
+        }
       }
+      uneven = highest - lowest > .9
+    } else {
+      contactY += 1.08 * Math.abs(bankSin) + (pitchSin > 0 ? 1.5 : 1) * Math.abs(pitchSin)
+    }
+    if (pos.y > contactY) return
+    const sink = -this.vspeed
+    pos.y = contactY
+    this.agl = 0
+    if (this.surfTerrain <= .02 && !this.surfRoad) {
+      this.crash(g, 'water', g.speed < 5 && sink < 2.5 ? .3 : 1)
+    } else if (g.speed > 5 || sink > 3.5 || uneven || Math.hypot(this.pitch, this.bank) > .27) {
+      this.crash(g, 'hard-landing', .9)
+    } else {
+      this.state = 'ground'
+      this.helicopterVx = this.helicopterVz = this.yawRate = this.vspeed = g.speed = 0
+      this.pitch = this.bank = this.climb = 0
     }
   }
   update(
@@ -498,7 +587,7 @@ export class Flight {
     for (let step = 0; step < steps; step++) {
       const v = g.speed
       if (g.helicopter && (this.state === 'air' || this.state === 'ground')) {
-        this.hoverStep(g, h, rollIn, pitchIn, power, rudder, brake)
+        this.helicopterStep(g, h, rollIn, pitchIn, power, rudder, brake)
         continue
       }
       this.surface(g, pos.x, pos.z)
@@ -659,8 +748,11 @@ export class Flight {
         // Crashed or ditched: slide, settle, controls dead.
         g.speed *= slideK
         if (g.speed < 0.3) g.speed = 0
-        pos.x = clamp(pos.x + Math.sin(g.yaw) * g.speed * h, -39980, 39980)
-        pos.z = clamp(pos.z - Math.cos(g.yaw) * g.speed * h, -23980, 23980)
+        if (g.helicopter) this.retainSpeed(g.speed ? slideK : 0)
+        const vx = g.helicopter ? this.helicopterVx : Math.sin(g.yaw) * g.speed
+        const vz = g.helicopter ? this.helicopterVz : -Math.cos(g.yaw) * g.speed
+        pos.x = clamp(pos.x + vx * h, -39980, 39980)
+        pos.z = clamp(pos.z + vz * h, -23980, 23980)
         this.surface(g, pos.x, pos.z)
         const restY = this.state === 'ditched' ? 0.45 : this.surfY + 0.75
         pos.y += (restY - pos.y) * restK
@@ -708,7 +800,7 @@ export class Flight {
     const engineOn = this.state === 'air' || this.state === 'ground'
     if ('rotor' in model) {
       if (engineOn) {
-        const spin = (20 + this.throttle * 4) * dt
+        const spin = (40 - this.throttle * 1.6) * dt
         model.rotor.rotation.y += spin
         model.antiTorque.rotation.x -= spin * 4.3
       }
