@@ -153,3 +153,26 @@ test('local fields respect courtyard holes, heights, lamp temperatures and stabl
   assert(!lamps.lamps.visible)
   assert.notEqual(lamps.lamps.geometry, old)
 })
+
+test('SSAO tracks the live camera and depth attachment across toggles and restore', () => {
+  const pipeline = new FsrPipeline(true, 4)
+  const camera = new T.PerspectiveCamera(60, 2, 0.12, 145000)
+  pipeline.resize(800, 400, 800, 400)
+  const renderer = { setRenderTarget() {}, render() {} }
+  for (const quality of ['medium', 'high']) {
+    pipeline.setMsaa(4, quality)
+    pipeline.invalidate()
+    const target = pipeline.sceneTarget
+    assert(target.resolveDepthBuffer && target.depthTexture.isDepthTexture)
+    pipeline.present(renderer, camera)
+    const mat = pipeline.mesh.material
+    assert.equal(mat.defines.AO_TAPS, quality === 'medium' ? 8 : 16)
+    assert.equal(mat.uniforms.zScene.value, target.depthTexture)
+    assert.equal(mat.uniforms.lens.value.w, camera.projectionMatrix.elements[14])
+    assert.deepEqual(mat.uniforms.pixel.value.toArray(), [1 / 800, 1 / 400])
+  }
+  pipeline.setMsaa(4, 'off')
+  assert.equal(pipeline.sceneTarget.depthTexture, null)
+  pipeline.present(renderer, camera)
+  assert.equal(pipeline.mesh.material, pipeline.blitMat)
+})

@@ -342,3 +342,13 @@ High uses a 256² roof field for short reflected rays within 72 m of the
 camera. Each ray takes at most six samples and stops at 58 m. The static
 roof field supplies the silhouette. Reflected colour and floor bands are
 illustrative. The probe fades to the sky and runs only on the main view.
+
+## Screen-space ambient occlusion
+
+At fixed 1× the final triangle in `src/fsr.ts` reconstructs view-space
+positions from resolved depth with the live perspective projection. It
+samples opposing pairs at increasing radii and attenuates nearby contacts
+before the DOM HUD. Medium uses eight samples and High uses sixteen.
+Sky, distant geometry and bright highlights are protected. Off releases
+the depth texture and restores the colour-only resolve and plain blit.
+This screen-space estimate cannot see geometry outside the viewport.

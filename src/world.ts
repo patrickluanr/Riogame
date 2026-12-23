@@ -322,6 +322,7 @@ export class World {
       preset: this.graphics ? graphicsPreset(this.graphics) : undefined,
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
+      ssao: this.graphics?.ssao,
       trimmedBuildingTriangles: this.trimmedTriangles,
       distantBuildingPackets: this.distantPackets,
       shadowQuality: this.shadowQuality,
@@ -722,7 +723,7 @@ export class World {
     if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
       g.reflectionQuality === prev.reflectionQuality) return
     this.uniforms.streetReflections.value = g.reflectionQuality === 'high' ? 1 : 0
-    this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa))
+    this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa), g.ssao)
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality
       this.resizeShadow()
@@ -1579,7 +1580,7 @@ export class World {
       const presentStart = this.perfEnabled ? performance.now() : 0
       this.gpuBegin('present')
       try {
-        this.fsr.present(this.renderer)
+        this.fsr.present(this.renderer, this.camera)
       } finally {
         this.gpuEnd()
         this.recordPass('present')

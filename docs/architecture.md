@@ -233,8 +233,8 @@ uses wall occlusion and instance packing.
 | Sun shadow | Depth texture 1536²/2048² | Sun above the horizon outside full rain. Movement beyond 15% of the radius or radius change above 30%, streamed edits throttled to 350 ms | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
 | Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror at Y=0 with the street layer hidden. High includes the 32 m skyline band with distant shading. Uses base terrain beyond 1.9 km and disables grading. |
 | Wet-road reflection | ≤640 px wide | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
-| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Only colour is resolved for presentation. |
-| Present | Canvas | Every presented frame | 1:1 blit from the retained target at fixed 1× (or the equal-ratio override). HUD is DOM at CSS resolution. A post-FX chain (bloom/SSAO/DoF/final grade) may sit between Main and Present — allowed, not yet built; see shaders.md "Post FX / HDR migration path" for the grade-once contract. |
+| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Depth is resolved when SSAO is enabled. |
+| Present | Canvas | Every presented frame | A single presentation triangle applies optional SSAO at 1× before the DOM HUD. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. The sky updates on full redraws with a minimum idle cadence of 8 Hz on hardware renderers.

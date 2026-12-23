@@ -123,6 +123,7 @@ export function interfaceFor(w: World) {
     <label class="video-field"><span><b>Anti-aliasing</b><small>Smooth edges with multisample AA.</small></span><select id="gfxMsaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option></select></label>
     <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
     <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Ambient occlusion (SSAO)</b><small>Shade corners and contact points.</small></span><select id="gfxSsao">${qualityOptions}</select></label>
    </div></fieldset>
   </div>
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
@@ -411,6 +412,7 @@ export function interfaceFor(w: World) {
   const graphicsSelects = [
     [el('gfxMsaa') as HTMLSelectElement, 'msaa'],
     [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
+    [el('gfxSsao') as HTMLSelectElement, 'ssao'],
     [el('gfxReflection') as HTMLSelectElement, 'reflectionQuality'],
   ] as const
   const gfxPaint = () => {

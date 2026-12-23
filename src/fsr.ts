@@ -14,7 +14,7 @@ import * as T from 'three'
 // Written from the published algorithm description, not copied from AMD's
 // ffx_fsr1.h source. Colours are display-referred throughout (see
 // docs/shaders.md): targets are plain RGBA8 with no colour-space conversion.
-// At (near) 1:1 the present is a plain blit — RCAS only ever runs on an
+// At (near) 1:1 the present can also apply SSAO — RCAS only ever runs on an
 // EASU-upscaled image, never as a permanent sharpening filter.
 //
 // The retained scene target also replaces preserveDrawingBuffer: the
@@ -173,13 +173,64 @@ void main() {
 }
 `
 
-function target(width: number, height: number, samples: number, depth: boolean) {
+// Fuse contact shading with the existing presentation triangle. Reconstruct
+// view positions from the same camera that drew the retained depth attachment.
+const occlusionShader = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tScene;
+uniform highp sampler2D zScene;
+uniform vec4 lens;
+uniform vec2 pixel;
+vec3 positionAt(vec2 uv){
+  float depth=texture2D(zScene,uv).r;
+  float z=-lens.w/max(.0000001,1.-depth*2.-lens.z);
+  return vec3((uv*2.-1.)*lens.xy,1.)*z;
+}
+void main(){
+  vec3 color=texture2D(tScene,vUv).rgb;
+  vec2 uv=(floor(vUv/pixel)+.5)*pixel;
+  vec3 p=positionAt(uv);
+  if(p.z>=65.){gl_FragColor=vec4(color,1.);return;}
+  // Use the continuous side of each depth derivative at silhouettes.
+  vec2 x=vec2(pixel.x,0.), y=vec2(0.,pixel.y);
+  vec3 l=p-positionAt(uv-x), r=positionAt(uv+x)-p;
+  vec3 b=p-positionAt(uv-y), t=positionAt(uv+y)-p;
+  float band=.0008*p.z;
+  vec3 dx=mix(l,r,smoothstep(-band,band,abs(l.z)-abs(r.z)));
+  vec3 dy=mix(b,t,smoothstep(-band,band,abs(b.z)-abs(t.z)));
+  vec3 normal=cross(dx,dy);
+  normal*=inversesqrt(max(dot(normal,normal),1e-18));
+  if(dot(normal,p)>0.)normal=-normal;
+  float radius=min(2.15,.42+.14*p.z);
+  float span=clamp(radius/(2.*lens.y*p.z*pixel.y),3.,52.);
+  // Deterministic opposed pairs avoid noise crawling through moving views.
+  // Rotate by the golden angle between pairs, never between frames.
+  vec2 axis=vec2(.92387953,.38268343);
+  float sum=0.;
+  for(int i=0;i<AO_TAPS;i++){
+    float f=(float(i/2)+.5)/float(AO_TAPS/2);
+    vec2 offset=round(axis*(1.35+span*f*f));
+    vec2 q=uv+((i%2)==0?offset:-offset)*pixel;
+    if(i%2==1)axis=mat2(-.737369,.675490,-.675490,-.737369)*axis;
+    if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
+    vec3 delta=positionAt(q)-p;
+    float d2=max(dot(delta,delta),.000001);
+    float facing=max(0.,(dot(normal,delta)-.004)*inversesqrt(d2)-.095);
+    sum+=facing*max(0.,1.-d2/(radius*radius));
+  }
+  float ao=min(.37,sum*(1.36/float(AO_TAPS)))*(1.-smoothstep(26.,65.,p.z));
+  // Keep luminous shop signs and the sun bright.
+  color*=1.-ao*(1.-smoothstep(.66,.96,dot(color,vec3(.213,.715,.072))));
+  gl_FragColor=vec4(color,1.);
+}`
+
+function target(width: number, height: number, samples: number, depth: boolean, ao = false) {
   const rt = new T.WebGLRenderTarget(width, height, {
     samples,
     depthBuffer: depth,
-    // Presentation only reads colour. Retain the multisample depth attachment
-    // for water-only draws without copying it into the resolved framebuffer.
-    resolveDepthBuffer: false,
+    // Keep multisample depth for water-only draws. Only SSAO needs a resolved copy.
+    resolveDepthBuffer: ao,
+    depthTexture: ao ? new T.DepthTexture(width, height, T.UnsignedIntType) : null,
     stencilBuffer: false,
   })
   rt.texture.minFilter = T.LinearFilter
@@ -190,6 +241,8 @@ function target(width: number, height: number, samples: number, depth: boolean) 
 }
 
 export class FsrPipeline {
+  private ao: 'off' | 'medium' | 'high' = 'off'
+  private aoMat: T.ShaderMaterial
   private samples: number
   // Scene renders here (MSAA, depth retained for water-only frames).
   sceneTarget: T.WebGLRenderTarget
@@ -237,6 +290,12 @@ export class FsrPipeline {
       sharpness: { value: 0.85 },
     })
     this.blitMat = make(blitShader, { tScene: { value: null } })
+    this.aoMat = make(occlusionShader, {
+      tScene: { value: null },
+      zScene: { value: null },
+      lens: { value: new T.Vector4() },
+      pixel: { value: new T.Vector2() },
+    })
     this.mesh = new T.Mesh(geometry, this.blitMat)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
@@ -265,11 +324,16 @@ export class FsrPipeline {
     }
   }
 
-  setMsaa(samples: number) {
-    if (samples === this.samples) return
+  setMsaa(samples: number, ao = this.ao) {
+    if (samples === this.samples && ao === this.ao) return
+    const rebuild = samples !== this.samples || (ao === 'off') !== (this.ao === 'off')
+    this.ao = ao
+    this.aoMat.defines = { AO_TAPS: ao === 'high' ? 16 : 8 }
+    this.aoMat.needsUpdate = true
+    if (!rebuild) return
     this.samples = samples
     const old = this.sceneTarget
-    this.sceneTarget = target(old.width, old.height, samples, true)
+    this.sceneTarget = target(old.width, old.height, samples, true, ao !== 'off')
     old.dispose()
   }
 
@@ -284,6 +348,7 @@ export class FsrPipeline {
       Math.max(2, this.renderHeight),
       this.samples,
       true,
+      this.ao !== 'off',
     )
   }
 
@@ -322,7 +387,7 @@ export class FsrPipeline {
   }
 
   // Present the retained scene target to the canvas (render target null).
-  present(renderer: T.WebGLRenderer) {
+  present(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
     // Require a real upscale factor: render size rounds (round) and
     // canvas size floors (setDrawingBufferSize), so a 1px difference at
     // nominal 1:1 must not trigger full EASU+RCAS, and a 1px downscale
@@ -331,6 +396,18 @@ export class FsrPipeline {
       this.enabled &&
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
+    if (!upscaling && this.sceneTarget.depthTexture) {
+      const u = this.aoMat.uniforms
+      const m = camera.projectionMatrix.elements
+      u.lens.value.set(1 / m[0], 1 / m[5], m[10], m[14])
+      u.pixel.value.set(1 / this.sceneTarget.width, 1 / this.sceneTarget.height)
+      u.tScene.value = this.sceneTarget.texture
+      u.zScene.value = this.sceneTarget.depthTexture
+      this.mesh.material = this.aoMat
+      renderer.setRenderTarget(null)
+      renderer.render(this.scene, this.camera)
+      return
+    }
     if (!upscaling) {
       // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
       // part of the upscale pipeline, not a permanent sharpening pass
