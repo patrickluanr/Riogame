@@ -112,6 +112,8 @@ The 3D canvas renders at a fixed 1×: one scene pixel and one canvas pixel per C
 
 [Start on Praça Mauá](http://localhost:3000/?start=maua) and walk around the Museu do Amanhã to the sculpture at the far end of the pier. The pause menu also has walking starts for Píer Mauá, Museu de Arte do Rio, Edifício A Noite, Yup Star Rio and Catedral Metropolitana. Their URL values are `?start=pier`, `?start=mar`, `?start=anoite`, `?start=roda` and `?start=catedral`. These landmarks have modelled exteriors. The wheel is animated scenery.
 
+Seven additional walking starts cover Igreja da Candelária (`?start=candelaria`), Theatro Municipal (`?start=theatro`), Edifício Sede da Petrobras (`?start=petrobras`), Palácio do Catete (`?start=catete`), Palácio Gustavo Capanema (`?start=capanema`), Biblioteca Nacional (`?start=biblioteca`) and Palácio Tiradentes (`?start=tiradentes`). Select them from the pause menu to see their reconstructed exteriors.
+
 For neighborhood comparisons, try Rocinha, Cidade de Deus, Bangu, Madureira, Santa Teresa and Centro in the pause menu. The pause menu also takes you onto the Maracanã pitch, to the beach volleyball courts at Ipanema or to the palms of Jardim Botânico. These three stops switch to walking. F returns to a car on a nearby road. Try [a pitch-side start](http://localhost:3000/?start=maracana) or search for Metrô and Bicicletas to find mapped station areas. The radar draws tunnels with dashed lines, stacks flyovers by level and labels metro signs with M. B marks cycle docks when walking.
 
 ## Connect game systems

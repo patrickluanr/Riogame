@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 globalThis.fetch = async (path) => new Response(readFileSync('public' + path))
-const { pier, pierWalk, deckY, entries, underMuseum, onPier, bespoke, cabins } =
+const { civic, pier, pierWalk, deckY, entries, underMuseum, onPier, bespoke, cabins } =
   await import('../src/landmarkSites.ts')
 const { waterfront, prepareLandmarks } = await import('../src/landmarkRenderer.ts')
 const { urbanParcels } = await import('../src/data.ts')
@@ -37,11 +37,12 @@ async function stream(x, z) {
   street.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
   return street
 }
-test('replacement signatures cover only seven legacy survey shells', async () => {
+test('replacement signatures cover only matched survey shells', async () => {
   for (const [id, expected] of [
     [432, 0],
-    [433, 6],
-    [473, 1],
+    [433, 13],
+    [473, 31],
+    [513, 3],
   ]) {
     const src = await urbanParcels(id)
     let count = 0
@@ -56,7 +57,7 @@ test('replacement signatures cover only seven legacy survey shells', async () =>
 })
 test('landmarks have finite geometry, a working fallback, and upright wheel cabins', async () => {
   const models = await prepareLandmarks()
-  assert.equal(models.length, 7)
+  assert.equal(models.length, 14)
   for (const entry of models) {
     for (const m of [entry.base, entry.detail, ...(entry.moving ?? [])]) {
       for (const a of Object.values(m)) assert(a.every(Number.isFinite), entry.name)
@@ -107,7 +108,8 @@ test('both sides of the pier connect via the end walkway, without leaking into p
   assert(underMuseum(x, deckY + 2, z))
   assert(!underMuseum(x, deckY + 24, z))
 })
-test('all six walks start on clear ground and avoid surface carriageways', async () => {
+test('all thirteen walks start on clear ground and avoid surface carriageways', async () => {
+  assert.equal(new Set(entries.map(([slug]) => slug)).size, 13)
   for (const [slug, , x, z, yaw, pitch] of entries) {
     const street = await stream(x, z)
     assert(Number.isFinite(yaw + pitch))
@@ -115,6 +117,15 @@ test('all six walks start on clear ground and avoid surface carriageways', async
     assert(s.ground > 0.2, slug)
     assert(!street.blocked(x, z, 0.38), slug)
     assert(!(s.nearest?.road.tier >= 0 && s.off < 0 && !s.nearest.road.kind), slug)
+    const place = civic.find(({ walk }) => walk[0] === slug)
+    if (place) {
+      const { f, blocks } = place
+      const aim = Math.atan2(f.x - x, z - f.z)
+      assert(Math.cos(yaw - aim) > .9999, slug)
+      for (const [l, a, r, b] of blocks)
+        assert(street.blocked(...f.point((l+r)/2, (a+b)/2), .25), slug)
+      if (slug === 'capanema') assert(!street.blocked(...f.point(-21, -9), .25))
+    }
     if (slug === 'maua') {
       assert(street.obstacles.filter((f) => f.landmark).length >= 4)
       // Walk from the plaza, between the bollards, past the fountain and

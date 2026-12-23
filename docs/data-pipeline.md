@@ -228,7 +228,7 @@ offset to the first ring count, tile id, profile and height in decimetres to
 ## Praça Mauá and central landmarks
 
 The inputs are the OSM elements listed in [DATA.md](../DATA.md) and the
-existing IPP building cells 433 and 473. No tile or image download is added.
+existing IPP building cells 433, 473 and 513. No tile or image download is added.
 To refresh the hand-fitted outlines, project WGS84 nodes to EPSG:31983,
 subtract 660000 from easting and subtract northing from 7464000. Rotate
 the offsets from each anchor into its local frame in `src/landmarkSites.ts`.
@@ -241,7 +241,7 @@ A signature stores the four record header words, first ring length and first
 coordinate. On a survey refresh, unmatched records remain visible and
 can overlap the model. Inspect the old and new outlines before updating the
 signatures. Run `node --test tests/landmarks.mjs` to check the replacement
-counts and walk the clearance samples. Inspect all six starts from the pause
+counts and walk the clearance samples. Inspect all thirteen starts from the pause
 menu in daylight and rain, including the transition between plaza and pier.
 
 ## Transient rendering data

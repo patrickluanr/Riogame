@@ -1,3 +1,4 @@
+import { civicModels } from './civic'
 // Bespoke exteriors in metre-scale local frames. See DATA.md for the
 // footprint references and which details are reconstructed.
 import * as T from 'three'
@@ -605,6 +606,7 @@ const places = [
   { name: 'Edifício A Noite', f: noite, y: 2.8, model: newsTower },
   { name: 'Catedral Metropolitana', f: cathedral, y: 5, model: cathedralChurch },
   { name: 'Yup Star Rio', f: wheel, y: 3.27, model: starWheel },
+  ...civicModels,
 ]
 export function bakeLandmarks() {
   return places.map(({ name, f, y, model }) => {

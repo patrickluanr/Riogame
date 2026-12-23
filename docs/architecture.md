@@ -128,6 +128,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `barks.ts` | Deterministic PT-BR/EN pedestrian bark pools + greet/insult reactions (language from settings). |
 | `landmarkSites.ts` | Shared projected coordinates, named walks, pier surfaces and fixtures, and survey replacement signatures. |
 | `landmarkRenderer.ts` | Receives landmark buffers, groups distant and nearby details and updates the instanced wheel cabins. |
+| `civic.ts` | Builds the seven historic and modern civic exteriors in Centro and Catete. |
 | `waterfront.ts` | Builds the museum, pier, MAR, Visconde de Mauá monument, A Noite, cathedral and observation wheel. |
 | `waterfront.worker.ts` | Transfers the assembled static and animated landmark buffers to World once at startup. |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |

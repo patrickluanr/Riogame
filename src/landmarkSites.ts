@@ -127,6 +127,126 @@ for (let i = 0; i < 34; i++) {
   if (i % 2 === 0) trees.push([u, -34])
   if (i % 3 === 1) trees.push([u, 29.75])
 }
+// OSM outlines fitted to the IPP survey. Local +Z faces the main approach.
+// Collision rectangles use [west, north, east, south] in the local frame.
+type Bounds = [number, number, number, number]
+function site(
+  slug: string,
+  name: string,
+  f: ReturnType<typeof frame>,
+  y: number,
+  h: number,
+  blocks: Bounds[],
+  u: number,
+  v: number,
+  pitch: number,
+) {
+  const walk = [slug, name, ...f.point(u, v), f.angle + Math.atan2(-u, v), pitch] as const
+  return { name, f, y, h, blocks, walk }
+}
+export const civic = [
+  site(
+    'candelaria',
+    'Igreja da Candelária',
+    frame(26900.86, -2298.94, -1.9127),
+    2.8,
+    49,
+    [
+      [-18, -36, 18.9, 35.5],
+      [-21, -13, 21, 4],
+    ],
+    0,
+    80,
+    -0.34,
+  ),
+  site(
+    'theatro',
+    'Theatro Municipal',
+    frame(27004.98, -1390.04, -0.5),
+    4.9,
+    38,
+    [
+      [-25, -38, 34, -8],
+      [-17, -8, 29, 16],
+      [-12, 16, 26, 35],
+      [-9, 35, 24, 40],
+    ],
+    6,
+    86,
+    -0.31,
+  ),
+  site(
+    'petrobras',
+    'Edifício Sede da Petrobras',
+    frame(26728.9, -1332.22, -0.3327),
+    11.3,
+    108.38,
+    [[-37, -37, 37, 37]],
+    -63,
+    92,
+    -0.52,
+  ),
+  site(
+    'catete',
+    'Palácio do Catete',
+    frame(27031.05, 475.7, 1.504),
+    2.9,
+    23.8,
+    [
+      [-13, -13, 13, 16.4],
+      [-8, -16.4, 7, -13],
+    ],
+    -6,
+    36,
+    -0.32,
+  ),
+  site(
+    'capanema',
+    'Palácio Gustavo Capanema',
+    frame(27303.48, -1366.41, -0.297),
+    6.4,
+    82.2,
+    [
+      [9, -48, 33, 49],
+      [-14, -15, -3, -4],
+    ],
+    -34,
+    56,
+    -0.51,
+  ),
+  site(
+    'biblioteca',
+    'Biblioteca Nacional',
+    frame(27136.13, -1319.13, 1.2418),
+    5.5,
+    39.3,
+    [
+      [-43, -3, 43, 23],
+      [-10, 23, 10, 29],
+      [-14, -28, 14, -3],
+    ],
+    0,
+    68,
+    -0.37,
+  ),
+  site(
+    'tiradentes',
+    'Palácio Tiradentes',
+    frame(27298.13, -1956.13, 2.541),
+    2.7,
+    35,
+    [
+      [-35, -15, 35, 15],
+      [-30, -18, 30, 18],
+    ],
+    -42,
+    44,
+    -0.38,
+  ),
+]
+// The ministry's free-standing pilotis leave most of the plaza open.
+for (const u of [-31, -24, -17, -10, -3, 4])
+  for (const v of [-16, -2]) civic[4].blocks.push([u - 0.6, v - 0.6, u + 0.6, v + 0.6])
 export const entries = [
   ['maua', 'Museu do Amanhã · Praça Mauá', ...pier.point(-38, 6), pier.angle + Math.PI / 2 - 0.06, -0.117],
   ['pier', 'Píer Mauá · Baía de Guanabara', ...pier.point(346, 31), pier.angle - Math.PI / 2 + 0.31, -0.13],
@@ -134,11 +254,20 @@ export const entries = [
   ['mar', 'Museu de Arte do Rio', ...mar.point(55, 16), mar.angle - Math.PI / 2 - 0.48, -0.17],
   ['roda', 'Yup Star Rio · Porto Maravilha', ...wheel.point(-19, 75), wheel.angle + 0.25, -0.431],
   ['catedral', 'Catedral Metropolitana', ...cathedral.point(12, 79), cathedral.angle - 0.15, -0.43],
+  ...civic.map((place) => place.walk),
 ] as const
 // Matching full signatures makes this fail safely if a survey tile is rebuilt.
 // Both geometry and obstacle workers skip only the replaced IPP records.
 const replaced: Record<number, number[][]> = {
   433: [
+    // Igreja de Nossa Senhora da Candelária
+    [1, 26, 370, 5, 9387, 17073],
+    [1, 26, 358, 5, 9298, 16797],
+    [1, 28, 352, 8, 9027, 16953],
+    [2, 28, 230, 20, 9003, 16905],
+    [1, 28, 116, 8, 8586, 16956],
+    [1, 28, 116, 5, 9316, 17092],
+    [1, 28, 116, 5, 9200, 16746],
     [1, 29, 83, 4, 7043, 10468],
     [1, 26, 42, 60, 7438, 10621],
     [1, 26, 34, 4, 7439, 10706],
@@ -146,7 +275,50 @@ const replaced: Record<number, number[][]> = {
     [2, 26, 285, 7, 5102, 11844],
     [1, 24, 264, 6, 4931, 11929],
   ],
-  473: [[1, 50, 741, 1534, 5801, 7477]],
+  473: [
+    [1, 50, 741, 1534, 5801, 7477],
+    // Theatro Municipal
+    [1, 48, 322, 88, 10104, 5695],
+    [2, 49, 207, 66, 10189, 5607],
+    // Edifício Sede da Petrobras
+    [2, 113, 1059, 26, 7523, 6192],
+    [1, 113, 977, 18, 6974, 6910],
+    [1, 113, 977, 10, 6812, 6434],
+    [1, 113, 977, 4, 7506, 6882],
+    // Palácio Gustavo Capanema
+    [1, 64, 822, 154, 12777, 6236],
+    [1, 64, 820, 35, 13261, 6082],
+    [2, 64, 761, 26, 12853, 6237],
+    [2, 64, 726, 9, 12649, 6241],
+    [1, 65, 131, 12, 13212, 5838],
+    [1, 61, 114, 13, 13238, 6692],
+    [1, 61, 114, 12, 12995, 5912],
+    // Biblioteca Nacional
+    [1, 55, 393, 4, 11368, 6887],
+    [2, 56, 308, 221, 11238, 6378],
+    [1, 54, 245, 317, 11234, 6359],
+    [1, 54, 245, 237, 11505, 7136],
+    [1, 54, 245, 13, 11047, 6795],
+    // Palácio Tiradentes
+    [1, 27, 289, 47, 13007, 323],
+    [1, 27, 276, 12, 13187, 314],
+    [1, 26, 259, 7, 13105, 254],
+    [4, 26, 236, 39, 13041, 212],
+    [1, 28, 217, 4, 12889, 690],
+    [1, 27, 216, 4, 12748, 477],
+    [1, 27, 196, 4, 13364, 359],
+    [1, 27, 196, 18, 13196, 506],
+    [1, 27, 196, 19, 13045, 170],
+    [1, 27, 196, 26, 12911, 639],
+    [1, 27, 196, 22, 12785, 362],
+    [4, 27, 174, 34, 12982, 207],
+  ],
+  513: [
+    // Palácio do Catete
+    [1, 29, 238, 6, 10406, 4841],
+    [1, 29, 213, 4, 10330, 4774],
+    [3, 29, 194, 10, 10116, 4629],
+  ],
 }
 export function bespoke(id: number, src: Int16Array, at: number) {
   const set = replaced[id]
@@ -198,6 +370,16 @@ export function landmarksNear(x: number, z: number, obstacles: Footprint[]) {
     const radius = Math.max(...a.map(([u, v]) => Math.hypot(u - cx, v - cz)))
     obstacles.push({ landmark: true, x: cx, z: cz, radius, h, y: base, v: a.flat(), holes: [] })
   }
+  for (const { f, y, h, blocks } of civic) {
+    if (Math.hypot(x - f.x, z - f.z) > 470) continue
+    for (const [l, a, r, b] of blocks)
+      add(f, y, h, [
+        [l, a],
+        [r, a],
+        [r, b],
+        [l, b],
+      ])
+  }
   if (Math.hypot(x - 26749, z + 3060) < 555) {
     add(pier, deckY, 18, [
       [73, -16],
@@ -236,10 +418,10 @@ export function landmarksNear(x: number, z: number, obstacles: Footprint[]) {
       cathedral,
       5,
       74.7,
-      Array.from({ length: 56 }, (_, i): Point2 => [
-        52.8 * Math.cos((i * Math.PI) / 28),
-        52.8 * Math.sin((i * Math.PI) / 28),
-      ]),
+      Array.from(
+        { length: 56 },
+        (_, i): Point2 => [52.8 * Math.cos((i * Math.PI) / 28), 52.8 * Math.sin((i * Math.PI) / 28)],
+      ),
     )
   }
 }
