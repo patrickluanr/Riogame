@@ -1,4 +1,4 @@
-import { type Body, carBody, touches, overlaps, trafficScale } from './collision'
+import { boxContact, type Contact, type Body, carBody, touches, overlaps, trafficScale } from './collision'
 import * as T from 'three'
 import { along, at, nodeKey, bound, lanePoint, closest } from './roads'
 import type { Strip } from './surface'
@@ -335,13 +335,13 @@ export class Traffic {
       return overlaps(hull, carBody(d.x, d.z, d.yaw, d.style), 0.35)
     })
   }
-  blocked(x: number, z: number, margin: number, height?: number, hull?: Body) {
+  blocked(x: number, z: number, margin: number, height?: number, hull?: Body, contact?: Contact) {
     if (!this.enabled || !this.root.visible) return false
     return this.agents.some((d) => {
       if ((height !== undefined && Math.abs(d.y - height) > 2.8) || !near(x, z, d.x, d.z, 6 + margin))
         return false
       const other = carBody(d.x, d.z, d.yaw, d.style)
-      return hull ? overlaps(hull, other) : touches(other, x, z, margin)
+      return hull ? (contact ? boxContact(hull, other, contact) : overlaps(hull, other)) : touches(other, x, z, margin)
     })
   }
   seed(lines: Strip[], cx: number, cz: number) {

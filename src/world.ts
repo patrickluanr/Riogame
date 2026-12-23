@@ -473,8 +473,10 @@ export class World {
     // Breakable props: Ground asks before its collision stop; a break
     // startles pedestrians (impact stimulus at the prop), plays the
     // crash/spark audio, and a downed electrical pole keeps arcing.
-    this.pilot.ground.onPropImpact = (x, z, yaw, speed, plane, altitude) =>
-      this.breakables.impact(x, z, yaw, speed, plane, altitude)
+    this.pilot.ground.onPropImpact = (x, z, yaw, speed, plane, height, vx, vz) =>
+      this.breakables.impact(x, z, yaw, speed, plane, height, vx, vz)
+    this.pilot.ground.onCrash = (speed, x, z) =>
+      sharedAudio.propCrash(speed, false, 0, Math.round(x + z))
     this.breakables.onBreak = (event) => {
       const g = this.pilot.ground
       const pan = clamp(

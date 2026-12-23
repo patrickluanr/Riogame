@@ -1,3 +1,4 @@
+import type { RecordProp } from './packets'
 import { read } from './data'
 import { Bucket, walkWidth, waterfront, type Strip } from './surface'
 import { appendSegments, type Segment, along, lanePoint, bound } from './roads'
@@ -133,6 +134,7 @@ export function utilities(
   cz: number,
   clear: Clear,
   fix: Fix,
+  record?: RecordProp,
 ) {
   const poles: Pole[] = []
   const distance = (x: number, z: number) => Math.hypot(x - cx, z - cz)
@@ -305,8 +307,12 @@ export function utilities(
         }
       }
     if (p.source || p.links) {
-      hardware(b, p, detail)
-      fix(p.x, p.z, 0.149)
+      const emit = () => {
+        hardware(b, p, detail)
+        fix(p.x, p.z, 0.149)
+      }
+      if (record) record('electricPole', p.x, p.y, p.z, emit)
+      else emit()
     }
   }
 }

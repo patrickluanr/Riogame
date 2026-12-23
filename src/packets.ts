@@ -1,4 +1,19 @@
 import type { Batch } from './mesh'
+import type { BreakableKind } from './breakableMath'
+
+export type PropPart = {
+  kind: BreakableKind
+  x: number
+  y: number
+  z: number
+  vertex: number
+  vertices: number
+  first: number
+  faces: Uint32Array
+  circles: [first: number, end: number]
+  bodies: [first: number, end: number]
+}
+export type RecordProp = (kind: BreakableKind, x: number, y: number, z: number, emit: () => void) => void
 type Geometry = {
   stops?: Int16Array
   p: Float32Array
@@ -12,7 +27,7 @@ export type Packets = Geometry & { ranges: Range[] }
 
 // Run in the streaming worker. Bin each triangle once and compute exact bounds
 // (even for long walls spanning cells). No per-triangle arrays or Three objects.
-export function packets(source: Batch | Geometry, span: number): Packets {
+export function packets(source: Batch | Geometry, span: number, parts: PropPart[] = []): Packets {
   const g: Geometry =
     source.p instanceof Float32Array
       ? (source as Geometry)
@@ -65,6 +80,7 @@ export function packets(source: Batch | Geometry, span: number): Packets {
     range.count = 0
   }
   const sorted = p.length < 3 * 65535 ? new Uint16Array(n) : new Uint32Array(n)
+  let partIndex = 0
   for (let i = 0; i < n; i += 3) {
     const r = ranges[cells[i / 3]],
       k = r.first + r.count
@@ -72,6 +88,10 @@ export function packets(source: Batch | Geometry, span: number): Packets {
     sorted[k + 1] = ix[i + 1]
     sorted[k + 2] = ix[i + 2]
     r.count += 3
+    while (partIndex < parts.length && i >= parts[partIndex].first + parts[partIndex].faces.length * 3)
+      partIndex++
+    const part = parts[partIndex]
+    if (part && i >= part.first) part.faces[(i - part.first) / 3] = k
   }
   return { stops: g.stops, p: g.p, rgb: g.rgb, fx: g.fx, uv: g.uv, ix: sorted, ranges }
 }

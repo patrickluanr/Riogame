@@ -16,6 +16,7 @@ globalThis.innerWidth = 1024
 globalThis.innerHeight = 640
 globalThis.fetch = async (p) => new Response(readFileSync('public' + p))
 const { Ground } = await import('../src/ground.ts')
+const { body, overlaps, boxContact } = await import('../src/collision.ts')
 const { StreetMap } = await import('../src/streetMap.ts')
 const region = JSON.parse(readFileSync('public/data/region.json')),
   buildings = JSON.parse(readFileSync('public/data/buildings.json')).cells
@@ -72,6 +73,51 @@ await start()
 frames(180, 'KeyW')
 console.log('Drive', g.pos, g.street, g.speed)
 assert(g.speed > 5)
+// Compare identical flat runs with a paved road and with no road nearby.
+{
+  const base = g.pos.clone()
+  const { speed, engine, slip } = g
+  const originalLocate = av.locate
+  const originalBlocked = av.vehicleBlocked
+  av.vehicleBlocked = () => false
+  const speedOn = (off) => {
+    av.locate = () => ({ ground: base.y, off })
+    g.pos.copy(base)
+    g.speed = g.engine = g.slip = 0
+    frames(600, 'KeyW')
+    return g.speed
+  }
+  const paved = speedOn(-2)
+  const dirt = speedOn(Infinity)
+  assert(paved > 35 && dirt / paved > .97, `paved ${paved} dirt ${dirt}`)
+  av.locate = originalLocate
+  av.vehicleBlocked = originalBlocked
+  g.pos.copy(base)
+  Object.assign(g, { speed, engine, slip })
+}
+// A full-speed hit against a narrow barrier must resolve on the approach side.
+{
+  const base = g.pos.clone()
+  const { speed, engine, slip, yaw, slideX, slideZ } = g
+  const originalLocate = av.locate
+  const originalBlocked = av.vehicleBlocked
+  const barrier = body(base.x, base.z - 8, 0, 5, .12)
+  av.locate = () => ({ ground: base.y, off: -2 })
+  av.vehicleBlocked = (car, normal) => normal ? boxContact(car, barrier, normal) : overlaps(car, barrier)
+  g.speed = 38
+  g.yaw = g.slip = 0
+  let bounced = false
+  for (let i = 0; i < 18; i++) {
+    g.moving(1 / 60, 0, 0, false)
+    assert(g.pos.z > barrier.z + 2.265, 'car penetrated the barrier')
+    bounced ||= g.speed < -1
+  }
+  assert(bounced, 'head-on impact should rebound')
+  av.locate = originalLocate
+  av.vehicleBlocked = originalBlocked
+  g.pos.copy(base)
+  Object.assign(g, { speed, engine, slip, yaw, slideX, slideZ })
+}
 frames(120, 'Space')
 assert.equal(g.speed, 0)
 const parked = g.pos.clone()

@@ -254,28 +254,14 @@ business category. The shader can swap in alternate artwork for categories
 0–15 independently of fixture orientation. All four atlases use top-left
 row-major order with inset UVs to avoid mip bleed.
 
-## Breakables discard injection
+## Breakable props
 
-Street props are merged Batch packets, not instances, so a broken prop's
-original cannot be scaled to zero. `src/breakables.ts` clones the props
-material and injects a capsule discard into its fragment shader: fragments
-inside any active capsule (`brokenSegA[i]`/`brokenSegB[i]` vec4 uniform
-arrays, segment endpoints + radius) are discarded, leaving a stump while a
-pooled replica mesh animates the fall. Rules learned the hard way:
-
-- The uniform **declarations** must be injected with the discard code,
-  before `void main(){`. Shipping the loop without declarations failed
-  compilation and made every prop packet vanish after the first damage,
-  while telemetry still reported hiding as active.
-- Guard the injection shape (world-space `P` varying present, no existing
-  `brokenSegA`) and record `materialFailed` honestly; telemetry
-  `hideOriginals` is true only with a live material.
-- The shadow pass uses an override material, so a fallen prop may still
-  cast a standing shadow until the street tile rebuilds. Known limit,
-  documented in README.
-- Verify in browser after the first break: zero shader console errors and
-  neighbouring props still rendering. See
-  [agent-playbook.md](agent-playbook.md).
+The street worker records which triangles and hitboxes belong to each
+breakable prop. On impact the game copies those triangles into a movable
+mesh with the same material attributes, then degenerates the originals
+in the shared index buffer. The same triangles disappear in the colour
+and shadow passes. A crash requires no extra fragment shader or draw
+calls for undamaged props.
 
 ## Defines
 

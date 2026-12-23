@@ -36,19 +36,11 @@ in [data-pipeline.md](data-pipeline.md), tests/hosting in
   scenario states are proportion-assigned at spawn, not site-placed.
   Barks (`src/barks.ts`) are targeted at the nearest pedestrian from
   `src/world.ts`; language comes from settings (PT-BR default).
-- **Breakables:** props are baked into merged packet meshes by the
-  street layer, so there is no instance to hide. `src/breakables.ts`
-  registers nearby props from avenue collision data (`fixed` circles
-  whose radius fingerprints the kind, plus `bodies`), hides a broken
-  original with a fragment-shader discard capsule on a cloned props
-  material, removes collision by parking every fixture at the footprint far away
-  (radius 0 still collides as a point), applies the discard material
-  to instanced root meshes too, and plays
-  a pooled falling copy. Thresholds/curves are pure in
-  `src/breakableMath.ts`. Broken/bent state is keyed by kind +
-  decimetre position and re-applied across neighbourhood swaps until
-  repair; a fix that only handles the visual or only the hitbox, or
-  that dies at tile swap, is incomplete.
+- **Breakables:** the street worker records the geometry and collision ranges
+  for each supported prop. `src/breakables.ts` moves the exact mesh, removes
+  its standing hitboxes on a break and adds a collider once the wreck settles.
+  Damage is keyed by kind and decimetre position and reapplied at tile swaps.
+  Thresholds and fall curves are in `src/breakableMath.ts`.
 - **Settings/save:** `src/settings.ts` is the single source of truth
   (versioned envelope, injectable storage); `src/ui.ts` renders the
   pause controls, `src/world.ts` applies consumers, the M key routes
@@ -66,7 +58,7 @@ index.html ──► main ──► World ──┬─► City ─────�
                                 │                           props, collision)
                                 ├─► Forest / Pedestrians / StreetLight / rain
                                 ├─► Breakables (registry from Avenue
-                                │    collision; discard material on props)
+                                │    collision; exact mesh extraction)
                                 ├─► Settings store ─► density/volumes/mute/
                                 │    language/reduced-motion consumers
                                 └─► shared uniforms ─► every ShaderMaterial
@@ -133,7 +125,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `waterfront.worker.ts` | Transfers the assembled static and animated landmark buffers to World once at startup. |
 | `blocks.worker.ts` | Building worker: decodes survey records, earcut-triangulates rings into height-band chunks with bounds. |
 | `breakableMath.ts` | Pure breakable-prop math: per-kind specs, scrape/bend/break impact thresholds with prior-damage weakening, fall direction/duration/state curve, seeded spark/debris parameters. |
-| `breakables.ts` | Breakable street props (electrical poles, lamp/signal/sign posts, hydrants, benches, bins, bollards, bus shelters, planters, mailboxes, bike racks, gym bars, phone booths, kiosks; cone/fence/newspaper-box math kinds have no placed data yet): registry from collision/amenities/bodies, discard-capsule original hiding incl. instanced meshes, topple/crumple/launch animation, spark/debris bursts, repair respawn. |
+| `breakables.ts` | Uses the original street prop geometry for falling and bent objects, with sparks, debris, wreck colliders and timed repairs. |
 | `city.ts` | Tile streaming manager: cells, terrain/building/street-mask residency, LOD goals, hysteresis eviction, earth/facade materials. |
 | `collision.ts` | Rotated-box vehicle bodies (metres, vehicle-local axes) and overlap/touch tests for car collision. |
 | `data.ts` | Tile path helpers (memoised `asset()` base resolution + data-version stamp), gzip `read()` via `DecompressionStream`, in-flight de-duplication + 24 MiB body LRU, fetch timeout/retry, elevation delta decode, building clearance filtering. |

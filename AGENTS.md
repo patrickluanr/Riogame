@@ -289,16 +289,11 @@ Rules for tiers 2–3, all mandatory:
   circles, `bodies`), props and registries are rebuilt on swap. Anything
   keyed by object identity dies at swap; key persistent state by
   kind + decimetre position and re-apply after swap. The old
-  neighbourhood stays live until the replacement is ready — never clear
-  first. Breakables are the worked example: originals are baked into
-  merged packet meshes (not instanced), hidden by a shader discard
-  capsule, and collision is removed by parking every `fixed` circle/body at the
-  footprint far away (offset +1,000,000 m, radius/half-extents zeroed;
-  zeroing alone still collides as a point in `touches()`/`open()`),
-  restored verbatim on repair, with an authoritative re-disable sweep
-  after each tile swap;
-  a broken prop must lose BOTH its visual and its hitbox, across swaps
-  and until repair.
+  neighbourhood stays live until the replacement is ready. The street
+  worker records each supported prop's triangle and hitbox ranges.
+  A damaged prop keeps its original geometry as it moves. Degenerate
+  the original triangles and move standing hitboxes out of reach when
+  it breaks. Restore them on repair and reapply damage at tile swaps.
 - **Determinism vs wall clock:** world *content* (what spawns where, with
   what identity) must be seeded/slice-count based so rebuilds match.
   Load *pacing* (how much integration/upload work lands per frame, how

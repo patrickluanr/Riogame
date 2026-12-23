@@ -142,4 +142,5 @@ export function attach(data: import('./packets').Packets, mat: T.Material, root:
     if (road) mesh.userData.pavement = true
     root.add(mesh)
   }
+  return ix
 }

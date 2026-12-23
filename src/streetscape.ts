@@ -61,7 +61,13 @@ import {
   roadHeight,
 } from './surface'
 import { StreetMap, type Footprint } from './streetMap'
-import { packets } from './packets'
+import { packets, type PropPart, type RecordProp } from './packets'
+import type { BreakableKind } from './breakableMath'
+
+const facilityProps: Partial<Record<Facility[2], BreakableKind>> = {
+  bench: 'bench', rack: 'bikeRack', bike: 'bikeRack', gym: 'gymBar',
+  phone: 'phoneBooth', hydrant: 'hydrant', bin: 'trashBin',
+}
 export type CellRef = { id: number; canBuild: boolean; x: number; z: number }
 // Content key for the shop/sign atlases, computed here in the worker so
 // the main thread compares two short strings instead of JSON.stringify-ing
@@ -292,6 +298,20 @@ export class Streetscape extends StreetMap {
     this.bind(segments, g, obstacles)
     const props = new Batch(),
       balconies = new Batch()
+    const propParts: PropPart[] = []
+    const record: RecordProp = (kind, x, y, z, emit) => {
+      const vertex = props.p.length / 3
+      const first = props.ix.length
+      const fixed = this.fixed.length
+      const bodies = this.bodies.length
+      emit()
+      if (props.ix.length === first || (fixed === this.fixed.length && bodies === this.bodies.length)) return
+      propParts.push({
+        kind, x, y, z, vertex, vertices: props.p.length / 3 - vertex, first,
+        faces: new Uint32Array((props.ix.length - first) / 3),
+        circles: [fixed, this.fixed.length], bodies: [bodies, this.bodies.length],
+      })
+    }
     const parked: Parked[] = []
     const signs: string[] = []
     const posts = new Map<Footprint, number>()
@@ -409,8 +429,11 @@ export class Streetscape extends StreetMap {
       for (const [a, c] of squareSeats) {
         const angle = a > 26600 ? -1.195 : 0.368
         if (Math.hypot(a - x, c - z) > 185 || !this.free(a, c, 1.06)) continue
-        bench(props, a, ground(a, c), c, angle)
-        this.registerBody(body(a, c, angle, 1.04, 0.33))
+        const y = ground(a, c)
+        record('bench', a, y, c, () => {
+          bench(props, a, y, c, angle)
+          this.registerBody(body(a, c, angle, 1.04, 0.33))
+        })
       }
     }
     transmission(props, this, survey, x, z, clear, fix)
@@ -480,14 +503,18 @@ export class Streetscape extends StreetMap {
         const h = height(s, px, pz) + 0.135
         if (kind === 2) {
           const axis = Number(Math.abs(s.dx) > Math.abs(s.dz))
-          lamp(props, px, h, pz, angle + (side > 0 ? Math.PI : 0), true, axis, -side)
+          record('signalPost', px, h, pz, () => {
+            lamp(props, px, h, pz, angle + (side > 0 ? Math.PI : 0), true, axis, -side)
+            sign(s, px, h, pz)
+            this.register(px, pz, 0.17)
+          })
           if (!s.signals) s.signals = []
           s.signals.push({ d: d + s.offset, axis })
-          sign(s, px, h, pz)
-          this.register(px, pz, 0.17)
         } else {
-          shelter(props, px, h, pz, angle, side)
-          this.registerBody(body(px, pz, angle, 0.55, 1.76))
+          record('busShelter', px, h, pz, () => {
+            shelter(props, px, h, pz, angle, side)
+            this.registerBody(body(px, pz, angle, 0.55, 1.76))
+          })
         }
         break
       }
@@ -533,11 +560,16 @@ export class Streetscape extends StreetMap {
           circles.push([a, b, pad])
         }
         if (circles.length !== 2 * steps + 1) continue
-        furnishPoint(props, feature, px, h, pz, angle, dist < 70, signs)
+        const emit = () => {
+          furnishPoint(props, feature, px, h, pz, angle, dist < 70, signs)
+          // Leave the passage between metro sign pillars open.
+          for (const [a, b, r] of circles)
+            if (kind !== 'metro' || Math.hypot(a - px, b - pz) > 0.72) this.register(a, b, r)
+        }
+        const breakable = facilityProps[kind]
+        if (breakable) record(breakable, px, h, pz, emit)
+        else emit()
         amenities.push([px, pz, kind, label])
-        // Leave the passage between metro sign pillars open.
-        for (const [a, b, r] of circles)
-          if (kind !== 'metro' || Math.hypot(a - px, b - pz) > 0.72) this.register(a, b, r)
         break
       }
     }
@@ -579,7 +611,8 @@ export class Streetscape extends StreetMap {
         const surface = this.locate(a, b, false)
         if (surface.off < 0.24 || surface.ground < 0.15) continue
         const y = surface.ground
-        trafficPlate(
+        record('signPost', a, y, b, () => {
+          trafficPlate(
           props,
           a,
           y,
@@ -587,7 +620,8 @@ export class Streetscape extends StreetMap {
           along(s) + (side < 0 && (!s.road.one || kind === 14) ? Math.PI : 0),
           kind,
         )
-        this.register(a, b, 0.076)
+          this.register(a, b, 0.076)
+        })
         plates.push([a, b, kind])
         if (kind === 0 && s.road.tier >= 1) {
           // If a zebra already has a line, place the text behind that same line.
@@ -689,25 +723,29 @@ export class Streetscape extends StreetMap {
         const road = this.locate(a, b, true).nearest
         if (!road) continue
         const p = closest(road, a, b)
-        light(props, a, y, b, along(road) + (p.lateral > 0 ? Math.PI : 0))
-        this.register(a, b, 0.16)
+        record('lampPost', a, y, b, () => {
+          light(props, a, y, b, along(road) + (p.lateral > 0 ? Math.PI : 0))
+          this.register(a, b, 0.16)
+        })
       } else if (k === 'cabinet') {
         props.box(a, y + 0.59, b, 0.73, 1.18, 0.434, 0xa1a49e)
         props.box(a, y + 1.204, b, 0.77, 0.07, 0.47, 0x686e68, 0, 3)
         this.register(a, b, 0.423)
       } else if (k === 'bollard') {
-        bollard(props, a, y, b)
-        this.register(a, b, 0.16)
-      } else {
+        record('bollard', a, y, b, () => {
+          bollard(props, a, y, b)
+          this.register(a, b, 0.16)
+        })
+      } else record('mailbox', a, y, b, () => {
         props.box(a, y + 0.43, b, 0.12, 0.96, 0.12, 0x444d50)
         props.box(a, y + 1.13, b, 0.58, 0.64, 0.43, 0xe8b326)
         props.box(a, y + 1.23, b, 0.43, 0.061, 0.46, 0x1c3953)
         this.register(a, b, 0.32)
-      }
+      })
     }
     const steps = stairways(props, this, survey, x, z, (u, v, r) => this.free(u, v, r, undefined, true), fix)
     this.setSteps(steps)
-    utilities(props, this, ways, survey, x, z, clear, fix)
+    utilities(props, this, ways, survey, x, z, clear, fix, record)
     for (const s of segments) {
       const r = s.road,
         w = r.width / 2,
@@ -768,7 +806,9 @@ export class Streetscape extends StreetMap {
             if (!this.free(px, pz, 0.51, s) || !this.open(px, pz, 1.62) || crossing(px, pz, w + 4)) return
             if (plates.some(([u, v, k]) => k === r.speedLimit && (u - px) ** 2 + (v - pz) ** 2 < 112 ** 2))
               return
-            speedPlate(
+            const y = height(s, px, pz) + 0.135
+            record('signPost', px, y, pz, () => {
+              speedPlate(
               props,
               px,
               height(s, px, pz) + 0.135,
@@ -776,7 +816,8 @@ export class Streetscape extends StreetMap {
               heading + (side > 0 ? 0 : Math.PI),
               r.speedLimit!,
             )
-            this.register(px, pz, 0.109)
+              this.register(px, pz, 0.109)
+            })
             plates.push([px, pz, r.speedLimit!])
           })
         furnish(beach ? 29 : 39, 6, (d, i) => {
@@ -789,9 +830,12 @@ export class Streetscape extends StreetMap {
             this.open(px, pz, 2.1) &&
             !crossing(px, pz, w + 1.1)
           ) {
-            light(props, px, height(s, px, pz) + 0.135, pz, heading + (side > 0 ? Math.PI : 0))
-            if (i % 3 === 0 || crossing(px, pz, w + 11)) sign(s, px, height(s, px, pz) + 0.135, pz)
-            this.register(px, pz, 0.14)
+            const y = height(s, px, pz) + 0.135
+            record('lampPost', px, y, pz, () => {
+              light(props, px, y, pz, heading + (side > 0 ? Math.PI : 0))
+              if (i % 3 === 0 || crossing(px, pz, w + 11)) sign(s, px, y, pz)
+              this.register(px, pz, 0.14)
+            })
           }
         })
         furnish(beach ? 14.2 : 20, 3.25, (d, i) => {
@@ -846,10 +890,14 @@ export class Streetscape extends StreetMap {
           )
             return
           const h = height(s, px, pz) + 0.135
-          if (i % 3 === 0) planter(props, px, h, pz, heading)
-          else if (i % 3 === 1) bin(props, px, h, pz)
-          else bollard(props, px, h, pz)
-          this.register(px, pz, i % 3 === 0 ? 0.46 : 0.21)
+          const kind = i % 3 === 0 ? 'planter' : i % 3 === 1 ? 'trashBin' : 'bollard'
+          record(kind, px, h, pz, () => {
+            if (kind === 'planter') planter(props, px, h, pz, heading)
+            else if (kind === 'trashBin') bin(props, px, h, pz)
+            else bollard(props, px, h, pz)
+            if (kind === 'planter') this.registerBody(body(px, pz, heading, 0.37, 0.655))
+            else this.register(px, pz, 0.21)
+          })
         })
       }
       if (promenade(s)) {
@@ -858,21 +906,28 @@ export class Streetscape extends StreetMap {
           if (!this.free(px, pz, 0.82, s) || !this.open(px, pz, 2.3)) return
           const h = height(s, px, pz)
           if (i % 5 === 2) {
-            light(props, px, h, pz, heading + Math.PI)
-            this.register(px, pz, 0.17)
+            record('lampPost', px, h, pz, () => {
+              light(props, px, h, pz, heading + Math.PI)
+              this.register(px, pz, 0.17)
+            })
           } else streetTree(px, pz, h, 0.84 + 0.36 * Math.abs(Math.sin(i * 17.69)), true)
         })
         furnish(42, 10, (d) => {
           const [px, pz] = at(s, d, -2.54)
           if (!this.free(px, pz, 1.32, s)) return
           const h = height(s, px, pz)
-          bench(props, px, h, pz, heading - Math.PI / 2)
-          this.registerBody(body(px, pz, heading, 0.315, 1.04))
+          record('bench', px, h, pz, () => {
+            bench(props, px, h, pz, heading - Math.PI / 2)
+            this.registerBody(body(px, pz, heading, 0.315, 1.04))
+          })
           const a = px + s.dx * 1.7,
             b = pz + s.dz * 1.7
           if (this.free(a, b, 0.43, s)) {
-            bin(props, a, height(s, a, b), b)
-            this.register(a, b, 0.26)
+            const y = height(s, a, b)
+            record('trashBin', a, y, b, () => {
+              bin(props, a, y, b)
+              this.register(a, b, 0.26)
+            })
           }
         })
         furnish(61, 17, (d, i) => {
@@ -891,8 +946,11 @@ export class Streetscape extends StreetMap {
         furnish(119, 30, (d, i) => {
           const [px, pz] = at(s, d, -7.3)
           if (!this.free(px, pz, 3.1, s)) return
-          kiosk(props, px, ground(px, pz), pz, heading + Math.PI / 2, i % 2 ? 0x168188 : 0x426d38)
-          this.register(px, pz, 2.45)
+          const y = ground(px, pz)
+          record('kiosk', px, y, pz, () => {
+            kiosk(props, px, y, pz, heading + Math.PI / 2, i % 2 ? 0x168188 : 0x426d38)
+            this.registerBody(body(px, pz, heading + Math.PI / 2, 2.28, 1.87))
+          })
         })
         furnish(9.6, 1, (d, i) => {
           const gen = rng(i * 903 + 44)
@@ -909,7 +967,7 @@ export class Streetscape extends StreetMap {
     }
     const names: Shop[] = []
     const solid = (a: ReturnType<typeof body>) => this.registerBody(a)
-    const dry = pracas && furnishPracas(props, pracas, x, z, clear, ground, this.index, solid, names)
+    const dry = pracas && furnishPracas(props, pracas, x, z, clear, ground, this.index, solid, names, record)
     const clearLand = dry ? (u: number, v: number, r: number) => dry(u, v) && clear(u, v, r) : clear
     // Reserve the inside of wide sidewalks as an uninterrupted walking strip.
     // Test both ends, the centre, and the pedestrian lane behind the object.
@@ -938,7 +996,9 @@ export class Streetscape extends StreetMap {
           })
           if (!ok) continue
           const seed = Math.abs(Math.imul(s.road.id, 672451) ^ Math.imul(j * 7 + side, 15823))
-          curbDetail(props, u, y + 0.135, v, along(s) - Math.PI * 0.5, seed, solid)
+          const kind = seed % 5 < 3 ? 'planter' : seed % 5 === 3 ? 'bikeRack' : 'trashBin'
+          record(kind, u, y + 0.135, v,
+            () => curbDetail(props, u, y + 0.135, v, along(s) - Math.PI * 0.5, seed, solid))
         }
       }
     }
@@ -975,7 +1035,8 @@ export class Streetscape extends StreetMap {
       bodies: this.bodies,
       steps,
       obstacles,
-      props: packets(props, 76),
+      propParts,
+      props: packets(props, 76, propParts),
       facades: packets(balconies, 48),
     }
   }
