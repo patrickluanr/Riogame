@@ -1,6 +1,6 @@
 import { deckY, landmarkFloor, onPier } from './landmarkSites'
 import type { Step } from './utilities'
-import { type Body, overlaps, touches, crosses } from './collision'
+import { type Body, type Contact, overlaps, touches, crosses, boxContact, circleContact } from './collision'
 import { bound, closest } from './roads'
 import {
   type Strip,
@@ -38,6 +38,7 @@ export abstract class StreetMap {
   protected index = new Bucket<Strip>()
   private buildings = new Bucket<Footprint>()
   bodies: Body[] = []
+  readonly wrecks = new Map<Body, number>()
   private solids = new Bucket<Body>()
   protected steps = new Bucket<Step>(4)
   private fixtures = new Bucket<XYZ>()
@@ -72,19 +73,26 @@ export abstract class StreetMap {
     const reach = 6 + Math.hypot(a.halfWidth, a.halfLength)
     this.solids.add(a, a.x - reach, a.z - reach, a.x + reach, a.z + reach)
   }
-  vehicleBlocked(a: Body) {
+  vehicleBlocked(a: Body, contact?: Contact, height?: number) {
     const { x, z } = a
-    for (const b of this.solids.near(x, z)) if (overlaps(a, b)) return true
-    for (const [u, v, r] of this.fixtures.near(x, z)) if (touches(a, u, v, r)) return true
+    for (const b of this.solids.near(x, z))
+      if (contact ? boxContact(a, b, contact) : overlaps(a, b)) return true
+    for (const [u, v, r] of this.fixtures.near(x, z))
+      if (contact ? circleContact(a, u, v, r, contact) : touches(a, u, v, r)) return true
+    for (const [b, y] of this.wrecks)
+      if ((height === undefined || Math.abs(y - height) < 1.6) &&
+        (contact ? boxContact(a, b, contact) : overlaps(a, b))) return true
     const reach = Math.hypot(a.halfWidth, a.halfLength)
     for (const f of this.buildings.near(x, z)) {
       if ((f.x - x) ** 2 + (f.z - z) ** 2 > (reach + f.radius) ** 2) continue
-      if (crosses(a, f.v)) return true
-      for (const hole of f.holes) if (crosses(a, hole)) return true
+      if (crosses(a, f.v, contact)) return true
+      for (const hole of f.holes) if (crosses(a, hole, contact)) return true
     }
     return !!this.buildingAt(x, z, 0)
   }
   protected open(x: number, z: number, r: number) {
+    for (const [b, y] of this.wrecks)
+      if (touches(b, x, z, r) && Math.abs(y - this.terrain(x, z)) < 1.6) return false
     for (const a of this.solids.near(x, z)) if (touches(a, x, z, r)) return false
     for (const [u, v, d] of this.fixtures.near(x, z))
       if ((u - x) ** 2 + (v - z) ** 2 < (d + r) ** 2) return false

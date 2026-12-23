@@ -66,7 +66,7 @@ export interface BreakableSpec {
   /** Normal-impact speed (m/s) at which the prop visibly bends/leans and
    * takes lasting damage without breaking yet. */
   bendSpeed: number
-  /** Rough mass in kg; only used to scale debris energy, not simulated. */
+  /** Approximate mass in kg for debris travel and vehicle speed loss. */
   mass: number
   /** Whether breaking it can throw electrical sparks. */
   electrified: boolean

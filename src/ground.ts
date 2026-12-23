@@ -1,4 +1,4 @@
-import { carBody, touches } from './collision'
+import { carBody, rebound, touches, type Contact } from './collision'
 import * as T from 'three'
 import { Avenue } from './avenue'
 import { Speedboat } from './speedboat'
@@ -60,15 +60,13 @@ export class Ground {
   streetText = () => {}
   onMode = () => {}
   onStimulus?: (event: StimulusEvent) => void
-  /**
-   * Breakable-prop hook (world wires Breakables.impact): called with the
-   * proposed hull centre before the collision stop. Returns the speed
-   * retention factor to apply (1 = nothing hit). Breaking a prop removes
-   * its collision circle, so the car smashes through with a slowdown
-   * instead of stopping dead; a bend/scrape keeps collision and the car
-   * stops as before.
-   */
-  onPropImpact?: (x: number, z: number, yaw: number, speed: number, plane: boolean, altitude: number) => number
+  // Uses the same hull and actual velocity as the static-object collision.
+  onPropImpact?: (x: number, z: number, yaw: number, speed: number, plane: boolean, height: number,
+    vx?: number, vz?: number) => number
+  onCrash?: (speed: number, x: number, z: number) => void
+  private slideX = 0
+  private slideZ = 0
+  private readonly contact: Contact = { x: 0, z: 0 }
   hornHeld = false
   private hornTimer = 0
   private impactCooldown = 0
@@ -90,6 +88,7 @@ export class Ground {
   }
   private resetVelocity() {
     this.velocityX = this.velocityZ = 0
+    this.slideX = this.slideZ = 0
     this.prevX = this.prevZ = NaN
   }
   private emitStimulus(kind: StimulusEvent['kind'], energy: number, x = this.pos.x, z = this.pos.z, yaw = this.yaw) {
@@ -426,7 +425,8 @@ export class Ground {
       steerK = 1 - Math.exp(-h * (side ? 9 : 14)),
       diveK = 1 - Math.exp(-h * 8.7),
       leanK = 1 - Math.exp(-h * 7),
-      trailK = 1 - Math.exp(-h * 4.65)
+      trailK = 1 - Math.exp(-h * 4.65),
+      slideDecay = Math.exp(-h * 4.8)
     this.brake = braking || pedal * this.speed < -0.15
     for (let i = 0; i < substeps; i++) {
       const s = Math.sin(this.yaw),
@@ -438,15 +438,15 @@ export class Ground {
       const on = block.locate(x, z, true, this.pos.y)
       const material = on.nearest?.road.surface
       const traction =
-        on.off < 0.05 ? (material === 4 ? 0.72 : material === 3 ? 0.88 : 1) : on.off < 1.6 ? 0.68 : 0.48
-      const grip = traction * (1 - block.city.shared.weather.value.y * 0.14)
+        on.off < 0.05 ? (material === 4 ? 0.86 : material === 3 ? 0.94 : 1) : on.off < 1.6 ? 0.91 : 0.84
+      const wet = block.city.shared.weather.value.y
+      const grip = traction * (1 - wet * 0.14)
       const opposed = pedal * v < 0
       this.engine += (Math.abs(pedal) - this.engine) * engineK
       const power = pedal < 0 ? 4.1 : 9.35 / (1 + 0.0007 * v * v)
-      const thrust = braking
-        ? 0
-        : Math.sign(pedal) * (opposed ? 14.5 * Math.abs(pedal) : power * this.engine) * grip
-      const air = 0.00175 * v * v + (pedal ? 0.46 : 1.16) + (1 - traction) * abs * 1.35
+      const thrust = braking ? 0 : Math.sign(pedal) *
+        (opposed ? 14.5 * Math.abs(pedal) * grip : power * this.engine * (1 - wet * .07))
+      const air = 0.00175 * v * v + (pedal ? 0.46 : 1.16) + (1 - traction) * 0.85
       const drift = braking && v > 5 ? Math.abs(side) * Math.min(1, (v - 5) / 6) : 0
       const resistance = (air + (braking ? (16 - 9 * drift) * grip : 0)) * h
       const drive = v + thrust * h
@@ -466,22 +466,30 @@ export class Ground {
       const yaw = this.yaw + turn
       const distance = this.speed * h
       const steerYaw = this.yaw + turn * 0.5 + this.slip
-      const nx = x + Math.sin(steerYaw) * distance + 1.37 * (Math.sin(yaw) - s)
-      const nz = z - Math.cos(steerYaw) * distance - 1.37 * (Math.cos(yaw) - c)
+      this.slideX *= slideDecay
+      this.slideZ *= slideDecay
+      const vx = Math.sin(steerYaw) * this.speed + this.slideX
+      const vz = -Math.cos(steerYaw) * this.speed + this.slideZ
+      const nx = x + vx * h + 1.37 * (Math.sin(yaw) - s)
+      const nz = z + vz * h - 1.37 * (Math.cos(yaw) - c)
       this.dive += (bound((this.speed - v) / h, -12, 10) * 0.002 - this.dive) * diveK
       this.lean += (yawRate * this.speed * 0.0048 - this.lean) * leanK
       this.trail += (yawRate * 0.124 - this.trail) * trailK
-      if (Math.abs(distance) < 0.000001) continue
-      // Breakable props first: a smashed pole/lamp/sign loses its
-      // collision circle and only costs speed; anything still standing
-      // (bend/scrape, buildings, traffic) stops the car below as before.
-      if (this.onPropImpact && Math.abs(this.speed) > 1.2) {
-        const retention = this.onPropImpact(nx, nz, yaw, this.speed, false, 0)
-        if (retention < 1) this.speed *= Math.max(0, Math.min(1, retention))
-      }
+      const velocity = Math.hypot(vx, vz)
+      if (velocity < 0.001 && Math.abs(turn) < 0.00001) continue
       const next = block.locate(nx, nz, true, this.pos.y)
+      const validGround = next.ground >= 0.062 && Math.abs(next.ground - on.ground) <= 0.55
       const hull = carBody(nx, nz, yaw)
-      let collision = block.traffic.blocked(nx, nz, 0, next.ground, hull)
+      if (validGround && this.onPropImpact && velocity >= 0.5) {
+        const retention = this.onPropImpact(nx, nz, yaw, velocity, false, this.pos.y, vx, vz)
+        this.speed *= retention
+        this.slideX *= retention
+        this.slideZ *= retention
+        if (retention < 1) this.dive -= Math.min(.023, velocity * (1 - retention) * .002)
+      }
+      const contact = this.contact
+      contact.x = contact.z = 0
+      let collision = block.traffic.blocked(nx, nz, 0, next.ground, hull, contact)
       if (!collision && (next.nearest?.road.kind || on.nearest?.road.kind)) {
         // Test each wheel side and bumper in its own layer, including the
         // transition between a portal, a bridge deck and an ordinary road.
@@ -497,22 +505,37 @@ export class Ground {
           }
           if (collision) break
         }
-      } else if (!collision) collision = block.vehicleBlocked(hull)
-      if (next.ground < 0.062 || Math.abs(next.ground - on.ground) > 0.52 || collision) {
-        const impact = Math.abs(this.speed)
-        // Scrapes (kerb/grade/water edge) only startle at real speed;
-        // a solid collision counts sooner. Energy is capped in
-        // emitStimulus so the flee radius stays local.
-        const threshold = collision ? 2.5 : 6
-        if (impact > threshold && this.impactCooldown <= 0) {
-          this.impactCooldown = 0.6
-          this.emitStimulus('impact', impact, nx, nz)
+      } else if (!collision) collision = block.vehicleBlocked(hull, contact, next.ground)
+      if (!validGround || collision) {
+        if (!validGround || (!contact.x && !contact.z)) {
+          // Terrain banks and deck edges have no object normal.
+          const travel = Math.hypot(nx - x, nz - z) || 1
+          contact.x = (x - nx) / travel
+          contact.z = (z - nz) / travel
         }
-        this.speed = 0
-        this.engine = this.slip = 0
-        this.brake = true
-        this.dive = -0.032
-        break
+        const push = rebound(vx, vz, contact)
+        // Wreck geometry can settle against a car between steps. Allow it
+        // to back clear when its velocity already points out of the contact.
+        const escaping = validGround && !on.nearest?.road.kind && !next.nearest?.road.kind &&
+          (nx - x) * contact.x + (nz - z) * contact.z > 0.0001 &&
+          block.vehicleBlocked(carBody(x, z, this.yaw), undefined, on.ground)
+        if (!escaping) {
+          this.speed = push.x * s - push.z * c
+          this.slideX = push.x - s * this.speed
+          this.slideZ = push.z + c * this.speed
+          this.slip = 0
+          if (push.impact > 0.9) {
+            this.engine *= 0.6
+            this.dive = -Math.min(.07, .012 + push.impact * .0031)
+            this.brake = true
+          }
+          if (push.impact > (collision ? 2.5 : 6) && this.impactCooldown <= 0) {
+            this.impactCooldown = 0.35
+            this.emitStimulus('impact', push.impact, nx, nz)
+            this.onCrash?.(push.impact, nx, nz)
+          }
+          continue
+        }
       }
       this.yaw = yaw
       this.pos.set(nx, next.ground, nz)

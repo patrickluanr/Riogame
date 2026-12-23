@@ -260,3 +260,20 @@ test('invariants: no Math.random, no any, no ts-ignore in src', () => {
   }
   assert.deepEqual(offenders, [])
 })
+
+test('car contact reflects the normal impact and retains lateral motion', async () => {
+  const { carBody, body, circleContact, boxContact, crosses, rebound } = await import('../src/collision.ts')
+  const car = carBody(0, 0, 0)
+  const normal = { x: 0, z: 0 }
+  assert(circleContact(car, 0, -2.35, .22, normal))
+  assert.deepEqual(normal, { x: 0, z: 1 })
+  const direct = rebound(0, -30, normal)
+  assert(direct.z > 0 && direct.z < 7)
+  assert.equal(direct.impact, 30)
+  assert(boxContact(car, body(1.2, 0, 0, .4, 4), normal))
+  const scrape = rebound(3, -24, normal)
+  assert(scrape.x < 0 && scrape.x > -1)
+  assert(scrape.z < -22)
+  assert(crosses(car, [.91, -5, 2, -5, 2, 5, .91, 5], normal))
+  assert(normal.x < -.99 && Math.abs(normal.z) < 1e-5)
+})

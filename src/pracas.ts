@@ -1,3 +1,4 @@
+import type { RecordProp } from './packets'
 // Rio public space and ground-level water details, emitted in the paving worker.
 import type { Shop } from './lojas'
 import earcut from 'earcut'
@@ -246,6 +247,7 @@ export function furnishPracas(
   roads: Bucket<Strip>,
   solid: Solid,
   names: Shop[],
+  record?: RecordProp,
 ) {
   const water: number[][] = []
   const dry = (u: number, v: number) => {
@@ -295,7 +297,9 @@ export function furnishPracas(
       )
         continue
       const slot = names.push([u, v, 'JORNAIS  •  REVISTAS', 'newsagent']) - 1
-      banca(b, u, y, v, a, side, slot, solid)
+      const emit = () => banca(b, u, y, v, a, side, slot, solid)
+      if (record) record('kiosk', u, y, v, emit)
+      else emit()
       continue
     }
     const seed = Math.imul(Math.round(u * 10) ^ id, 48271) ^ Math.imul(Math.round(v * 10), 17957)
@@ -313,8 +317,12 @@ export function furnishPracas(
       continue
     if (plant) {
       if (kind === 'square') {
-        trough(b, u, h, v, a, seed)
-        solid(body(u, v, a, 0.77, 0.28))
+        const emit = () => {
+          trough(b, u, h, v, a, seed)
+          solid(body(u, v, a, 0.77, 0.28))
+        }
+        if (record) record('planter', u, h, v, emit)
+        else emit()
       } else {
         for (let i = 0; i < 4; i++) {
           const px = u + 0.395 * Math.cos(i * 2.4),

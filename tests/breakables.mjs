@@ -1,3 +1,5 @@
+import './bootstrap.mjs'
+import * as T from 'three'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -14,6 +16,9 @@ import {
   seededUnit,
   sparkParams,
 } from '../src/breakableMath.ts'
+const { Breakables } = await import("../src/breakables.ts")
+const { Batch } = await import("../src/mesh.ts")
+const { packets } = await import("../src/packets.ts")
 
 test('specs: every kind is complete and self-consistent', () => {
   assert.equal(BREAKABLE_KINDS.length, 18)
@@ -37,10 +42,13 @@ test('specs: every kind is complete and self-consistent', () => {
   assert.equal(BREAKABLE_SPECS.electricPole.electrified, true)
   assert.equal(BREAKABLE_SPECS.bench.electrified, false)
   // Only wired kinds spark: poles/posts plus lit shelters and kiosks.
-  assert.deepEqual(
-    BREAKABLE_KINDS.filter((kind) => BREAKABLE_SPECS[kind].electrified).sort(),
-    ['busShelter', 'electricPole', 'kiosk', 'lampPost', 'signalPost'],
-  )
+  assert.deepEqual(BREAKABLE_KINDS.filter((kind) => BREAKABLE_SPECS[kind].electrified).sort(), [
+    'busShelter',
+    'electricPole',
+    'kiosk',
+    'lampPost',
+    'signalPost',
+  ])
 })
 
 test('impactSeverity: scrape, bend and break thresholds per kind', () => {
@@ -245,4 +253,73 @@ test('bendAngle and seededUnit stay in range', () => {
     assert.equal(seededUnit(seed, 3), unit)
   }
   assert.notEqual(seededUnit(1, 3), seededUnit(1, 4))
+})
+
+test('impact preserves the original shape and hides only its triangles and fixtures across a tile swap', () => {
+  function tile() {
+    const batch = new Batch()
+    // Asymmetric two-part fixture across a packet cell boundary.
+    batch.box(0.04, 0.4, -0.11, 0.4, 0.7, 0.5, 0x12578a, 0.6)
+    batch.box(0.26, 0.85, 0.14, 0.6, 0.12, 0.58, 0xffbc21, 0.6, 3)
+    const part = {
+      kind: 'trashBin',
+      x: 0,
+      y: 0,
+      z: 0,
+      vertex: 0,
+      vertices: batch.p.length / 3,
+      first: 0,
+      faces: new Uint32Array(batch.ix.length / 3),
+      circles: [0, 1],
+      bodies: [0, 0],
+    }
+    batch.box(1.444, 0.5, 0, 0.48, 1, 0.48, 0x81764d)
+    const packet = packets(batch, 0.7, [part])
+    return {
+      propMesh: { packet, index: new T.BufferAttribute(packet.ix, 1), parts: [part] },
+      fixed: [
+        [0, 0, 0.26],
+        [1.444, 0, 0.26],
+      ],
+      bodies: [],
+    }
+  }
+  const first = tile()
+  const avenue = {
+    ...first,
+    material: new T.MeshBasicMaterial(),
+    wrecks: new Map(),
+    locate: () => ({ ground: 0 }),
+  }
+  const damage = new Breakables(avenue)
+  const {
+    packet,
+    parts: [part],
+  } = first.propMesh
+  const original = packet.ix.slice()
+  function masked(ix, faces) {
+    const expected = original.slice()
+    for (const face of faces) expected[face + 1] = expected[face + 2] = expected[face]
+    assert.deepEqual(ix, expected)
+  }
+  assert(damage.impact(0, 2.35, 0, 15, false, 0) < 1)
+  const mesh = damage.group.children[1]
+  const geo = mesh.geometry
+  assert.deepEqual(geo.attributes.position.array, packet.p.slice(0, part.vertices * 3))
+  assert.deepEqual(geo.attributes.tint.array, packet.rgb.slice(0, part.vertices * 3))
+  masked(packet.ix, part.faces)
+  assert(avenue.fixed[0][0] > 900000)
+  assert.deepEqual(avenue.fixed[1], [1.444, 0, 0.26])
+  assert.equal(damage.impact(0, 2.35, 0, 15, false, 0), 1)
+  damage.update(3, 0, -5)
+  assert.equal(avenue.wrecks.size, 1)
+
+  Object.assign(avenue, tile())
+  avenue.onPropsChanged()
+  masked(avenue.propMesh.packet.ix, avenue.propMesh.parts[0].faces)
+  assert(avenue.fixed[0][0] > 900000)
+  damage.update(100, 25, 25)
+  assert.equal(avenue.wrecks.size, 0)
+  assert.deepEqual(avenue.propMesh.packet.ix, original)
+  assert.deepEqual(avenue.fixed[0], [0, 0, 0.26])
 })

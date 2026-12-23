@@ -47,6 +47,8 @@ export class Avenue extends StreetMap {
   last = new T.Vector2(Infinity, Infinity)
   courts: Court[] = []
   amenities: Facility[] = []
+  propMesh?: { packet: RoadTile['scene']['props']; parts: RoadTile['scene']['propParts']; index: T.BufferAttribute }
+  onPropsChanged?: () => void
   coastal = true
   ready = false
   busy = false
@@ -290,7 +292,11 @@ export class Avenue extends StreetMap {
     const steps: (() => void)[] = []
     if (!bitmap) steps.push(() => paintMask(this.maskStagingCtx, x, z, segments, cuts, scene.courts))
     steps.push(() => attach(geo, this.pavement, stagingRoot, true))
-    steps.push(() => attach(scene.props, this.material, stagingRoot))
+    let propIndex: T.BufferAttribute | undefined
+    steps.push(() => {
+      propIndex = attach(scene.props, this.material, stagingRoot)
+      propIndex?.setUsage(T.DynamicDrawUsage)
+    })
     steps.push(() => attach(scene.facades, this.material, stagingDetail))
     for (let i = 0; i < scene.parked.length; i += 96) {
       const from = i,
@@ -606,6 +612,8 @@ export class Avenue extends StreetMap {
       this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
       this.courts = scene.courts
       this.amenities = scene.amenities
+      this.propMesh = propIndex && { packet: scene.props, parts: scene.propParts, index: propIndex }
+      this.onPropsChanged?.()
       const table = this.city.shared.fieldFrames.value as Float32Array
       table.fill(0)
       for (const [i, row] of scene.courts.entries()) {

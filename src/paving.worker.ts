@@ -202,6 +202,7 @@ self.onmessage = async ({ data }: { data: { x: number; z: number; cells: CellRef
       transfer: [
         ...buffers(tile.geo),
         ...buffers(tile.scene.props),
+        ...tile.scene.propParts.map((part) => part.faces.buffer),
         ...buffers(tile.scene.facades),
         tile.light.positions.buffer,
         tile.light.temperature.buffer,

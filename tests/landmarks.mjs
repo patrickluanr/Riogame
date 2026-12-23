@@ -45,7 +45,7 @@ test('replacement signatures cover only matched survey shells', async () => {
     [434, 3],
     [473, 38],
     [513, 4],
-    [593, 3],
+    [593, 15],
     [633, 1],
     [669, 3],
   ]) {

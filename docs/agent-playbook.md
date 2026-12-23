@@ -57,31 +57,16 @@ Architecture: [architecture.md](architecture.md). Shaders:
 
 ## Recipe: add a breakable / interactive prop
 
-Props are **not instanced**: furniture/utilities bake into merged Batch
-packet meshes sharing the avenue material, and collision is circles in
-`avenue.fixed` plus rotated bodies in `avenue.bodies`. There is no instance
-to scale to zero. The breakables system (`src/breakables.ts`) therefore:
+In the street worker, call the prop recorder around a single fixture's
+mesh and hitbox emission. Use the same ground height as the mesh pivot.
+The recorder associates the vertex and triangle ranges with the fixed
+circles and rotated bodies emitted in that call. Keep each recorded
+fixture's vertices private to its triangles.
 
-- identifies props by collision-circle radius fingerprints and/or by
-  reconstructing the deterministic `furnish()` placement pattern against
-  `avenue.profiles` (never classify on radius alone — tree circles overlap
-  bin/bollard radii);
-- hides the original with a cloned material whose fragment shader discards
-  fragments inside a capsule around the broken prop
-  (`brokenSegA`/`brokenSegB` uniform arrays — declarations must be injected,
-  see traps below);
-- animates a pooled replica mesh (topple/launch/crumple per
-  `src/breakableMath.ts`), parks every collision circle/body at the
-  footprint far away (+1,000,000 m offset, extents zeroed — zeroing
-  alone still collides as a point) so the car passes, restores them
-  verbatim on repair, and re-runs the disable sweep after tile swaps,
-  fires the stimulus bus so pedestrians react, and repairs after a timer.
-
-To add a kind: add its spec to `src/breakableMath.ts` (height, radius,
-break/bend speed, mass, electrified, fall mode, repair time), teach the
-registry in `src/breakables.ts` to recognise it, add replica geometry, and
-extend `tests/breakables.mjs`. Verify in browser that *other* props still
-render after the first break — that is the shader-discard failure mode.
+Configure the impact thresholds and fall curve in `src/breakableMath.ts`.
+Verify that the moving mesh matches the original, adjacent scenery is
+intact and the wreck retains collision after settling. The geometry and
+hitboxes must both reflect the damage after a stream swap.
 
 ## Recipe: add pedestrian behaviour
 
