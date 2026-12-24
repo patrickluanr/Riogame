@@ -40,7 +40,7 @@ and provides:
 - `occult(pos, normal)` — WebGL2 linearly filtered depth comparison (`shadowMapRio`,
   `sunVP`, `bias`); returns 1 (lit) outside the shadow frustum or while
   `reflecting`.
-- `cloudShadow()` — the eye and sun rays project through `cloudUV` into the same drifting weather layer above the city. The resulting cloud shadow multiplies
+- `cloudShadow()` — the sun ray samples the same drifting density and shear as the cloud volume at 37% of its depth. The resulting cloud shadow multiplies
   only the direct sun term inside `lit()`, fades by distance/weather/sun
   elevation so fill and lamps never double-darken.
 - `skySample(dir)` / `horizon(dir)` — single weather/illumination model for
@@ -141,7 +141,7 @@ tileColor/streets/atlas` in City).
 | Uniform | Type | Meaning / writer |
 | --- | --- | --- |
 | `moonDir` | vec3 | Approximate lunar direction. Its dot product with the sun direction gives the phase. |
-| `skyTex` | sampler2D | Rayleigh and Mie single scattering integrated at three observer heights when sunlight or weather changes. The sky shader traces eight samples through the moving cloud layer. |
+| `skyTex` | sampler2D | Rayleigh and Mie single scattering integrated at three observer heights when sunlight or weather changes. The sky shader traces eight samples through the moving cloud layer, probes density toward the sun and composites high cirrus behind it. Long paths inside clouds concentrate samples near the eye. |
 | `skyFill`, `groundFill`, `beamColor` | vec3 | Hemispheric fill and direct light computed on weather or time changes. |
 | `sunDir` | vec3 | Unit sun direction (east, up, south); `setTime` via `rioSun`. |
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |

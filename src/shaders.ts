@@ -293,6 +293,16 @@ mediump vec3 grade(mediump vec3 c){
   mediump vec3 hot=max(c-.80,vec3(0.));
   return min(c,vec3(.80))+.20*hot/(hot+.20);
 }
+// Both receivers and clouds sample the same wind, vertical shear and
+// humidity. Keep the broad density cheap enough for a single shadow tap.
+highp vec2 cloudWind(){
+  return skySeconds*vec2(-.00074,.00031);
+}
+float cloudShape(vec2 uv,float h,float lod){
+  vec2 field=textureLod(noiseTex,uv+vec2(.018,-.009)*h,lod).rg;
+  return .81*field.r+.19*field.g-.48+.235*weather.x
+         -.13*h*h-.17*(1.-smoothstep(0.,.17,h));
+}
 // Clip the cloud segment at the first visible surface on high-altitude
 // views so the same bank can be flown under, through and over.
 highp vec3 throughClouds(highp vec3 ray,highp float maxRange,highp vec3 background,
@@ -309,28 +319,63 @@ highp vec3 throughClouds(highp vec3 ray,highp float maxRange,highp vec3 backgrou
   float exitDist=min(maxRange,(direction*edge+depth)*invY);
   transmittance=1.;
   vec3 cloud=vec3(0.);
-  vec2 wind=skySeconds*vec2(-.00074,.00031);
+  vec2 wind=cloudWind();
+  // Forward scattering peaks on the thin sunward edges of clouds.
+  float aureole=.023/(1.023-toward);
+  float direct=(1.-moisture)*smoothstep(-.06,.12,sunDir.y);
+  float moonlight=(1.-day)*max(0.,moonDir.y)*(.5-.5*dot(moonDir,sunDir));
   if(exitDist>entry){
-    float stride=(exitDist-entry)/float(samples);
+    // Concentrate samples near the eye on long paths inside a cloud.
+    // Uniform steps there can skip over a kilometre before the first tap.
+    float span=exitDist-entry;
+    float nearLayer=1.-smoothstep(0.,1600.,entry);
+    // Long horizontal rays need a stable local integration length. Ease
+    // into a haze limit to avoid a hard stripe where the ray exits the bank.
+    float excess=max(0.,span-2000.);
+    span-=nearLayer*excess*excess/(excess+2600.);
+    float biasNear=nearLayer*smoothstep(900.,5200.,span);
+    // Anchor the step offset to the drifting layer so the sample planes
+    // break up at grazing angles without screen-space noise or flicker.
+    vec2 anchor=(cameraPosition.xz+ray.xz*(entry+.4*span))*.00013+wind;
+    float jitter=(textureLod(noiseTex,anchor*1.7,1.3).g-.5)*(.68-.52*nearLayer);
+    float distant=smoothstep(3800.,12500.,entry);
+    float start=entry;
     for(int i=0;i<samples;i++){
-      float t=entry+(float(i)+.5)*stride;
+      float u=float(i+1)/float(samples);
+      float end=entry+span*mix(u,u*u*u,biasNear);
+      float stride=end-start;
+      float t=start+stride*(.5+jitter);
+      start=end;
       vec3 p=cameraPosition+ray*t;
       float h=clamp((p.y-base)/depth,0.,1.);
-      vec2 uv=p.xz*.00013+wind;
+      // Collapse distant slices toward a common layer before their spacing
+      // exceeds the width of individual clouds.
+      vec2 uv=mix(p.xz*.00013+wind,anchor,distant);
       float lod=.3+4.1*smoothstep(2000.,16000.,t);
-      vec3 field=textureLod(noiseTex,uv+vec2(.018,-.009)*h,lod).rgb;
-      float shape=.81*field.r+.19*field.g-.48+.235*moisture;
-      shape-=.13*h*h+.17*(1.-smoothstep(.0,.17,h));
-      if(shape<=-.06)continue;
-      vec3 detail=textureLod(noiseTex,uv*3.65+vec2(.19,.13)*h+skySeconds*.000075,lod+1.).rgb;
-      float density=smoothstep(0.,.21,shape+.18*(detail.g-.5)+.08*(detail.b-.5));
-      density*=smoothstep(.0,.13,h)*(1.-smoothstep(.68,1.,h));
+      // Match the filtered footprint to the horizontal distance covered by
+      // one step. Undersampling grazing paths creates parallel stripes.
+      lod=max(lod,log2(max(1.,stride*.025*length(ray.xz)*(1.-distant))));
+      float shape=cloudShape(uv,h,lod);
+      // Upper and lower lobes drift across the prevailing wind.
+      if(nearLayer>0.)shape+=.065*nearLayer*sin(13.*h+uv.x*42.+uv.y*31.);
+      if(shape<=-.1)continue;
+      vec2 detail=textureLod(noiseTex,uv*3.65+vec2(.19,.13)*h+skySeconds*.000075,lod+.36).gb;
+      float density=smoothstep(0.,.21,shape+.18*(detail.x-.5)+.08*(detail.y-.5));
+      density*=smoothstep(0.,.13,h)*(1.-smoothstep(.68,1.,h));
+      if(density<.001)continue;
       float opacity=1.-exp(-density*stride*.009);
-      float shade=textureLod(noiseTex,uv+sunDir.xz*.043,lod+1.).r;
-      float light=exp(-max(0.,shade-.39+.2*moisture)*(1.-h)*7.);
-      vec3 fill=mix(vec3(.46,.54,.66),vec3(.83,.88,.96),h)*(1.-.44*moisture);
-      vec3 litCloud=fill*(1.-.56*warmth)+sunColor*light*(.54+.32*toward)*(1.-moisture);
-      litCloud=mix(vec3(.061,.082,.131)+.11*(1.-h)*vec3(1.,.55,.27),litCloud,day);
+      // Probe toward the actual sun, shortening the path near the top.
+      float path=min(480.,depth*(1.-h)/max(.08,sunDir.y));
+      float nextHeight=h+.42*path*max(0.,sunDir.y)/depth;
+      float blocker=cloudShape(uv+sunDir.xz*(.00013*.42*path),nextHeight,lod+.85);
+      float opticalDepth=path*(.003*density+.007*smoothstep(-.035,.22,blocker));
+      float light=exp(-opticalDepth);
+      vec3 fill=mix(vec3(.465,.54,.65),vec3(.84,.895,.96),h)*(1.-.46*moisture);
+      float rim=aureole*(1.-density)*transmittance;
+      vec3 litCloud=fill*(1.-.55*warmth)+sunColor*direct*(.105+.56*light+.88*rim);
+      vec3 nightCloud=vec3(.049,.069,.111)+.1*(1.-h)*vec3(1.,.55,.27);
+      nightCloud+=moonlight*vec3(.16,.21,.3)*(.25+.75*h);
+      litCloud=mix(nightCloud,litCloud,day);
       litCloud=mix(air,litCloud,exp(-t*(.000049+.000058*moisture))*(1.-smoothstep(13000.,27000.,t)));
       cloud+=transmittance*opacity*litCloud;
       transmittance*=1.-opacity;
@@ -388,20 +433,15 @@ mediump float occult(highp vec3 pos,mediump vec3 normal){
   // WebGL2 linear comparison filtering interpolates four depth tests.
   return mix(texture(shadowMapRio,q),1.,smoothstep(.42,.5,edge));
 }
-// Project both the eye ray and the receiver-to-sun ray into one advected
-// layer. At ground level a 1 km cloud travels about 6 m/s in the sea breeze.
-highp vec2 cloudUV(highp vec3 pos,highp vec3 ray){
-  highp float height=1550.-weather.x*650.;
-  highp float t=max(0.,height-pos.y)*inversesqrt(.005+max(0.,ray.y)*max(0.,ray.y));
-  return (pos.xz+ray.xz*t)*.00013+skySeconds*vec2(-.00074,.00031);
-}
 mediump float cloudShadow(){
-  if(sunDir.y<=.06||weather.x>.85||P.y>1550.)return 1.;
+  highp float layer=1550.-650.*weather.x+.37*(630.+410.*weather.x);
+  if(sunDir.y<=.06||weather.x>.85||P.y>=layer)return 1.;
   highp vec3 offset=P-cameraPosition;
   highp float d2=dot(offset,offset);
   if(d2>=3240000.)return 1.;
   mediump float fade=(1.-smoothstep(810000.,3240000.,d2))*smoothstep(.06,.28,sunDir.y);
-  mediump float cover=smoothstep(.545-.22*weather.x,.741-.17*weather.x,textureLod(noiseTex,cloudUV(P,sunDir),.6).r);
+  highp vec2 uv=(P.xz+sunDir.xz*((layer-P.y)/sunDir.y))*.00013+cloudWind();
+  mediump float cover=smoothstep(.01,.21,cloudShape(uv,.37,1.4));
   return 1.-.46*cover*fade;
 }
 mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux,out highp float sun){
@@ -510,7 +550,22 @@ void main(){
   float moisture=weather.x;
   vec3 sunColor=mix(vec3(1.,.969,.905),vec3(1.,.486,.195),warmth);
   float transmittance;
-  vec3 color=throughClouds(ray,27000.,air,air,8,transmittance);
+  // Thin ice clouds ride faster upper winds, well above the trade cumulus.
+  // Stretch the noise across the wind and warp it into fine filaments.
+  vec3 upper=air;
+  float ice=0.;
+  if(elev>.045 && moisture<1.){
+    vec2 q=ray.xz*((8800.-cameraPosition.y)/elev)*.000023
+           +cameraPosition.xz*.000023+skySeconds*vec2(-.00051,.00006);
+    vec2 shear=textureLod(noiseTex,q,1.8).rg;
+    vec2 streak=vec2(q.x*.61,q.y*3.8+.21*shear.x+.17*q.x);
+    float fibre=textureLod(noiseTex,streak,1.+3.*(1.-smoothstep(.05,.32,elev))).g;
+    ice=.34*smoothstep(.47,.85,.53*shear.y+.47*fibre)*smoothstep(.045,.31,elev)*(1.-moisture);
+    vec3 iceLight=mix(vec3(.15,.19,.28),sunColor*(.89+.25*toward),smoothstep(-.105,.04,sunDir.y));
+    upper=mix(air,iceLight,ice);
+  }
+  vec3 color=throughClouds(ray,27000.,upper,air,8,transmittance);
+  transmittance*=1.-ice;
   float coverage=1.-transmittance;
   // Grade the dome like the scene; twilight, stars and the sun disc added
   // below stay ungraded emissives, matching lamp sprites and rain.
@@ -537,9 +592,11 @@ void main(){
       color+=clear*limb*vec3(.914,.921,.856)*(.061+.939*light);
     }
   }
-  float disk=1.-smoothstep(.00415,.00535,length(sunDir-ray));
+  float separation=length(sunDir-ray);
+  float pixel=max(.00045,.55*fwidth(separation));
+  float disk=1.-smoothstep(.00465-pixel,.00465+pixel,separation);
   float veil=(1.-moisture)*transmittance*smoothstep(-.013,.033,sunDir.y);
-  float t2=toward*toward;float t4=t2*t2;float t8=t4*t4;float t16=t8*t8;float t32=t16*t16;float t64=t32*t32;float t128=t64*t64;float glow=t128*t64*t32*t16*.042+pow(toward,1700.)*.22;
+  float glow=.042*exp(-120.*separation*separation)+.22*exp(-850.*separation*separation);
   color+=veil*sunColor*glow;
   color=mix(color,vec3(1.,.993,.913),veil*disk);
   gl_FragColor=vec4(color,1.);
