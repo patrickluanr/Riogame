@@ -67,7 +67,7 @@ test('Incremental skyline and low-rise geometry reproduce a full tile without du
   assert.deepEqual(incremental.sort(), full.sort())
 })
 
-test('Worker and fallback terrain masks preserve tunnel, deck, street and court placement', async () => {
+test('Worker and fallback terrain masks preserve tunnel, deck, street, parking and court placement', async () => {
   const { paintMask, workerMask, mapSize } = await import('../src/streetMask.ts')
   const s = { a: 25, b: 100, dx: 0, dz: 1, length: 24, heights: [13, 14, 16] }
   const args = [
@@ -79,6 +79,8 @@ test('Worker and fallback terrain masks preserve tunnel, deck, street and court 
     ],
     new Float32Array([3, 25, 99, 30, 94, 34, 92]),
     [[54, 12, 0.4, 18, 8]],
+    [[22, 72, 12, 0, [[64, 4, 80, 4, 80, 20, 64, 20], [70, 16, 74, 16, 72, 18]], [], 0]],
+    [[72, 10, 0, 5.2, 1]],
   ]
   const events = []
   const context = new Proxy(
@@ -113,6 +115,8 @@ test('Worker and fallback terrain masks preserve tunnel, deck, street and court 
     }
     assert.deepEqual(workerMask(...args), [mapSize, mapSize])
     assert.deepEqual(events, direct)
+    assert(events.some(([key, rule]) => key === 'fill' && rule === 'evenodd'))
+    assert(events.some(([key, color]) => key === 'fillStyle' && color === 'rgb(0,62,0)'))
     assert.deepEqual(
       events.filter(([key]) => key === 'strokeStyle'),
       [
@@ -133,6 +137,11 @@ test('Worker and fallback terrain masks preserve tunnel, deck, street and court 
         ['lineTo', 20.79, 112],
         ['lineTo', 30, 94],
         ['lineTo', 34, 92],
+        ['lineTo', 80, 4],
+        ['lineTo', 80, 20],
+        ['lineTo', 64, 20],
+        ['lineTo', 74, 16],
+        ['lineTo', 72, 18],
         ['lineTo', 42, 124],
       ],
     )

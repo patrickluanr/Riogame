@@ -112,6 +112,19 @@ test('Four-way junctions have four tangent ramps of asphalt and unobstructed con
   assert.ok(Math.abs(area(mesh, 10) - theoretical) < 0.32)
   assert.ok(Math.abs(area(mesh, 10) + area(mesh, 13) + area(mesh, 15) - (80 * 11.38 * 2 - 11.38 ** 2)) < 0.01)
 })
+test('Both curb lips slope up to the walking strip and match the collision surface', () => {
+  const s = line(37, -20, 0, 1, 0)
+  const { p, fx } = pave([s], [], flat)
+  const index = roadIndex([s])
+  for (const side of [-1, 1]) {
+    const height = (off) => locate(flat, index, 0, side * (4 + off), false).ground
+    assert(height(0.002) < height(0.023) && height(0.023) < height(0.04))
+    assert.equal(height(0.04), height(0.25))
+    assert(p.some((z, k) => k % 3 === 2 && fx[2 * ((k - 2) / 3)] === 15 &&
+      Math.abs(z * side - 4.039) < 0.0001 && Math.abs(p[k - 1] - height(0.039)) < 0.0001))
+  }
+})
+
 test('Crossing ramps agree with physics and no triangles paint a phantom zebra between two crossings', () => {
   const s = line(3, -20, 0, 1, 0)
   const { p, rgb, ix, fx } = pave(

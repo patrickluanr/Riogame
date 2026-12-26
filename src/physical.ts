@@ -248,6 +248,9 @@ void main(){
       vec3 pavement=texture2D(paving,uv).rgb;
       mapping=vec4(uv,PAVER,.86);
       vec2 bump=pavement.rg-.5;
+      float lift=0.;
+      float closeUp=1.-smoothstep(12.,38.,d);
+      vec2 sidewalk=vec2(abs(st.x)-abs(tag.y)*.5,st.y);
       col=pavement*vec3(paint.rg,k<13.5?1.:paint.b)*1.32;
       if(k>13.01&&k<13.5){
         float motif=floor((k-13.)*16.+.5);
@@ -266,6 +269,7 @@ void main(){
           vec2 border=abs(fract(grid)-.5);
           float seam=smoothstep(motif>1.5?.411:.484,.5,max(border.x,border.y));
           float fade=1.-smoothstep(.08,.6,length(fwidth(grid)));
+          lift-=.0065*seam*fade;
           col=(motif>1.5?vec3(.674,.523,.413):vec3(.626,.602,.562))*(.68+.72*pavement.g)*(1.-.25*seam*fade);
         }
       }
@@ -273,21 +277,54 @@ void main(){
         // Irregular limestone setts and flush utility lids embedded in the
         // pavement material. No overlapping decal meshes on steep streets.
         vec2 q=vec2(abs(st.x)-abs(tag.y)*.5,st.y);
+        // Re-laid sections vary independently on opposite frontages.
+        float station=q.y+(st.x<0.?7.33:0.);
+        float frontage=floor(station/9.75);
+        float age=fract(sin(frontage*13.72+sign(st.x)*7.4)*852.96);
+        float edge=1.-smoothstep(.16,.52,q.x);
+        col*=mix(vec3(.88,.914,.925),vec3(1.077,1.028,.967),age);
+        col*=1.-edge*(.092+.18*wet+.26*max(0.,bump.y));
+        if(k<13.11){
+          // Formwork seams, individual concrete slab tones and repairs.
+          vec2 tile=vec2(q.x-.18,station)*vec2(1.325,.82);
+          vec2 inset=.5-abs(fract(tile)-.5);
+          float joint=1.-smoothstep(.001,.016+aa,min(inset.x,inset.y));
+          float piece=fract(sin(dot(floor(tile),vec2(3.15,61.74)))*843.2);
+          float repair=step(.844,piece);
+          float fade=1.-smoothstep(.028,.16,aa);
+          col=mix(col,vec3(.482,.476,.449)*(.75+.58*pavement.b),repair*.72);
+          col*=1.+(.13*(piece-.5)-.29*joint)*fade;
+          lift+=fade*(.002*piece-.0052*joint);
+        }
         if(k>13.16){
           vec2 tile=q*12.4+.27*bump;
           tile.x+=.43*mod(floor(tile.y),2.);
           vec2 p=abs(fract(tile)-.5);
           float fade=1.-smoothstep(.21,.73,length(fwidth(tile)));
           float joint=smoothstep(.406,.495,max(p.x,p.y));
+          lift-=.0042*fade*joint;
           col*=1.+fade*(.073*cos(dot(floor(tile),vec2(21.3,6.9)))-.24*joint);
+        }
+        // Paired rectangular telecom lids, recessed frame and lifting slots.
+        vec2 lid=vec2(q.x-.686,mod(station+2.67,36.7)-18.35);
+        if(abs(lid.x)<.42 && abs(lid.y)<.68 && age>.25){
+          float lip=max(abs(lid.x)-.314,abs(lid.y)-.536);
+          float blend=1.-smoothstep(.016,.024+aa,lip);
+          float rim=max(stripe(lip,.017,aa),stripe(lid.y,.008,aa));
+          float slot=stripe(lid.x,.079,aa)*stripe(abs(lid.y)-.41,.019,aa);
+          float grooves=stripe(mod(lid.y+.038,.076)-.038,.009,aa)*stripe(lid.x,.247,aa);
+          vec3 lidColor=vec3(.458,.457,.421)*(.71+.52*pavement.r);
+          col=mix(col,lidColor*(1.-.14*grooves-.53*rim-.68*slot),blend);
+          lift=mix(lift,.002-.006*rim-.002*grooves-.005*slot,blend);
         }
         vec2 hatch=vec2(q.x-.78,mod(q.y+(st.x>0.?0.:8.4),23.)-11.5);
         float r=length(hatch);
-        if(r<.323&&q.x>.41){
+        if(r<.323&&q.x>.41&&abs(lid.y)>.92&&age<=.75){
           float ridge=step(.52,fract((hatch.x+hatch.y)*28.));
           float grid=max(ridge,step(.61,fract((hatch.x-hatch.y)*28.)));
           vec3 iron=vec3(.256,.245,.23)*(.74+.39*grid);
           if(abs(r-.24)<.009||abs(r-.294)<.009)iron*=.44;
+          lift=.002*grid-.005*stripe(r-.294,.011,aa);
           col=mix(col,iron,1.-smoothstep(.286,.319,r));
         }
       }
@@ -296,6 +333,7 @@ void main(){
         float tactile=stripe(foot.x-.55,.263,aa)*stripe(foot.y,1.06,aa);
         vec2 dotUV=fract(foot*14.4)-.5;
         float relief=stripe(length(dotUV),.17,aa*9.)*(1.-smoothstep(4.,14.,d));
+        lift=mix(lift,.005*relief,tactile);
         col=mix(col,vec3(.887,.585,.145)*(.75+.45*pavement.r+.19*relief),tactile);
       }
       if(k>13.5&&k<14.5){
@@ -307,6 +345,7 @@ void main(){
         grid+=.13*(bump-.12);
         vec2 border=abs(fract(grid)-.5);
         float joints=.68+.32*smoothstep(.001,.057,min(border.x,border.y));
+        lift+=.012*(joints-1.)*(1.-smoothstep(.014,.049,aa));
         roughness=mix(.41,.62,white);
         float stone=.78+.35*fract(sin(dot(floor(grid),vec2(.019,1.623)))*124.65);
         col=mix(vec3(.187,.203,.202),vec3(.783,.743,.712),white)*mix(stone*joints,1.,smoothstep(3.,17.,d))*(.63+.68*pavement.g);
@@ -320,7 +359,19 @@ void main(){
           pavement=texture2D(paving,face*.34).rgb*(.74+.42*salt)*(.83+.17*smoothstep(.0,.025,min(joint.x,joint.y)));
         }
         float seam=1.-smoothstep(.002,.014+aa,abs(fract(st.y*.91)-.5));
-        col=vec3(.67,.64,.585)*(.68+.53*pavement.r)*(1.-.29*seam);
+        float lip=1.-smoothstep(.028,.082,abs(sidewalk.x));
+        float chip=fract(sin(floor(st.y*.91+.5)*7.53)*315.6);
+        col=vec3(.67,.64,.585)*(.68+.53*pavement.r)*(1.-.29*seam+.092*lip+.108*(chip-.5));
+        lift=-.006*seam;
+      }
+      // Convert millimetres of relief to a view-space surface gradient.
+      // The displacement fades below pixel size and never moves geometry.
+      vec3 dx=dFdx(local),dy=dFdy(local);
+      vec3 vn=mat3(viewMatrix)*norm;
+      vec3 du=cross(dy,vn),dv=cross(vn,dx);
+      vec3 grad=(du*dFdx(lift)+dv*dFdy(lift))/max(1.e-8,dot(dx,du));
+      if(closeUp>0.){
+        norm=normalize(vn-closeUp*grad*min(1.,.36/max(.001,length(grad))))*mat3(viewMatrix);
       }
     }
     if(autoBody.w>0.){

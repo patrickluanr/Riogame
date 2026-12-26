@@ -7,6 +7,7 @@ import {
   roadHeight,
   nearestCrossing,
   cornerDistance,
+  curbBevel,
   curbHeight,
   walkWidth,
   promenade,
@@ -283,7 +284,9 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     const y = (x: number, z: number) => {
       const d = station(x, z),
         l = across(x, z)
-      const step = top && lines ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5) : top
+      const step = top && !patch.corner && (lines || material === 15)
+        ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5)
+        : top
       return roadHeight(grid, s, x, z, d / s.length) + step
     }
     // Split exactly at both ramp shoulders and wherever the nearest crossing
@@ -390,6 +393,12 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           rest = after
         }
         if (rest.length >= 3) face(rest)
+      } else if (material === 15 && !patch.corner) {
+        // Split after clipping so adjacent roads still see one continuous curb.
+        const side = Math.sign(across(...p[0]))
+        const axisX = -side * s.dz, axisZ = side * s.dx
+        for (const part of split(p, axisX, axisZ, s.a * axisX + s.b * axisZ + r.width * 0.5 + curbBevel))
+          if (part.length >= 3) partition(part, face)
       } else partition(p, face)
       // Only exposed boundaries receive a retaining face. Skip longitudinal
       // seams and clipped edges shared with pavement at exactly this height.

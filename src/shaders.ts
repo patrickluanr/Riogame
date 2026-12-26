@@ -623,6 +623,7 @@ uniform float isOuter;
 // The green channel below the deck mask indexes a compact table of local
 // playing surfaces. Evaluate markings on the terrain itself to avoid z fighting.
 uniform vec4 fieldFrames[88];
+uniform vec4 bayFrames[40];
 float courtLine(float d,float aa,float w){
  return (1.-smoothstep(max(0.,w-aa),w+aa,abs(d)))*min(1.,w/aa);
 }
@@ -631,6 +632,7 @@ vec3 playingSurface(int id,vec3 under,vec3 grain,float aa){
  vec2 axis=f.zw, v=P.xz-f.xy;
  vec2 local=vec2(dot(v,axis),dot(v,vec2(-axis.y,axis.x)));
  vec2 size=metrics.xy;
+ if(size.x<=0. || size.y<=0.)return under;
  vec2 q=abs(local)/size;
  if(max(q.x,q.y)>.5)return under;
  float sport=metrics.z,material=metrics.w;
@@ -695,6 +697,7 @@ vec3 playingSurface(int id,vec3 under,vec3 grain,float aa){
 void main(){
   if(P.y<0.05)discard;
   int field=-1;
+  float lotMask=0.;
   float aaField=clamp(max(fwidth(P.x),fwidth(P.z))*.52,.004,.54);
   vec2 groundUV=(P.xz-cut.xy)/max(1.,cut.z)+.5;
   if(cut.z>0.&&all(greaterThan(groundUV,vec2(0.)))&&all(lessThan(groundUV,vec2(1.)))){
@@ -702,6 +705,10 @@ void main(){
     if(mask.g>.01 && mask.g<.32){
       ivec2 cell=ivec2(groundUV*vec2(textureSize(cutMap,0)));
       field=int(floor(texelFetch(cutMap,cell,0).g*255.+.5))-12;
+      // A row edge blends into asphalt through every intermediate green
+      // value. Never allocate any of those values to a different material.
+      if(field>=48 && field<70)lotMask=smoothstep(.092,.222,mask.g);
+      if(field==-5)lotMask=smoothstep(.012,.027,mask.g);
     }
     if(mask.r>.5 || (mask.b>.001 && P.y<mask.b*255.))discard;
   }
@@ -794,6 +801,34 @@ void main(){
   if(field>=0 && field<44){
     vec3 paint=playingSurface(field,a,texture2D(noiseTex,P.xz*.55).rgb,aaField);
     a=mix(a,paint,1.-smoothstep(200.,255.,camDist));
+  }
+  if(lotMask>0.){
+    bool gravel=field==-5;
+    float cover=lotMask*(1.-smoothstep(190.,262.,camDist));
+    vec3 grain=texture2D(noiseTex,P.xz*.42).rgb;
+    vec3 lot=gravel ? vec3(.53,.455,.353) : vec3(.317,.324,.329);
+    lot*=.58+.31*micro.r+.29*large.g+.26*grain.r;
+    if(field>=50){
+      int row=(field-50)*2;
+      vec4 frame=bayFrames[row];
+      vec2 bounds=bayFrames[row+1].xy;
+      vec2 rel=P.xz-frame.xy;
+      float u=dot(rel,frame.zw);
+      float v=dot(rel,vec2(-frame.w,frame.z))*bounds.y;
+      if(abs(u)<bounds.x+.07 && abs(v)<2.6){
+        float t=mod(u+bounds.x,2.6)-1.3;
+        float wear=clamp(.44+.77*grain.g-.35*micro.g,.2,1.);
+        float line=courtLine(abs(t)-1.3,aaField,.056);
+        float head=courtLine(v-2.44,aaField,.064);
+        float cap=courtLine(v+2.39,aaField,.057)*smoothstep(.93,1.05,abs(t));
+        float oil=1.-smoothstep(.04,.77,length(vec2(t,(v-.94)*.79))+.45*(grain.b-.5));
+        lot*=1.-.29*oil-.12*courtLine(abs(t)-.77,aaField,.19);
+        lot=mix(lot,vec3(.95,.914,.805),wear*max(max(line,cap),head));
+      }
+    }
+    a=mix(a,lot,cover);
+    norm=normalize(mix(norm,normalize(N)+(micro.abg-.5)*.07,cover));
+    detail=vec4(P.xz*.22,gravel?SAND:TAR,.83);
   }
   // Praça Mauá. Follow the existing terrain surface so that the pale
   // stone and dark concentric inlays never intersect trams or footpaths.

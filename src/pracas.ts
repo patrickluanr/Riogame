@@ -252,15 +252,7 @@ export function furnishPracas(
   const water: number[][] = []
   const dry = (u: number, v: number) => {
     for (const ring of water) {
-      let inside = false
-      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-        if (
-          ring[i + 1] > v !== ring[j + 1] > v &&
-          u < ring[i] + ((v - ring[i + 1]) * (ring[j] - ring[i])) / (ring[j + 1] - ring[i + 1])
-        )
-          inside = !inside
-      }
-      if (inside) return false
+      if (inRing(ring, u, v)) return false
     }
     return true
   }
@@ -405,4 +397,154 @@ export function understory(
       if (Math.abs(h - y) < 0.57) b.bar(p(0.07, 0.39, 0), [u, h - 0.038, v], 0.088, 0x574837, 5, false)
     }
   }
+}
+
+// Furniture for the 48 cm service strip on ordinary residential streets.
+// +v faces the walking route. All parts share a single destructible owner.
+export function narrowCurb(
+  b: Batch, x: number, y: number, z: number, a: number, seed: number,
+  shop: Shop | undefined, record: RecordProp, solid: Solid,
+) {
+  const p = frame(x, y, z, a)
+  const box = (u: number, h: number, v: number, w: number, l: number, d: number, color: number) =>
+    b.box(...p(u, h, v), w, l, d, color, -a, 3)
+  const steel = 0x3d4848
+  const variant = seed % 9
+  if (shop && variant < 5) {
+    const food = /^(restaurant|bar|cafe|bakery|fast_food|ice_cream|convenience|supermarket|greengrocer)$/.test(shop[3])
+    if (food && variant < 3) {
+      // Stackable vented beverage crates and coloured bottle necks.
+      record('trashBin', x, y, z, () => {
+        const paint = [0xb43320, 0xe7a924, 0x24724d, 0x236598][seed % 4]
+        for (const i of [-1, 1]) {
+          const u = i * 0.245
+          const count = i === 1 ? 1 : 2 + (seed & 1)
+          for (let j = 0; j < count; j++) {
+            const h = j * 0.268
+            box(u, h + 0.12, 0, 0.45, 0.258, 0.302, paint)
+            box(u, h + 0.23, 0, 0.468, 0.045, 0.32, paint)
+            box(u, h + 0.177, 0, 0.144, 0.042, 0.308, 0x382d20)
+          }
+          box(u, count * 0.268 - 0.013, 0, 0.401, 0.01, 0.256, 0x312d22)
+          for (let j = -2; j <= 2; j++)
+            b.bar(p(u + j * 0.076, count * 0.268 - 0.016, 0.058),
+              p(u + j * 0.076, count * 0.268 + 0.054, 0.058), 0.022, 0x375239, 3)
+        }
+        solid(body(x, z, a, 0.48, 0.16))
+      })
+    } else {
+      // Two-sided hand-lettered cavalete with a timber frame.
+      record('newspaperBox', x, y, z, () => {
+        for (const i of [-1, 1]) {
+          for (const j of [-1, 1])
+            b.bar(p(j * 0.31, -0.022, i * 0.15), p(j * 0.31, 1.05, i * 0.023), 0.033, 0x996036, 3, false)
+          box(0, i === 1 ? 1.01 : 0.256, 0, 0.65, 0.044, 0.136, 0xb78450)
+        }
+        box(0, 0.63, 0, 0.592, 0.746, 0.071, 0x203637)
+        for (let i = 0; i < 6; i++)
+          box(0, 0.882 - 0.089 * i, 0, i ? 0.27 + ((seed >> i) % 16) / 100 : 0.465,
+            i ? 0.014 : 0.054, 0.076, i ? 0xe8e3cd : 0xeab240)
+        solid(body(x, z, a, 0.35, 0.17))
+      })
+    }
+  } else if (variant < 4) {
+    record('planter', x, y, z, () => {
+      const clay = [0xb66442, 0x965033, 0xbaaca0, 0x77857a][(seed >> 5) & 3]
+      for (const i of [-1, 1]) {
+        const h = i < 0 ? 0.38 : 0.28
+        const [u, , v] = p(i * 0.221, 0, 0)
+        b.bar([u, y - 0.025, v], [u, y + h, v], 0.138, clay, 7)
+        b.bar([u, y + h - 0.061, v], [u, y + h + 0.012, v], 0.162, clay, 7)
+        b.bar([u, y + h, v], [u, y + h + 0.017, v], 0.128, 0x412d1c, 7)
+        rosette(b, u, y + h, v, 0.237, seed + i, i < 0 ? 1 : seed % 3)
+      }
+      solid(body(x, z, a, 0.39, 0.16))
+    })
+  } else if (variant < 6) {
+    record('trashBin', x, y, z, () => {
+      const color = seed & 1 ? 0xec621f : 0x317d64
+      box(0, 0.51, -0.124, 0.072, 1.13, 0.066, steel)
+      box(0, 0.624, 0.028, 0.41, 0.59, 0.233, color)
+      box(0, 0.891, 0.021, 0.438, 0.086, 0.277, color)
+      box(0, 0.914, 0.026, 0.336, 0.047, 0.204, 0x242d2e)
+      box(0, 1.052, 0, 0.454, 0.064, 0.308, color)
+      box(0, 0.67, 0.147, 0.158, 0.083, 0.012, 0xf0e6cf)
+      solid(body(x, z, a, 0.226, 0.16))
+    })
+  } else {
+    record('bollard', x, y, z, () => {
+      const color = variant === 6 ? 0x807e75 : variant === 7 ? 0x345950 : 0x393f43
+      const radius = variant === 6 ? 0.116 : 0.071
+      for (const u of [-0.48, 0.48]) {
+        b.bar(p(u, -0.06, 0), p(u, 0.71, 0), radius, color, 6)
+        b.bar(p(u, 0.55, 0), p(u, 0.618, 0), radius + 0.005, seed & 1 ? 0xeab339 : 0xe6e0ca, 6)
+        b.bar(p(u, -0.054, 0), p(u, 0.09, 0), radius + 0.039, color, 6)
+        const [px, , pz] = p(u, 0, 0)
+        solid(body(px, pz, a, radius, radius))
+      }
+    })
+  }
+}
+
+// Set back against a shop window, with the door and through route left clear.
+export function shopTerrace(
+  b: Batch, x: number, y: number, z: number, a: number, seed: number, market: boolean,
+  record: RecordProp, solid: Solid,
+) {
+  const p = frame(x, y, z, a)
+  const box = (u: number, h: number, v: number, w: number, l: number, d: number, color: number, mat = 3) =>
+    b.box(...p(u, h, v), w, l, d, color, -a, mat)
+  if (market) {
+    record('planter', x, y, z, () => {
+      for (const u of [-0.44, 0.44])
+        for (const v of [-0.18, 0.18]) box(u, 0.336, v, 0.055, 0.745, 0.055, 0x6d4e32)
+      const rand = rng(seed)
+      for (let i = -1; i <= 1; i++) {
+        const wood = i ? 0xc4945b : 0x886139
+        box(i * 0.356, 0.734, 0, 0.341, 0.122, 0.497, wood, 24)
+        box(i * 0.356, 0.788, 0, 0.311, 0.03, 0.459, 0x4e3c27)
+        box(i * 0.356, 0.738, -0.25, 0.15, 0.054, 0.008, 0xe5d59d)
+        for (let j = 0; j < 8; j++) {
+          const tone = [0xe49b26, 0x81a339, 0xc33119][i + 1]
+          const u = i * 0.356 + (j % 2 - 0.5) * 0.139
+          const v = (Math.floor(j / 2) - 1.5) * 0.114
+          b.bar(p(u, 0.789, v), p(u + 0.027, 0.861 + rand() * 0.053, v), 0.053, tone, 3)
+        }
+      }
+      solid(body(x, z, a, 0.532, 0.25))
+    })
+    return
+  }
+  record('bench', x, y, z, () => {
+    const paint = [0xbf3522, 0xe6b134, 0xe5dcc9, 0x237965, 0x98532e][seed % 5]
+    const plastic = seed % 5 !== 4
+    box(0, 0.751, 0, 0.613, 0.068, 0.577, paint)
+    for (const side of [-1, 1]) {
+      const u = side * 0.612
+      box(u, 0.431, 0, 0.398, 0.06, 0.41, paint)
+      for (const v of [-0.161, 0.161]) {
+        box(side * 0.24, 0.35, v, 0.052, 0.77, 0.052, paint)
+        box(u - side * 0.15, 0.201, v, 0.043, 0.462, 0.043, paint)
+        box(u + side * 0.16, 0.41, v, 0.043, 0.898, 0.043, paint)
+      }
+      for (const h of [0.665, 0.803])
+        box(u + side * 0.16, h, 0, 0.046, plastic ? 0.109 : 0.081, 0.392, paint)
+      b.bar(p(side * 0.178, 0.784, 0.047), p(side * 0.178, 0.908, 0.047), 0.037, 0xe5dfcc, 3)
+    }
+    box(0, 0.845, -0.15, 0.127, 0.12, 0.053, 0x454442)
+    box(0, 0.884, -0.15, 0.097, 0.11, 0.028, 0xf1ebdd)
+    solid(body(x, z, a, 0.812, 0.296))
+  })
+}
+
+export function inRing(ring: number[], u: number, v: number) {
+  let inside = false
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    if (
+      ring[i + 1] > v !== ring[j + 1] > v &&
+      u < ring[i] + ((v - ring[i + 1]) * (ring[j] - ring[i])) / (ring[j + 1] - ring[i + 1])
+    )
+      inside = !inside
+  }
+  return inside
 }

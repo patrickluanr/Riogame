@@ -161,6 +161,7 @@ tileColor/streets/atlas` in City).
 | `grading` | float | 1 main pass, 0 in reflection passes (see grade design). |
 | `urbanProbe`, `streetReflections` | sampler2D/float | World-aligned roof field and High-quality reflection switch. Uses the same frame as cityLight. |
 | `streetUV`, `cityLight`, `lantern`, `nightDrive` | vec3/sampler/vec4/float | Local light-pool texture frame, car light frame, driving flag. |
+| `bayFrames` | vec4[40] | Up to 20 nearby runs of parking bays, each encoded as centre XZ and axis XY, then half-width and side with two spare components. |
 | `cut`, `cutMap`, `fieldFrames` | vec3/sampler/vec4[88] | Terrain cut-mask frame (z=798 m span when active), mask texture, court frames (2 vec4 × 44 courts). |
 | `showRoads`, `imagery` | float | Distant road paint / imagery toggles. |
 | `screenHeight` | float | Drawing-buffer height for point sizing. |
@@ -208,7 +209,7 @@ sampled as `cutMap` by earth/facade shaders):
 | Channel | Content | Consumer behaviour |
 | --- | --- | --- |
 | R | Local pavement cut polygons (255) | Earth discards terrain under local pavement. |
-| G | Court index + 12 (values < ~0.32), or 255 for bridge decks | Earth decodes court id for painted playing surfaces; facade discards where G > 0.35 (under decks). |
+| G | Gravel lots 7, court indices 12–55, asphalt lots 60, parking rows 62–81, 255 for bridge decks | Earth decodes court and bay IDs for painted surfaces; facade discards where G > 0.35 (under decks). |
 | B | Tunnel roof elevation (metres, clamped 255) | Earth discards terrain below tunnel ceiling inside bore. |
 
 Distant street mask (`streets/<i>_<j>.bin`, 2000² single-channel RedFormat):

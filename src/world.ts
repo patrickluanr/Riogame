@@ -1,3 +1,4 @@
+import { maxBays } from './streetMask'
 import { entries, underMuseum } from './landmarkSites'
 import { prepareLandmarks, waterfront } from './landmarkRenderer'
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
@@ -60,6 +61,7 @@ export class World {
     wetMirror: { value: null as T.Texture | null },
     wetPlane: { value: -1000 },
     cut: { value: new T.Vector3() },
+    bayFrames: { value: new Float32Array(8 * maxBays) },
     fieldFrames: { value: new Float32Array(8 * maxCourts) },
     cutMap: { value: null as T.Texture | null },
     braking: { value: 0 },

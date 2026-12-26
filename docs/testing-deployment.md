@@ -17,7 +17,7 @@ no network.
 | Suite | Covers |
 | --- | --- |
 | `tests/utilities.mjs` | Footways, signs, PARE interpolation, wire clearance, stair heights, rail gauges and shared pylons. |
-| `tests/districts.js` | **Not** in `npm test` and **not** in CI/deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry and spawns. Run it manually for streaming/street changes. |
+| `tests/districts.js` | **Not** in `npm test` and **not** in CI/deploy: `node --experimental-transform-types tests/districts.js` streams real districts and checks road samples, geometry, spawns and repeatable parking at Lagoa. Run it manually for streaming/street changes. |
 | `tests/hardening.mjs` | Asset-resolver idempotence/data-version wiring, coordinate round-trip + NaN guard, collision edge cases, stubbed-fetch failure paths (404/retry/timeout/corrupt gzip), no-`Math.random`/no-`any` grep invariants. |
 | `tests/rendering.mjs` | Tests angular seams, near-field gaps, per-camera clipping, lighting coordinates, probe holes and retained MSAA depth. |
 | `tests/landmarks.mjs` | Checks survey substitutions, mesh buffers, cabin motion, six walking starts and promenade clearance on real paving-worker output. |
