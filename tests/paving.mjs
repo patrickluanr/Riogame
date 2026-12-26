@@ -270,3 +270,36 @@ test('tunnel paving keeps lane attributes and is sheltered independently of the 
   for (let i = 0; i < mesh.fx.length; i += 2)
     if (mesh.fx[i] === -10) assert.equal(Math.abs(mesh.fx[i + 1]), 8)
 })
+
+test('a driveway lowers just its own kerb with no zebra or cut on parallel and raised roads', async () => {
+  const { drivewayCuts } = await import('../src/frontages.ts')
+  const s = line(1, -20, 0, 1, 0)
+  const bridge = line(2, -20, 0, 1, 0)
+  bridge.road.kind = 1
+  drivewayCuts([bridge, s], [[0, 0, 0, 9], [0, 0, 0, 9], [-8, 0, 7, 0], [12, 7, 12, 17]])
+  assert.equal(bridge.drives, undefined)
+  assert.deepEqual(s.drives, [[20, 1]])
+  const { p, crossings } = pave([s], [], flat)
+  assert.equal(crossings.length, 0)
+  const index = roadIndex([s])
+  assert.equal(locate(flat, index, 0, 4.11, false).ground, 4.5)
+  for (const [x, z] of [[0, -4.11], [0, 5.54], [2.38, 4.11], [-8, 4.11]])
+    assert(Math.abs(locate(flat, index, x, z, false).ground - 4.635) < 1e-5)
+  assert(p.some((v, k) => k % 3 === 0 && Math.abs(v) < 1.53 && p[k + 1] === 4.5 && p[k + 2] > 4.03))
+})
+
+test('the sloping apron follows the road cross section through a mitred bend', async () => {
+  const { drivewayCuts } = await import('../src/frontages.ts')
+  const { lanePoint } = await import('../src/roads.ts')
+  const s = { ...line(9, -20, 0, 1, 0), start: 0.58, end: -0.22 }
+  drivewayCuts([s], [[0, 0, 0, 10]])
+  const { p } = pave([s], [], flat)
+  const index = roadIndex([s])
+  const [[station]] = s.drives
+  for (const delta of [-2.32, -1.52, 1.52, 2.32]) {
+    const [x, z] = lanePoint(s, station + delta, 4.18)
+    const y = locate(flat, index, x, z, false).ground
+    assert(Math.abs(y - (Math.abs(delta) > 2 ? 4.635 : 4.5)) < 1e-5)
+    assert(p.some((v, k) => k % 3 === 0 && Math.hypot(v - x, p[k + 1] - y, p[k + 2] - z) < 1e-5))
+  }
+})

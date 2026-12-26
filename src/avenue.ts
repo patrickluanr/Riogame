@@ -451,7 +451,7 @@ export class Avenue extends StreetMap {
       const lightTex = new T.DataTexture(light.pixels, lightSize, lightSize)
       lightTex.minFilter = lightTex.magFilter = T.LinearFilter
       lightTex.needsUpdate = true
-      const probeTex = new T.DataTexture(light.probe, probeSize, probeSize)
+      const probeTex = new T.DataTexture(light.probe, probeSize, 2 * probeSize)
       probeTex.minFilter = probeTex.magFilter = T.LinearFilter
       probeTex.needsUpdate = true
       stagingTextures.push(cutTex, lightTex, probeTex)

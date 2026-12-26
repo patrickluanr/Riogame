@@ -229,7 +229,7 @@ mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dis
   for(int i=0;i<6;i++){
     highp vec2 uv=origin+ray.xz*(t/streetUV.z);
     if(t>58.||max(abs(uv.x-.5),abs(uv.y-.5))>.49)break;
-    highp vec4 sampleRoof=textureLod(urbanProbe,uv,0.);
+    highp vec4 sampleRoof=textureLod(urbanProbe,uv*vec2(1.,.5),0.);
     highp float roof=dot(sampleRoof.rg,vec2(16320.,63.75))/max(.01,sampleRoof.b);
     highp float ht=P.y+ray.y*t;
     if(sampleRoof.b>.24 && roof>ht-.85){
@@ -449,12 +449,27 @@ mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float sh
   mediump float facing=clamp(.5+.5*normal.y,.0,1.);
   mediump float wall=1.-abs(normal.y);
   mediump vec3 indirect=mix(groundFill,skyFill,facing);
-  mediump float ground=1.-smoothstep(3.,14.,float(abs(P.y-lantern.w)));
+  mediump float ground=0.;
+  mediump vec3 transfer=vec3(0.);
+  if(streetUV.z>.1){
+    // Offset wall receivers into their visible half-space. Keep filtering
+    // inside the lower half of the atlas, including at tile boundaries.
+    highp vec2 uv=(P.xz-streetUV.xy+normal.xz*1.36*wall)/streetUV.z+.5;
+    highp float rim=max(abs(uv.x-.5),abs(uv.y-.5));
+    if(rim<.497){
+      highp vec4 localGI=textureLod(urbanProbe,vec2(uv.x,.5+.5*uv.y),0.);
+      highp float y=localGI.a*34.;
+      ground=1.-smoothstep(2.5,12.,abs(P.y-y*y));
+      transfer=localGI.rgb*ground*(1.-smoothstep(.4,.497,rim));
+    }
+  }
   mediump float canyon=lux.a*ground*day;
-  // Local sky view is the alpha of the existing lamp lookup. Warm light
-  // returned by opposite walls replaces some of the lost cool sky fill.
-  indirect*=1.-canyon*vec3(.38,.43,.49);
-  indirect+=wall*day*(vec3(.065,.057,.039)+vec3(.073,.042,.018)*canyon*(1.-weather.x));
+  indirect*=1.-canyon*vec3(.46,.49,.54);
+  // Convert display-referred rig values to squared energy for a single
+  // coloured diffuse bounce. A smaller share reaches upward-facing ground.
+  mediump vec3 incoming=skyFill*skyFill+beamColor*beamColor*(.48-.31*weather.x);
+  mediump float receive=.22+.61*wall+.28*max(0.,-normal.y);
+  indirect=sqrt(max(vec3(0.),indirect*indirect+incoming*transfer*receive*day));
   mediump float wrap=clamp((dot(normal,sd)+.058)/1.058,.0,1.);
   mediump vec3 light=indirect;
   sun=0.;
@@ -464,7 +479,10 @@ mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float sh
   }
   highp vec3 localDelta=P-cameraPosition;
   if(streetUV.z>.1&&dot(localDelta,localDelta)<83521.){
-    light*=(1.-lux.b*mix(.42,.53,day*(1.-weather.x*.5))*ground);
+    // Occlusion is strongest where a foot, tyre or wall meets the ground.
+    // Preserve albedo on upright receivers and avoid a dark band on roofs.
+    mediump float contact=lux.b*ground*(.52+.48*max(0.,normal.y));
+    light*=1.-contact*mix(.43,.60,day*(1.-weather.x*.5));
     mediump float dark=afterDark();
     if(dark>.001){
       // Downward luminaires favour the road. Let the two colour channels
@@ -481,10 +499,8 @@ mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float sh
 uniform sampler2D surfaceAtlas;
 const float TAR=0., PAVER=1., PLASTER=2., BRICK=3., TILE=4., CLAY=5.;
 const float STONE=6., SAND=7., TURF=8., BARK=9.;
-vec2 surfaceDetail(vec4 mapping,inout vec3 n){
+vec2 surfaceGrad(vec4 mapping,inout vec3 n,vec2 dx,vec2 dy,vec3 px,vec3 py){
   vec2 uv=mapping.xy;
-  vec2 dx=dFdx(uv),dy=dFdy(uv);
-  vec3 px=dFdx(P-cameraPosition),py=dFdy(P-cameraPosition);
   float footprint=max(dot(dx,dx),dot(dy,dy))*495616.;
   // Stop before mip footprints can extend beyond the 32 texel border.
   float weight=mapping.w*(1.-smoothstep(144.,900.,footprint));
@@ -499,6 +515,9 @@ vec2 surfaceDetail(vec4 mapping,inout vec3 n){
   vec2 xy=(data.rg*2.-1.)*weight;
   n=normalize(n*sqrt(max(.12,1.-dot(xy,xy)))+(t*xy.x+bt*xy.y)*scale);
   return mix(vec2(.76,1.),data.ba,weight);
+}
+vec2 surfaceDetail(vec4 mapping,inout vec3 n){
+  return surfaceGrad(mapping,n,dFdx(mapping.xy),dFdy(mapping.xy),dFdx(P-cameraPosition),dFdy(P-cameraPosition));
 }
 // GGX with height-correlated Smith visibility. The existing light rig and
 // albedo are display-referred, so combine reflected energies in gamma-2 linear space.
@@ -694,6 +713,15 @@ vec3 playingSurface(int id,vec3 under,vec3 grain,float aa){
  return col*(.79+grain.g*.47)*(1.-weather.y*.13);
 }
 
+// Accumulate in one common frame. Gradients come from continuous world
+// coordinates before material selection, including on a three-way boundary.
+void terrainLayer(vec4 mapping,float weight,vec2 dx,vec2 dy,vec3 px,vec3 py,vec3 basis,
+                  inout vec3 normalSum,inout vec2 material){
+  if(weight<.001)return;
+  vec3 n=basis;
+  material+=weight*surfaceGrad(mapping,n,dx,dy,px,py);
+  normalSum+=weight*n;
+}
 void main(){
   if(P.y<0.05)discard;
   int field=-1;
@@ -764,6 +792,12 @@ void main(){
   a=mix(a,vec3(.96,.836,.64)*(1.+rough*.13),beach*.89);
   norm=normalize(norm+vec3(canopy.r-.5,0.,canopy.g-.5)*leaf*1.6);
   float camDist=length(cameraPosition-P);
+  // Break up classification boundaries with local aggregate. The same
+  // blend factors drive albedo, tangent details, roughness and cavity AO.
+  float mottling=(micro.g-.5)*.93+(large.b-.5)*.39;
+  green=clamp(green+mottling*green*(1.-green),0.,1.);
+  beach=clamp(beach+mottling*beach*(1.-beach),0.,1.);
+  rock=clamp(rock+(stone.g-.5)*rock*(1.-rock),0.,1.);
   float nearFade=1.-smoothstep(120.,6200.,camDist);
   if(nearFade>0.){
     if(rock>.001){
@@ -785,10 +819,8 @@ void main(){
       a=mix(a,floorColor,groundDetail*(1.-rock)*.91);
     }
   }
-  vec4 detail=vec4(P.xz*.27,PAVER,.82);
-  if(green>.5)detail=vec4(P.xz*.1566,TURF,.68);
-  if(beach>.5)detail=vec4(P.xz*.27,SAND,.62);
-  if(rock>.5)detail=vec4(cliff*4.,STONE,.84);
+  float cover=0.;
+  vec4 overlay=vec4(0.);
   float route=0.;
   if(roads>.5 && showRoads>.5){
     route=texture2D(streets,uv).r;
@@ -804,7 +836,7 @@ void main(){
   }
   if(lotMask>0.){
     bool gravel=field==-5;
-    float cover=lotMask*(1.-smoothstep(190.,262.,camDist));
+    cover=lotMask*(1.-smoothstep(190.,262.,camDist));
     vec3 grain=texture2D(noiseTex,P.xz*.42).rgb;
     vec3 lot=gravel ? vec3(.53,.455,.353) : vec3(.317,.324,.329);
     lot*=.58+.31*micro.r+.29*large.g+.26*grain.r;
@@ -828,7 +860,7 @@ void main(){
     }
     a=mix(a,lot,cover);
     norm=normalize(mix(norm,normalize(N)+(micro.abg-.5)*.07,cover));
-    detail=vec4(P.xz*.22,gravel?SAND:TAR,.83);
+    overlay=vec4(P.xz*.22,gravel?SAND:TAR,.83);
   }
   // Praça Mauá. Follow the existing terrain surface so that the pale
   // stone and dark concentric inlays never intersect trams or footpaths.
@@ -843,13 +875,31 @@ void main(){
     float band=1.-smoothstep(.08,.165,min(abs(ring-10.48),abs(ring-13.17)));
     vec3 stone=vec3(.822,.796,.735)*(.77+.4*texture2D(paving,q*.21).g);
     stone*=1.-.29*smoothstep(.483,.499,max(seam.x,seam.y))*(1.-smoothstep(15.,80.,camDist));
-    if(mask>.5)detail=vec4(q*.21,PAVER,.72);
+    if(mask>.001){overlay=vec4(q*.21,PAVER,.72);cover=mask;}
     a=mix(a,stone*(1.-.56*band)*(1.-.21*weather.y),mask);
   }
   float fadePBR=1.-smoothstep(100.,420.,camDist);
-  detail.w*=fadePBR;
   float groundShadow=occult(P,norm);
-  vec2 ra=surfaceDetail(detail,norm);
+  vec3 px=dFdx(P-cameraPosition),py=dFdy(P-cameraPosition);
+  vec2 ra=vec2(.76,1.);
+  if(fadePBR>.001){
+    vec3 sum=vec3(0.);
+    ra=vec2(0.);
+    float soil=(1.-cover)*(1.-rock);
+    float land=soil*(1.-beach);
+    terrainLayer(vec4(P.xz*.27,PAVER,.82*fadePBR),land*(1.-green),px.xz*.27,py.xz*.27,px,py,norm,sum,ra);
+    terrainLayer(vec4(P.xz*.1566,TURF,.68*fadePBR),land*green,px.xz*.1566,py.xz*.1566,px,py,norm,sum,ra);
+    terrainLayer(vec4(P.xz*.27,SAND,.62*fadePBR),soil*beach,px.xz*.27,py.xz*.27,px,py,norm,sum,ra);
+    vec2 slope=vec2(.0036,.00288);
+    terrainLayer(vec4(cliff*4.,STONE,.84*fadePBR),rock*(1.-cover),
+                 px.xz*.0112+px.y*slope,py.xz*.0112+py.y*slope,px,py,norm,sum,ra);
+    if(cover>.001){
+      mat2 axes=overlay.z==PAVER?mat2(.9334,-.3587,.3587,.9334)*.21:mat2(.22);
+      overlay.w*=fadePBR;
+      terrainLayer(overlay,cover,axes*px.xz,axes*py.xz,px,py,norm,sum,ra);
+    }
+    norm=normalize(sum);
+  }
   vec3 result=materialLight(a,norm,groundShadow,radialLight(P),ra.x-.36*weather.y,0.,fadePBR)*mix(1.,ra.y,.54);
   result+=vec3(.99,.58,.245)*route*.67*(1.-day);
   gl_FragColor=vec4(aerial(result),1.);
@@ -886,7 +936,7 @@ vec3 insetRoom(vec2 uv, vec2 size, vec3 ray, float seed, bool shop, bool office,
   float choice=fract(seed*13.81);
   float id=floor(choice*12.);
   if(profile==1.||profile==5.||profile==6.)id=floor(choice*8.);
-  if(profile==3.||profile==4.)id=4.+floor(choice*8.);
+  if(profile==3.||profile==4.||profile>=14.)id=4.+floor(choice*8.);
   if(profile==7.)id=3.+floor(choice*5.);
   if(office)id=choice<.67?12.:13.;
   if(profile==10.)id=choice<.66?14.:12.;
@@ -1101,7 +1151,7 @@ void main(){
   bool laje=(profile==1.||raw)&&h<17.&&!conjunto;
   bool house=tiled||form==0.&&(profile==0.||profile==5.||profile==6.||profile==11.||profile==7.)&&h<11.5;
   bool shed=profile==8.||profile==13.;
-  bool beach=(profile==3.||profile==4.||profile==12.)&&h>8.;
+  bool beach=(profile==3.||profile==4.||profile==12.||profile>=14.)&&h>8.;
   bool school=profile==10.;
   bool lowRise=h<11.5;
   float materialSeed=fract(v*76.516);
@@ -1137,6 +1187,15 @@ void main(){
     trim=vec3(.935,.921,.87);
   }
   if(ribbon||varanda)paint=mix(paint,vec3(.968,.956,.903),.62);
+  if(beach&&profile==14.){
+    // Copacabana and Leme. Sun-aged mosaic facings, darker ceramic bands.
+    paint=mix(paint,mix(vec3(.75,.816,.771),vec3(.953,.854,.713),v),.56);
+    trim=mix(vec3(.203,.359,.349),vec3(.473,.326,.227),step(.62,materialSeed));
+  }
+  if(beach&&profile==15.){
+    paint=mix(paint,vec3(.938,.925,.872),.63);
+    trim=mix(vec3(.152,.281,.265),vec3(.428,.337,.27),step(.67,v));
+  }
   if(curtainWall)trim=mix(vec3(.091,.268,.407),vec3(.183,.209,.214),materialSeed);
   vec3 color=paint;
   float dist=length(cameraPosition-P);
@@ -1213,6 +1272,8 @@ void main(){
     float x=dot(P.xz-wallStart,tangent);
     float run=length(direction)*.1;
     float spacing=curtainWall?1.67:ribbon?1.48:conjunto?3.15:oldQuarter?2.74:varanda?3.21:2.32+fract(v*38.)*1.36;
+    if(beach&&profile==14.)spacing=ribbon?1.42:2.39;
+    if(beach&&profile==15.)spacing=varanda?3.84:1.94;
     if(laje)spacing=1.97+materialSeed*.94;
     if(shed)spacing=4.8;
     float floorHt=shed?h:story;
@@ -1233,6 +1294,8 @@ void main(){
     float win=mix(rect.x*rect.y,.32,aa);
     float strip=1.-smoothstep(.056,.09+aa*.15,m.y);
     if(curtainWall||ribbon)win=mix(win,1.-smoothstep(ribbon?.19:.32,ribbon?.28:.46,m.y),.9);
+    if(beach&&profile==15.&&varanda)
+      win=mix(win,(1.-smoothstep(.394,.429+aa,m.x))*(1.-smoothstep(.346,.378+aa,m.y)),.89);
     if(conjunto)win*=.66;
     if(blank)win=0.;
     // Two bays share a single shop volume. Keep individual window mullions.
@@ -1302,6 +1365,26 @@ void main(){
         if(style==4.||style==7.)plaster=mix(plaster,trim,.8*smoothstep(.39,.408+aa*.3,m.x));
         if(style==2.||style==8.||style==3.)plaster=mix(plaster,trim,.87*smoothstep(.394,.433+aa*.2,m.y));
       }
+      if(!store&&beach&&profile>=14.){
+        float band=profile==14.?abs(m.y-.342):abs(m.y-.443);
+        float edge=1.-smoothstep(.024,.044+aa,band);
+        plaster=mix(plaster,trim,edge*(profile==14.?.75:.48));
+        if(profile==14.){
+          float reveal=smoothstep(.451,.485+aa,m.x);
+          plaster=mix(plaster,trim,.41*reveal);
+        }
+      }
+      // Wind-driven rain accumulates under sills, and at the junction
+      // between the ground and mineral finishes. Stop it at the glazing.
+      if(patina>0.&&!curtainWall){
+        vec2 flow=vec2(x*.81,dim.y*.042)+vec2(v,layer);
+        vec3 streak=texture2D(noiseTex,flow).rgb;
+        float ledge=(1.-smoothstep(.02,.34,abs(fract(q.y)-.183)))*smoothstep(.17,.274,m.x);
+        float waterline=1.-smoothstep(.035,.57+.48*streak.g,dim.y);
+        float stain=clamp(.61*waterline+.43*ledge+.27*weather.y,0.,1.)*smoothstep(.24,.74,streak.r);
+        float exposed=profile==15.||profile==4.?.49:1.;
+        plaster*=1.-vec3(.42,.366,.311)*stain*patina*exposed;
+      }
       if(patina>0.&&!store){
         if(oldQuarter){
           // Painted timber shutters flank tall sash windows in sobrados.
@@ -1323,7 +1406,7 @@ void main(){
           vec3 glaze=mix(ink,vec3(.85,.834,.733),smoothstep(.045,.089,petal)*smoothstep(.064,.144,length(cell)));
           glaze=mix(glaze,vec3(.52,.53,.474),joint);
           plaster=mix(plaster,glaze,patina*fade*(.84+.15*age));
-        }else if(beach&&profile==3.&&style>=5.){
+        }else if(beach&&(profile==3.||profile==14.)&&style>=5.){
           float flute=q.x*25.;
           float striation=cos(flute*6.283)*(1.-smoothstep(.13,.64,fwidth(flute)));
           plaster*=1.+.162*striation*patina*smoothstep(.412,.44,m.x);

@@ -138,6 +138,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `flight.ts` | Helicopter hover, vertical landing and cyclic controls, Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
+| `frontages.ts` | OSM address and site index, driveway cuts, work fences and neighborhood-specific facade geometry. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
 | `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. Lazy chunk, loaded in parallel with world boot. |
 | `ground.ts` | Player state machine: walk/drive modes, car placement/recall, collision-aware movement, horn/impact/near-miss stimulus bus, player-state snapshot for pedestrian reactions. |
@@ -172,7 +173,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `shaders.ts` | Core GLSL: shared vertex, atmosphere chunk, sky/earth/facade/ocean fragments, noise/leaf textures. |
 | `showroom.ts` | Shared ray-box intersection, storefront interior GLSL, aperture packing and Ipanema walk start. |
 | `solar.ts` | Rio solar and approximate lunar directions from civil time and date (UTC−3), sky and ground irradiance. |
-| `streetLight.ts` | Bakes lamp, contact, diffuse sky obstruction and local reflection textures in the paving worker. |
+| `streetLight.ts` | Bakes lamps, contacts, sky obstruction, single-bounce diffuse transfer, grade and reflection probes in the paving worker. |
 | `streetMap.ts` | Shares footprints, stair treads and street collision heights between the worker and simulation. |
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, surface parking, bridges, tunnel ceilings. |
 | `pracas.ts` | Indexes OSM open spaces. Builds nearby water basins, newsstands, playgrounds, kerb furniture, shop terraces and undergrowth with local clearance checks. |
@@ -181,7 +182,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |
 | `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
-| `trees.ts` | Tree forms/LOD, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
+| `trees.ts` | Tree forms and LOD including ficus, ipê, flamboyant and guapuruvu, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
 | `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. Lazy chunk, loaded in parallel with world boot. |
 | `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |

@@ -34,6 +34,12 @@ export function parcelStyle(src: Int16Array, at: number, tile: number, profile: 
     const low = profile === 0 || profile === 1 || profile === 5 || profile === 6 || profile === 11
     if (profile === 9 || (profile === 2 && h > 18) || (profile === 4 && h > 12 && chance < 0.14))
       form = chance < 0.58 ? Form.glass : Form.ribbon
+    // The two coastal profiles come from the IPP boundaries. Keep short
+    // houses and shallow additions out of the tower vocabulary.
+    else if (profile === 14 && h > 9 && area > 54)
+      form = chance < 0.51 ? Form.ribbon : chance < 0.79 ? Form.varanda : Form.mixed
+    else if (profile === 15 && h > 9 && area > 54)
+      form = chance < 0.66 ? Form.varanda : chance < 0.89 ? Form.ribbon : Form.mixed
     else if ((low || profile === 12) && area > 176 && h >= 9 && h < 22 && chance < 0.78) form = Form.conjunto
     else if (profile === 1 && h < 17)
       form = chance < 0.73 ? Form.infill : chance < 0.87 ? Form.tiled : Form.mixed
@@ -41,7 +47,7 @@ export function parcelStyle(src: Int16Array, at: number, tile: number, profile: 
       h < 17 &&
       (profile === 2 ||
         (profile === 7 && chance < 0.54) ||
-        (profile === 3 && h < 12 && chance < 0.25) ||
+        ((profile === 3 || profile === 14) && h < 12 && chance < 0.25) ||
         (profile === 0 && chance < 0.17))
     )
       form = Form.sobrado
@@ -64,5 +70,8 @@ export function parcelStyle(src: Int16Array, at: number, tile: number, profile: 
                 : Form.mixed
     }
   }
-  return (seed & 504) | form
+  // Packed signed short = 4 * (3 + profile * 512 + variation) + roof.
+  // Reserve the last palette on profile 15 to avoid overflowing 32767.
+  const palette = seed & 504
+  return (profile === 15 && palette === 504 ? 496 : palette) | form
 }

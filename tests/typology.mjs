@@ -37,3 +37,19 @@ test('narrow and low houses never receive conjunto walkup detailing', () => {
   }
   assert(slabs > 50 && slabs < 100)
 })
+
+test('coastal forms favour ribbons in Copa and verandas in Ipanema without overflowing signed shorts', () => {
+  const forms = (profile) => {
+    const counts = Array(8).fill(0)
+    for (let x = -2048; x < 2048; x++) {
+      const v = parcelStyle(outline(x, 220), 0, 442, profile, 260)
+      const packed = 4 * (3 + profile * 512 + v) + 3
+      assert.equal(new Int16Array([packed])[0], packed)
+      counts[v & 7]++
+    }
+    return counts
+  }
+  const copa = forms(14), ipanema = forms(15)
+  assert(copa[Form.ribbon] > 1.5 * copa[Form.varanda])
+  assert(ipanema[Form.varanda] > 2 * ipanema[Form.ribbon])
+})

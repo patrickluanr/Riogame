@@ -75,7 +75,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/paving.ts`, `src/surface.ts`, `src/roads.ts`, `src/roadbed.ts`,
   `src/junctions.ts`, `src/decks.ts`, `src/tunnels.ts`, `src/streetMap.ts`,
   `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,
-  `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
+  `src/frontages.ts`, `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
   `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
 - Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
   `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/streetLight.ts` (worker lighting and roof field), `src/solar.ts`,

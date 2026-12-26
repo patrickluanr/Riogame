@@ -1,3 +1,4 @@
+import { loadFrontages, type Frontages, worksFences, frontage } from './frontages'
 import { type Lot, type Bay, maxBays } from './streetMask'
 import {
   bespoke,
@@ -9,7 +10,7 @@ import {
   squareSeats,
   trees as quayTrees,
 } from './landmarkSites'
-import { loadPracas, furnishPracas, inRing, curbDetail, narrowCurb, shopTerrace, rosette, understory } from './pracas'
+import { loadPracas, furnishPracas, inRing, curbDetail, groundCover, narrowCurb, shopTerrace, rosette, understory } from './pracas'
 import { Form, parcelStyle } from './typology'
 import earcut from 'earcut'
 import { transmission } from './transmission'
@@ -34,7 +35,7 @@ import { lineTunnel } from './tunnels'
 import { branding, interior, type Shop } from './lojas'
 import { Bucket } from './surface'
 import { Batch, type XYZ } from './mesh'
-import { closest, along, at, nodeKey, lanePoint, rng, bound, type Fixture } from './roads'
+import { closest, along, at, chainage, nodeKey, lanePoint, rng, bound, type Fixture } from './roads'
 import {
   carrinho,
   posto,
@@ -111,6 +112,7 @@ export class Streetscape extends StreetMap {
     }
     return index
   })
+  private frontages = retryable(loadFrontages)
   private pracas = retryable(loadPracas)
   private spaces = retryable(() => publicSpaces())
   private free(x: number, z: number, r: number, permit?: Strip, stairs = false) {
@@ -122,6 +124,12 @@ export class Streetscape extends StreetMap {
     for (const q of this.fields.near(x, z)) if (inCourt(q, x, z, r)) return false
     if (this.blocked(x, z, r) || cornerDistance(this.index, x, z) < r + 0.12) return false
     for (const s of this.index.near(x, z)) {
+      if (s.drives) {
+        const along = (x - s.a) * s.dx + (z - s.b) * s.dz
+        const lateral = (z - s.b) * s.dx - (x - s.a) * s.dz
+        if (Math.abs(lateral) < s.road.width / 2 + 5 + r &&
+            s.drives.some(([d, side]) => side * lateral > 0 && Math.abs(chainage(s, along, lateral) - d) < 2.32 + r)) return false
+      }
       if (s.road.kind < 0 || s === permit || (stairs && s.road.tier === -2)) continue
       const d = closest(s, x, z).dist - s.road.width * 0.5
       if (d < r) return false
@@ -273,7 +281,7 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, buildings, shops, spaces, survey, pracas, parking] = await Promise.all([
+    const [canopy, buildings, shops, spaces, survey, pracas, parking, frontages] = await Promise.all([
       this.canopy(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
       // Singleton catalogues: retryable() reset-on-reject with a 10 s
@@ -283,10 +291,12 @@ export class Streetscape extends StreetMap {
       this.streetsurvey(),
       this.pracas().catch(() => undefined),
       this.parkingLots().catch(() => undefined),
+      this.frontages().catch(() => undefined),
     ])
     return {
       canopy,
       lots: parking?.near(x, z) ?? [],
+      frontages,
       pracas,
       survey,
       shops,
@@ -307,7 +317,7 @@ export class Streetscape extends StreetMap {
     items: Fixture[],
     g: Grade,
     geo: Pick<ReturnType<typeof import('./paving').pave>, 'crossings' | 'markStop'>,
-    { canopy, obstacles, shops, spaces, survey, pracas, lots }: Awaited<ReturnType<Streetscape['prepare']>>,
+    { canopy, obstacles, shops, spaces, survey, pracas, lots, frontages }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
     this.fields = new Bucket<Court>()
     this.tracks = new RightsOfWay()
@@ -424,13 +434,20 @@ export class Streetscape extends StreetMap {
     }
     const streetTree = (a: number, b: number, h: number, size: number, palm: boolean) => {
       if (inParking(a, b)) return
-      trees.push([a, h, b, size, palm])
-      this.register(a, b, 0.235 * size)
+      const key = Math.abs(Math.imul(Math.round(a * 10), 173827) ^ Math.imul(Math.round(b * 10), 518427))
+      const species = !palm ? [14, 15, 16, 4, 7, 8, 0, 11, 10, 2, 6, 3][key % 12] : undefined
+      trees.push([a, h, b, size, palm, species])
+      this.register(a, b, (species === 14 ? 0.415 : 0.235) * size)
       if (Math.hypot(a - x, b - z) < 126) {
         const tone = palm ? 0x665540 : 0x57452d
         props.bar([a, h - 0.045, b], [a, h + 0.022, b], 0.56 * size, tone, 5)
         props.bar([a, h - 0.048, b], [a, h + 0.01, b], 0.618 * size, 0xb3aaa0, 15)
         const seed = Math.imul(Math.round(a * 10), 7837) ^ Math.imul(Math.round(b * 10), 743)
+        if (!palm && (a - x) ** 2 + (b - z) ** 2 < 46 ** 2) {
+          const flower = species === 15 ? 0xd95527 : species === 16 ? 0xd890be : species === 4 ? 0xe9b731 : undefined
+          groundCover(props, a, b, seed,
+            (u, v) => this.locate(u, v, false).ground, (u, v, r) => this.free(u, v, r), true, flower)
+        }
         if (!palm && (seed & 3) !== 0 && (a - x) ** 2 + (b - z) ** 2 < 74 ** 2) {
           for (let j = 0; j < 3; j++) {
             const phase = (seed % 79) + j * 2.094
@@ -787,6 +804,40 @@ export class Streetscape extends StreetMap {
         lineTunnel(props, g, s)
         continue
       }
+      if (!r.kind && r.tier >= 5 && !sidewalk && s.length > 2) {
+        // Corrugated steel crash barriers along exposed expressway shoulders.
+        // Sample the drop outside the roadbed and skip flat verges, junctions,
+        // paths, buildings and elevated decks crossing a second carriageway.
+        const count = Math.ceil(s.length / 4.2)
+        for (const side of [-1, 1]) {
+          for (let j = 0; j < count; j++) {
+            const d = (j + .5) * s.length / count
+            const [u, v] = lanePoint(s, d, side * (w + .48))
+            if ((u - x) ** 2 + (v - z) ** 2 > 188 ** 2) continue
+            const [a, c] = lanePoint(s, d, side * (w + 5.2))
+            const y = ground(u, v)
+            if (y < .8 || y - ground(a, c) < 1.45 || crossing(u, v, w + 4)) continue
+            const [p, q] = lanePoint(s, j * s.length / count, side * (w + .48))
+            const [m, n] = lanePoint(s, (j + 1) * s.length / count, side * (w + .48))
+            const h = ground(p, q), k = ground(m, n)
+            const span = Math.hypot(m - p, n - q)
+            if (span < 1.8 || span > 5.2 || Math.abs(h - k) > span * .19 || Math.abs((h + k) / 2 - y) > .13) continue
+            const dx = (m - p) / span, dz = (n - q) / span
+            let safe = true
+            for (let t = .28; t < span; t += .52)
+              if (!clear(p + t * dx, q + t * dz, .29)) { safe = false; break }
+            if (!safe) continue
+            record('fence', u, y, v, () => {
+              for (const height of [.497, .644])
+                props.bar([p, h + height, q], [m, k + height, n], .101, 0x989e9c, 3, false)
+              props.box(u, y + .30, v, .112, .91, .142, 0x767e7d, -heading, 3)
+              if (Math.floor((s.offset + d) / 4) % 3 === 0)
+                props.box(u, y + .746, v, .112, .098, .144, 0xf4aa39, -heading, 4)
+              this.registerBody(body(u, v, heading, .11, span * .5 - .06))
+            })
+          }
+        }
+      }
       if (r.kind === 1 && r.tier > 0 && r.width > 3.6) {
         // Railings are anchored to the deck. Keep them out of the 2D
         // obstacle grid, or they would block streets passing underneath.
@@ -995,6 +1046,14 @@ export class Streetscape extends StreetMap {
     const clearPlaza = (u: number, v: number, r: number) => !inParking(u, v) && clear(u, v, r)
     const dry = pracas && furnishPracas(props, pracas, x, z, clearPlaza, ground, this.index, solid, names, record)
     const clearLand = dry ? (u: number, v: number, r: number) => dry(u, v) && clear(u, v, r) : clear
+    if (frontages) worksFences(props, frontages.works.near(x, z), x, z, record, (u, v) => {
+      if (!clearLand(u, v, 0.2) || inParking(u, v)) return false
+      for (const road of this.index.near(u, v)) {
+        const hit = closest(road, u, v)
+        if (hit.dist < road.road.width / 2 + walkWidth(road, hit.lateral) + 0.5) return false
+      }
+      return true
+    }, ground, solid)
     // Test the nearest rows first, using the same collision map as driving.
     // Break the paint run at every rejected space, even when it would be empty.
     const bays: Bay[] = []
@@ -1111,10 +1170,12 @@ export class Streetscape extends StreetMap {
       trees.push([px, h - 0.06, pz, size, false])
       this.register(px, pz, 0.22 * size)
       const d2 = (px - x) ** 2 + (pz - z) ** 2
+      if (d2 < 43 ** 2)
+        groundCover(props, px, pz, Math.round(px * 8001 + pz * 781), ground, clearPlaza, false)
       if (d2 < 68 ** 2) understory(props, px, h, pz, ground, clearLand, d2 < 36 ** 2)
     }
     const windows: XYZ[] = []
-    this.addFacades(balconies, x, z, shops, names, windows, posts, (px, pz, a, seed, market) => {
+    this.addFacades(balconies, x, z, shops, names, windows, posts, frontages, (px, pz, a, seed, market) => {
       if (crossing(px, pz, 5) || (dry && !dry(px, pz)) || inParking(px, pz)) return
       const c = Math.cos(a), s = Math.sin(a)
       const base = this.locate(px, pz, false)
@@ -1164,6 +1225,7 @@ export class Streetscape extends StreetMap {
     names: Shop[],
     windows: XYZ[],
     posts: Map<Footprint, number>,
+    frontages: Frontages | undefined,
     terrace: (px: number, pz: number, a: number, seed: number, market: boolean) => void,
   ) {
     const prism = [
@@ -1322,7 +1384,7 @@ export class Streetscape extends StreetMap {
       const baseColor = coating[seed % coating.length]
       const trim = accents[Math.floor(seed / 71) % accents.length]
       const historic = form === Form.sobrado
-      const coastal = f.profile === 3 || f.profile === 4 || f.profile === 12
+      const coastal = f.profile === 3 || f.profile === 4 || f.profile === 12 || f.profile === 14 || f.profile === 15
       const style = Math.floor((((f.facade ?? 0) + 1) / 513) * 11)
       const balcony =
         form === Form.varanda ||
@@ -1491,7 +1553,7 @@ export class Streetscape extends StreetMap {
           sy: number,
           tone: number,
           type: number,
-          pattern: number,
+          pattern = 0,
         ) {
           const l = u - sx * 0.5,
             r = u + sx * 0.5,
@@ -1786,6 +1848,24 @@ export class Streetscape extends StreetMap {
             )
           }
         }
+        if (streetFront && roomForProjection && !school && !shed && distance < 92 && exposed < 0.27) {
+          let number: number | undefined
+          let best = 12
+          if (distance < 49 && !shop && frontages) {
+            for (const [a, b, value] of frontages.number.near(c, d)) {
+              const off = (a - c) * uz - (b - d) * ux
+              const lateral = Math.abs((a - c) * ux + (b - d) * uz)
+              if (off > 1.1 || lateral > len / 2 || (off < -0.26 && !inRing(f.v, a, b))) continue
+              const score = Math.abs(off) + lateral * 0.54
+              if (score < best) {
+                number = value
+                best = score
+              }
+            }
+          }
+          frontage(b, pt, wallBox, skin, screen, f.profile ?? 0, Math.min(len - 0.34, 19.6),
+            floor, wallHeight, door, seed + i, !!shop, historic, slab && !f.eave, balcony, distance < 49, number)
+        }
         // Slender split-level entrance canopies, Deco fins, and the heavy
         // cornice lines of the older downtown sobrados. Keep service access
         // clear and avoid adding projection meshes to a shared party wall.
@@ -1799,7 +1879,7 @@ export class Streetscape extends StreetMap {
               for (let k = 0; k < n; k++)
                 wallBox((k + 0.5 - n / 2) * 0.42, 0.122, cap - 0.117, 0.142, 0.146, 0.166, 0xf3e5c9)
             }
-          } else if (f.profile === 3 && style >= 6 && style < 10 && wallHeight > 10 && len > 7) {
+          } else if ((f.profile === 3 || f.profile === 14) && style >= 6 && style < 10 && wallHeight > 10 && len > 7) {
             const low = Math.max(3.65, door + 3.6, exposed + 0.35)
             if (low < wallHeight - 0.9) {
               for (const t of [-1, 1])
@@ -2055,6 +2135,17 @@ export class Streetscape extends StreetMap {
                 const u = run * 0.417
                 b.bar(pt(u, 0.427, h + 0.075), pt(u, 0.427, h + 0.597), 0.049, 0xa6a29c, 3)
                 b.bar(pt(u, 0.427, h + 0.597), pt(u, 0.427, h + 0.655), 0.311, 0xa1643e)
+              }
+            }
+            if (f.profile === 15 && distance < 79 && w > 5.1 && h + floor < wallHeight && h < 32) {
+              // Timber privacy screens wrap alternating ends of glazed balconies.
+              const u = ((seed + Math.round(h / floor / 2)) % 2 ? 1 : -1) * (w * 0.5 - 0.68)
+              for (let k = -3; k <= 3; k++)
+                wallBox(u + k * 0.151, depth + 0.031, h + floor / 2, 0.067, floor - 0.149, 0.079, 0x805038, 5)
+              if (distance < 48 && Math.round(h / floor) % 2 === 0) {
+                wallBox(-u, depth - 0.203, h + 0.255, 1.08, 0.332, 0.33, 0xd8cfb9, 23)
+                for (const k of [-1, 0, 1])
+                  rosette(b, ...pt(-u + 0.314 * k, depth - 0.216, h + 0.403), 0.36, seed + k, 1)
               }
             }
             // Independently varied sun protection without consuming the stream RNG.

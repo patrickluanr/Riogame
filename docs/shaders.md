@@ -159,7 +159,7 @@ tileColor/streets/atlas` in City).
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
 | `reflecting` | float | 1 inside reflection passes (disables shadow lookup etc.). |
 | `grading` | float | 1 main pass, 0 in reflection passes (see grade design). |
-| `urbanProbe`, `streetReflections` | sampler2D/float | World-aligned roof field and High-quality reflection switch. Uses the same frame as cityLight. |
+| `urbanProbe`, `streetReflections` | sampler2D/float | World-aligned roof and diffuse transfer atlas and High-quality reflection switch. Uses the same frame as cityLight. |
 | `streetUV`, `cityLight`, `lantern`, `nightDrive` | vec3/sampler/vec4/float | Local light-pool texture frame, car light frame, driving flag. |
 | `bayFrames` | vec4[40] | Up to 20 nearby runs of parking bays, each encoded as centre XZ and axis XY, then half-width and side with two spare components. |
 | `cut`, `cutMap`, `fieldFrames` | vec3/sampler/vec4[88] | Terrain cut-mask frame (z=798 m span when active), mask texture, court frames (2 vec4 × 44 courts). |
@@ -313,7 +313,7 @@ and blinds by distance and pixel footprint.
 central landmark meshes. The standard physical attribute layout and shared
 uniforms apply. In this variant `fx.x` selects paving (70), solar panels
 (71), exterior glass (72), lighting (73), pool water (74), stained glass
-(75), concrete grille (76) A Noite window bays (77), sash windows (78), office curtain walls (79), patinated metal roofs (80), patterned tiles (81) and shallow pools (82). The hotel and MAM pools sample the sky along a rippled reflection vector. The Museu do Amanhã basins use
+(75), concrete grille (76) A Noite window bays (77), sash windows (78), office curtain walls (79), patinated metal roofs (80), patterned tiles (81), shallow pools (82), enamel door numbers (83), corrugated sheets (84) and registrations (85). The hotel and MAM pools sample the sky along a rippled reflection vector. The Museu do Amanhã basins use
 animated surface normals and an analytic approximation of the reflected
 canopy, avoiding another scene capture. The plaza treatment lives in the
 terrain shader. Test the landmark variant both with and without
@@ -329,15 +329,26 @@ the same exposure, aerial perspective, shadow comparison and light entries.
 
 A 1024² RGBA8 light field covers 560 m. The alpha channel stores an estimate
 of the cosine-weighted fraction of sky obscured by buildings, computed in
-eight directions. This attenuates diffuse sky light and adds warm wall
-bounce. Sunlight and lamp emission remain independent. Normal bias follows
+eight directions. Sky obstruction reduces diffuse fill. For each newly
+visible elevation interval the worker accumulates a distance-weighted
+facade reflectance estimate. Ground colour accounts for canopy cover.
+The lower 256 rows of the shared 256 × 512 probe hold RGB one-bounce
+transfer and local grade in alpha (`round(7.5 * sqrt(metres))`). The live
+shader relights this field with the sky, sunlight, weather and day fraction.
+Grade gates wall, tyre and prop contact shadows on hills. Moving traffic
+uses a single instanced batch of soft underbody and wheel shadows, faded
+over 38–98 m. Static shadows refresh with the street tile. Sunlight and lamp emission remain independent. Normal bias follows
 the shadow texel footprint and surface angle. The depth epsilon assumes
 the sun camera's 30 m to 18000 m range.
 
-High uses a 256² roof field for short reflected rays within 72 m of the
+High uses the first 256 rows as a 256² roof field for short reflected rays within 72 m of the
 camera. Each ray takes at most six samples and stops at 58 m. The static
 roof field supplies the silhouette. Reflected colour and floor bands are
 illustrative. The probe fades to the sky and runs only on the main view.
+
+Terrain materials blend normals, cavity and roughness using the paving,
+grass, sand, rock and surface overlay weights. Gradients come from world
+position before layer selection. Inactive layers skip the atlas sample.
 
 ## Screen-space ambient occlusion
 

@@ -179,3 +179,22 @@ test('SSAO tracks the live camera and depth attachment across toggles and restor
   pipeline.present(renderer, camera)
   assert.equal(pipeline.mesh.material, pipeline.blitMat)
 })
+
+test('diffuse transfer tracks facade finish and local grade independently of the roof probe', () => {
+  const grade = { x: -360, z: -360, n: 145, values: new Float32Array(145 * 145).fill(25) }
+  const wall = { ...footprint(5, -24, 10, 24, 55), y: 25 }
+  const bake = (profile, x = 0) =>
+    bakeLight(x, 0, grade, { lights: [], fixed: [], windows: [], obstacles: [{ ...wall, profile }] })
+  const n = probeSize
+  const sample = ({ probe, cx }) => {
+    const k = 4 * (n * n + (n / 2) * n + Math.floor(n / 2 - cx * n / lightSpan))
+    return probe.slice(k, k + 4)
+  }
+  const brick = bake(1), glass = bake(9)
+  assert.equal(brick.probe.length, 8 * n * n)
+  assert.deepEqual(brick.probe.subarray(0, 4 * n * n), glass.probe.subarray(0, 4 * n * n))
+  assert.deepEqual(sample(brick), sample(bake(1, 69)))
+  const [r, , b, height] = sample(brick)
+  assert(r > sample(glass)[0] && b < sample(glass)[2])
+  assert.equal(height, 38)
+})

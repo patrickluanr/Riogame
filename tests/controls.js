@@ -164,7 +164,7 @@ const samples = []
 for (let i = 0; i < 1250; i++)
   samples.push([Math.sin(i * 0.81) * 130, i % 70, Math.cos(i * 0.23) * 112, 0.97, i % 3 === 0])
 for (const style of [
-  ...Array.from({ length: 14 }, (_, i) => i),
+  ...Array.from({ length: 18 }, (_, i) => i),
   ...Array.from({ length: 8 }, (_, i) => 100 + i),
 ])
   samples.push([20, 0, 0, 1, style >= 100, style], [95, 0, 0, 1, style >= 100, style])
@@ -174,7 +174,7 @@ for (const [id, geo] of nursery.cache) {
   assert(geo.attributes.normal.array.every(Number.isFinite))
   assert(geo.index.array.every((i) => i < geo.attributes.position.count))
 }
-assert.equal(nursery.cache.size, 44)
+assert.equal(nursery.cache.size, 52)
 console.log('Trees verified at both detail levels', nursery.cache.size / 2)
 const displays = tile.scene.facades.fx
 const ids = Array.from(displays).filter((v, i) => i % 2 === 1 && displays[i - 1] === 39)
