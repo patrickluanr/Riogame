@@ -370,6 +370,12 @@ const species = [
   { spread: 1.08, height: 0.776, bark: 0x75604d, shadow: 0x22482b, sun: 0x6c9736, spray: 1 },
   { spread: 1.38, height: 1.16, bark: 0x96846b, shadow: 0x385a33, sun: 0x98ad51, spray: 1 },
   { spread: 1.08, height: 1.69, bark: 0x736455, shadow: 0x213e29, sun: 0x74964f, spray: 0 },
+  // Figueira with spreading buttresses, flamboyant, pink ipê and a
+  // tall, broken forest canopy (guapuruvu). Embaúba reserves id 9.
+  { spread: 1.48, height: 1.31, bark: 0x857e70, shadow: 0x1a4429, sun: 0x638d40, spray: 0 },
+  { spread: 1.54, height: 1.06, bark: 0x756b61, shadow: 0x2f5a26, sun: 0x90b842, spray: 2 },
+  { spread: 0.95, height: 1.15, bark: 0x887964, shadow: 0x2e512b, sun: 0x86a63d, spray: 2 },
+  { spread: 1.29, height: 1.86, bark: 0x929283, shadow: 0x286038, sun: 0x90c75a, spray: 1 },
 ]
 function crown(seed: number, lod: boolean) {
   if (seed === 9) return embauba(lod)
@@ -377,6 +383,7 @@ function crown(seed: number, lod: boolean) {
   const info = species[(seed > 9 ? seed - 1 : seed) % species.length]
   const r = rng(Math.imul(seed + 97, 1327081))
   const { spread, height, bark } = info
+  const fig = seed === 14, flame = seed === 15, pioneer = seed === 17
   const leanX = r() * 0.48 - 0.24,
     leanZ = r() * 0.35 - 0.18
   const trunkY = 2.35 * height
@@ -389,19 +396,21 @@ function crown(seed: number, lod: boolean) {
     [leanX * 1.3, trunkY + 0.63, leanZ - 0.081, 0.149],
     [leanX + 0.22, trunkY + 1.24, leanZ - 0.145, 0.064],
   ]
+  if (fig) for (const joint of trunk) joint[3] *= 1.51
+  if (pioneer) for (let j = 3; j < trunk.length; j++) trunk[j][1] += 2.67
   limb(b, lod ? trunk.filter((_, i) => i % 2 === 0 || i === trunk.length - 1) : trunk, lod ? 5 : 11, bark)
   if (!lod) {
     for (let i = 0; i < 5; i++) {
       const a = (i * tau) / 5 + 0.28 * r(),
         dx = Math.cos(a),
         dz = Math.sin(a)
-      const radius = 0.39 + 0.106 * r()
+      const radius = fig ? 0.625 + 0.327 * r() : 0.39 + 0.106 * r()
       limb(
         b,
         [
           [dx * radius, -0.04, dz * radius, 0.051],
-          [dx * 0.243, 0.115, dz * 0.243, 0.098],
-          [dx * 0.11, 0.54, dz * 0.11, 0.103],
+          [dx * radius * 0.58, fig ? 0.185 : 0.115, dz * radius * 0.58, fig ? 0.162 : 0.098],
+          [dx * 0.11, fig ? 1.34 : 0.54, dz * 0.11, fig ? 0.263 : 0.103],
         ],
         5,
         bark,
@@ -410,7 +419,7 @@ function crown(seed: number, lod: boolean) {
   }
   if (!lod && (seed === 0 || seed === 6)) bromeliad(b, trunk[4], seed)
   const broad = spread > 1.1
-  const arms = seed === 8 || seed === 12 ? 8 : 5 + (seed % 2)
+  const arms = fig || flame || seed === 8 || seed === 12 ? 8 : 5 + (seed % 2)
   for (let i = 0; i < arms; i++) {
     // Geometry streams are independent of level of detail. Losing a small
     // twig at distance never changes the parent branch or crown silhouette.
@@ -420,7 +429,7 @@ function crown(seed: number, lod: boolean) {
       dz = Math.sin(a)
     const fork = trunk[4 + (i % 3)]
     const dist = (1.36 + random() * 1.42) * spread
-    const tipY =
+    const tipY = flame ? 5.63 + random() * 0.82 : pioneer ? 10.08 + random() * 2.12 :
       seed === 12
         ? 6.96 + random() * 0.91
         : seed === 11
@@ -438,6 +447,16 @@ function crown(seed: number, lod: boolean) {
     const shoulder: Joint = [fork[0] + dx * 0.316, fork[1] + 0.38, fork[2] + dz * 0.316, 0.108]
     const join: Joint = [fork[0], fork[1] - 0.13, fork[2], 0.119]
     limb(b, lod ? [join, elbow, tip] : [join, shoulder, elbow, tip], lod ? 3 : 6, bark)
+    if (fig && !lod && i % 2 === 0) {
+      // Hanging aerial roots stay above head height outside the tree pit.
+      for (let k = 0; k < 3; k++) {
+        const t = 0.14 * k
+        const x = elbow[0] * (1 - t) + tip[0] * t, z = elbow[2] * (1 - t) + tip[2] * t
+        const y = elbow[1] * (1 - t) + tip[1] * t
+        limb(b, [[x, y, z, 0.036], [x + 0.055, y - 0.62, z, 0.025],
+          [x - 0.045, Math.max(2.85, y - 1.74 - 0.43 * k), z + 0.071, 0.012]], 3, bark)
+      }
+    }
     for (let j = 0; j < 3; j++) {
       const az = a + j * 2.043 - 1.43
       const radius = (0.71 + random() * 0.51) * spread
@@ -449,18 +468,18 @@ function crown(seed: number, lod: boolean) {
         limb(b, [[elbow[0], elbow[1], elbow[2], 0.056], twig], 5, bark)
       }
       const needles = rng(i * 8757 + j * 93887 + seed * 288991)
-      const n = lod ? 4 : 19
+      const n = lod ? 4 : arms === 8 ? 14 : 19
       for (let k = 0; k < n; k++) {
         const t = k * 2.4 + needles() * 1.21
         const cx = Math.cos(t),
           cz = Math.sin(t)
-        const inclination = needles() * 2.26 - 0.726
+        const inclination = flame ? needles() * 1.12 - 0.49 : needles() * 2.26 - 0.726
         const length = (1.36 + needles() * 0.693) * (lod ? 1.37 : 1) * Math.sqrt(spread)
         const reach = Math.cos(inclination) * length,
           up = Math.sin(inclination) * length * (broad ? 0.76 : 1)
         const w = length * (0.36 + 0.21 * needles()) * (lod ? 1.08 : 1)
         const pitch = (0.41 - needles()) * 0.69
-        const slot = info.spray === 2 ? (needles() < (seed === 7 ? 0.74 : 0.44) ? 2 : 0) : info.spray
+        const slot = info.spray === 2 ? (needles() < (seed === 7 || seed === 16 ? 0.74 : 0.44) ? 2 : flame ? 1 : 0) : info.spray
         const start: XYZ = [tx - cx * 0.073, ty - 0.14, tz - cz * 0.073]
         const end: XYZ = [tx + reach * cx, ty + up, tz + reach * cz]
         const offset = (v: XYZ, s: number): XYZ => [v[0] - cz * w * s, v[1] + pitch * s, v[2] + cx * w * s]
@@ -476,7 +495,7 @@ function crown(seed: number, lod: boolean) {
               v,
               paint,
               0.08 + 0.91 * v,
-              seed === 7 ? 3.4 : seed % species.length === 4 ? 3 : 2,
+              flame ? 2.32 : seed === 7 ? 3.4 : seed === 4 ? 3 : 2,
             )
           }
         b.ix.push(first, first + 1, first + 2, first + 2, first + 1, first + 3)
@@ -486,8 +505,8 @@ function crown(seed: number, lod: boolean) {
   return finish(b)
 }
 export type Tree = [number, number, number, number, boolean, number?]
-const CHOICES_HIGH = [9, 0, 6, 8, 1, 7, 106, 9, 3, 8, 2, 6, 105, 0, 9, 7, 3, 13, 12, 11, 13, 10, 9]
-const CHOICES_LOW = [0, 1, 6, 3, 2, 105, 0, 2, 3, 4, 8, 5, 2, 6, 0, 7, 8, 106, 9, 7, 0, 10, 11, 12, 10, 11, 12]
+const CHOICES_HIGH = [9, 0, 6, 8, 1, 7, 106, 9, 3, 8, 2, 6, 17, 105, 0, 9, 7, 3, 13, 12, 11, 13, 10, 9, 17, 14]
+const CHOICES_LOW = [0, 1, 6, 3, 2, 105, 0, 2, 3, 4, 8, 5, 2, 6, 0, 7, 8, 106, 9, 7, 0, 10, 11, 12, 10, 11, 12, 15, 14, 16, 14]
 export class Nursery {
   cache = new Map<number, T.BufferGeometry>()
   mat: T.ShaderMaterial

@@ -17,7 +17,9 @@ clear = json.loads((out / "clearance.json").read_text())
 # Architectural families, not guesses at the identity of individual owners.
 families = {
     2: "Centro|Saúde|Gamboa|Santo Cristo|Lapa|Glória|Catete|Cidade Nova|Paquetá",
-    3: "Copacabana|Ipanema|Leme|Leblon|Flamengo|São Conrado|Botafogo|Laranjeiras",
+    14: "Copacabana|Leme",
+    15: "Ipanema|Leblon",
+    3: "Flamengo|São Conrado|Botafogo|Laranjeiras",
     4: "Barra da Tijuca|Recreio dos Bandeirantes|Barra Olímpica|Camorim|Jacarepaguá",
     6: "Campo Grande|Santa Cruz|Cosmos|Paciência|Inhoaíba|Guaratiba|Pedra de Guaratiba|Sepetiba|Senador Vasconcelos|Santíssimo|Bangu|Padre Miguel|Realengo|Senador Camará|Magalhães Bastos|Vargem Grande|Vargem Pequena|Jardim Sulacap|Deodoro|Grumari|Vila Militar|Barra de Guaratiba",
     7: "Santa Teresa|Cosme Velho|Jardim Botânico|Gávea|Alto da Boa Vista|Urca|Itanhangá|Joá|Humaitá|Lagoa",

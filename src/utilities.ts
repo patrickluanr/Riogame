@@ -117,11 +117,25 @@ function hardware(b: Batch, p: Pole, detail: boolean) {
     b.box(...point(p, 7.69, 0.29), 0.792, 0.114, 0.53, 0x484b49, -angle)
     b.bar(point(p, 7.72, 0.44), point(p, 8.52, 0.44), 0.303, 0x848f90, 3)
     b.bar(point(p, 8.49, 0.44), point(p, 8.56, 0.44), 0.341, 0x566468, 3)
-    for (const l of [0.28, 0.6]) b.bar(point(p, 8.56, l), point(p, 8.745, l), 0.044, 0x35302c)
+    // Glazed transformer bushings, jumper loops and an angled cutout.
+    for (const l of [0.28, 0.6]) {
+      b.bar(point(p, 8.56, l), point(p, 8.745, l), 0.044, 0x35302c)
+      for (const h of [8.61, 8.68]) b.box(...point(p, h, l), 0.132, 0.029, 0.13, 0x8f9a92, -angle, 3)
+      cable(b, point(p, 8.745, l), point(p, 9.26, l > .5 ? .64 : 0), .156, .012, 4)
+    }
+    b.bar(point(p, 8.28), point(p, 8.28, -.43), .032, 0x666461, 3, false)
+    b.bar(point(p, 8.09, -.32), point(p, 8.61, -.45), .049, 0xd1cdb7, 3, false)
+    cable(b, point(p, 8.61, -.45), point(p, 9.27, -.64), .12, .011, 4)
   } else if (seed % 3 === 0) {
     const at = (i: number) =>
       point(p, 6.25 + 0.324 * Math.sin((i * Math.PI) / 6), 0.369 + 0.31 * Math.cos((i * Math.PI) / 6))
     for (let i = 0; i < 12; i++) b.bar(at(i), at(i + 1), 0.047, 0x25272b, 0, false)
+  }
+  if (seed % 3 !== 1) {
+    // Galvanized service riser with stainless fastening bands.
+    b.bar(point(p, -.1, -.156), point(p, 5.83, -.156), .031, 0x737974, 3, false)
+    for (const h of [.62, 2.51, 4.42, 5.94])
+      b.box(...point(p, h, -.027), .344, .043, .305, 0x838788, -angle, 3)
   }
   b.box(...point(p, 1.89, 0.13), 0.077, 0.31, 0.157, 0xc4b368, -angle)
 }

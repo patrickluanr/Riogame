@@ -203,3 +203,15 @@ const replay = await stream(24087.9, 5704.03)
 assert.deepEqual(replay.parked, lotScene.parked)
 assert.deepEqual(replay.bays, lotScene.bays)
 console.log('Lagoa', lotScene.bays.length, 'rows,', occupied.size, 'parked in marked bays')
+
+// These fixtures use the bundled OSM snapshot. Exercise the entire path from
+// the gzipped frontage catalogue through spatial filtering to mesh attributes.
+{
+  const numbers = (await stream(24206, 6993)).facades.fx
+  assert(numbers.some((kind, j) => !(j % 2) && kind === 83 && numbers[j + 1] === 58))
+  const fences = (await stream(25569, 6287)).props.fx
+  assert(fences.some((kind, j) => !(j % 2) && kind === 84))
+  await stream(23505, 4341)
+  assert(tile.segments.some((s) => s.drives?.length))
+  console.log('Ipanema address, Copacabana works panels and Lagoa curb cuts OK')
+}

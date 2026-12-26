@@ -1,3 +1,4 @@
+import { drivewayCuts } from './frontages'
 import { bakeLight } from './streetLight'
 import { footways } from './utilities'
 import { workerMask } from './streetMask'
@@ -184,6 +185,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
   const segments: Strip[] = local.segments
     .filter((s) => s.road.kind >= 0 || s.road.tier > 0)
     .map((s) => deck(s, bridges.get(s.road.id)))
+  if (map.frontages) drivewayCuts(segments, map.frontages.drive.near(x, z))
   const pavement = pave(segments, local.items, g, raw)
   const geo = packets(pavement, 104)
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)

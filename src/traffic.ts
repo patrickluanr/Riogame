@@ -168,10 +168,46 @@ export class Traffic {
   private colorPendingCount: number[] = []
   private paths = new Map<number, Strip[]>()
   private meshes: T.InstancedMesh[] = []
+  // One instanced quad batch follows the traffic pose between shadow-map
+  // refreshes. The baked tile never contains moving vehicles.
+  private contacts = new T.InstancedMesh(
+    new T.PlaneGeometry(3.34, 5.93).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+      vertexShader: `
+        varying vec2 xy;
+        varying float fade;
+        void main(){
+          xy=position.xz;
+          vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
+          fade=1.-smoothstep(38.,98.,length(p.xyz));
+          gl_Position=projectionMatrix*p;
+        }`,
+      fragmentShader: `
+        varying vec2 xy;
+        varying float fade;
+        void main(){
+          vec2 q=abs(xy);
+          float axle=length((q-vec2(.824,1.41))*vec2(1.15,.84));
+          float d=length(max(q-vec2(.784,1.812),0.));
+          float density=.39*(1.-smoothstep(.0,.79,d))+.38*(1.-smoothstep(.06,.415,axle));
+          gl_FragColor=vec4(.016,.019,.024,fade*density);
+        }`,
+    }),
+    32,
+  )
   avenue: Avenue
   constructor(avenue: Avenue, parking: Parking) {
     this.avenue = avenue
     avenue.city.root.add(this.root)
+    this.contacts.count = 0
+    this.contacts.frustumCulled = false
+    this.contacts.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    this.root.add(this.contacts)
     for (const g of parking.templates) {
       const m = new T.InstancedMesh(g, parking.material, 32)
       m.count = 0
@@ -440,6 +476,7 @@ export class Traffic {
       }
     this.clock += dt
     for (const m of this.meshes) m.count = 0
+    this.contacts.count = 0
     let changed = false
     const probe = {} as Sample,
       current = {} as Sample,
@@ -612,12 +649,19 @@ export class Traffic {
           scale.set(0.94, 1, trafficScale[i]),
         ),
       )
+      this.contacts.setMatrixAt(this.contacts.count++, matrix)
       const colorIndex = driver.style % colors.length
       if (this.colorCache[i][idx] !== colorIndex) {
         this.colorCache[i][idx] = colorIndex
         m.setColorAt(idx, colors[colorIndex])
         this.colorDirty[i] = true
       }
+    }
+    this.contacts.visible = this.contacts.count > 0
+    if (this.contacts.visible) {
+      this.contacts.instanceMatrix.clearUpdateRanges()
+      this.contacts.instanceMatrix.addUpdateRange(0, this.contacts.count * 16)
+      this.contacts.instanceMatrix.needsUpdate = true
     }
     for (let i = 0; i < this.meshes.length; i++) {
       const m = this.meshes[i]

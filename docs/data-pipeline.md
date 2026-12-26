@@ -149,6 +149,7 @@ All `.bin` payloads are gzip streams the app inflates itself
 | `color/i_j.webp`, `city.webp`, `surrounds.webp`, `chart.webp` | Satellite/land-cover imagery tiles + citywide/regional composites. |
 | `decks.bin` | Gzip JSON: bridge id → `[width, first, last, layer, samples…]`, sample = `[station, height, …]` profile for the full way. |
 | `ruas.bin` | Gzip JSON `[nodes, paths, spans, walks, posts]`. Nodes are X/Z/type. Paths hold a type, width or gauge and point pairs. A span stores the cable count and two [X, Z, tower height, ground height] tuples. Walks hold source ID, width, surface code and flat coordinates. Beach posts store a label, floor count and outline. |
+| `frontages.bin` | Gzip JSON `[addresses, drives, sites]` in projected metres. Records are `[x,z,number]`, `[x,z,nextX,nextZ]` and `[OSM way ID,flat closed XZ ring]`. |
 | `parking.bin` | Gzip JSON of OSM surface lots and candidate rows. |
 | `espacos.bin` | Gzip JSON facilities + sports courts (position/size/orientation/sport/surface). |
 | `lojas.bin` | Gzip JSON shop rows `[x, z, name, category]` (ODbL). |
@@ -225,6 +226,9 @@ before placing anything. This layer omits relation-only sites.
 The building files retain their existing layout. Both workers pass the same
 offset to the first ring count, tile id, profile and height in decimetres to
 `src/typology.ts`. It uses the absolute outer ring area in square metres.
+Profiles 14 and 15 distinguish Copacabana/Leme from Ipanema/Leblon.
+Profile 15 reserves the last eight style values to leave the packed signed
+16-bit material field enough room for the roof and offset bits.
 
 ## Praça Mauá and central landmarks
 
@@ -256,7 +260,7 @@ The street worker scan-converts footprint rings with even-odd fill at
 2.1875 m spacing, including courtyard holes, and uses eave or roof height
 above the terrain datum. The probe stores quarter-metre elevation, high
 byte first in RG, occupancy in B and chamfer clearance in A (four units
-per orthogonal cell). The worker transfers both lighting textures and lamp
+per orthogonal cell) in the first 256 rows. The next 256 store RGB diffuse transfer and square-root encoded local grade. The worker transfers both lighting textures and lamp
 buffers. Avenue stages their GPU uploads and swaps them with the matching
 street geometry. An aborted tile retains the previous fields. Both
 textures use linear filtering, no mipmaps and increasing world Z down the
@@ -283,6 +287,14 @@ packet. Each has two little-endian uint32 counts (vertices, indices), then
 one shader kind, two UV bytes), then uint32 indices. The worker converts to
 the same packet layout as the other landmarks. Match survey signatures to
 the **processed** parcels, since clearance clipping may change ring lengths.
+
+### Street frontages
+
+Run `python scripts/frontages.py ../scratch/data/rio.osm.pbf` with osmium,
+pyproj and Shapely 2. The input must match the street network extract. Keep
+only one to four digit addresses. Check the direction of service ways before
+projecting onto an eligible sidewalk. Construction panels follow simplified
+closed ways. Run the districts suite after regeneration to check placement.
 
 ### Surface parking
 

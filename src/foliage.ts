@@ -127,6 +127,7 @@ const vertexShader = /*glsl*/ `
   varying vec3 pigment;
   varying vec2 st;
   uniform float clock;
+  uniform mediump vec3 weather;
   void main(){
     vec4 world=instanceMatrix*vec4(position,1.);
     st=uv;
@@ -136,9 +137,14 @@ const vertexShader = /*glsl*/ `
     if(fx.x>.5 && fx.y>0.){
       vec2 delta=world.xz-cameraPosition.xz;
       float close=1.-smoothstep(2600.,8500.,dot(delta,delta));
-      float gust=sin(clock*1.16+world.x*.193+world.z*.267);
-      float flutter=close>0.?sin(clock*3.1+world.x*1.7+world.y*2.)*close:0.;
-      world.xz+=(.043*gust+.014*flutter)*fx.y*vec2(.86,-.46);
+      float palm=1.-step(1.5,fx.x);
+      float wave=clock*(1.15-.47*palm)+world.x*.193+world.z*.267;
+      float gust=sin(wave);
+      float flutter=close>0.?sin(clock*(3.3-palm)+world.x*1.7+world.y*2.)*close:0.;
+      float strength=(.043+.042*palm)*gust+.016*flutter;
+      float bend=fx.y*(1.+weather.y*.48);
+      world.xz+=strength*bend*vec2(.86,-.46);
+      world.y+=bend*(.019*flutter+.031*gust*palm);
     }
     P=world.xyz;
     gl_Position=projectionMatrix*viewMatrix*world;
@@ -178,6 +184,7 @@ const fragmentShader =
       base=mix(vec3(dot(base,vec3(.299,.587,.114))),base,.84);
       float petal=smoothstep(.82,.97,sprig.g);
       vec3 flower=dim.x>3.2?vec3(.681,.239,.817):dim.x>2.5?vec3(.985,.681,.107):vec3(.842,.522,.797);
+      if(dim.x>2.18 && dim.x<2.46)flower=mix(vec3(.89,.124,.051),vec3(1.,.451,.065),sprig.r);
       base=mix(base,flower,petal);
       base=mix(base,vec3(.266,.228,.139),sprig.b*.74);
       base*=.26+sprig.r*1.10;
@@ -227,7 +234,7 @@ export function treeMaterials(uniforms: Record<string, T.IUniform>) {
     side: T.DoubleSide,
   })
   const shadow = new T.ShaderMaterial({
-    uniforms: { clock: uniforms.clock, sprays: atlas },
+    uniforms: { clock: uniforms.clock, weather: uniforms.weather, sprays: atlas },
     vertexShader,
     fragmentShader:
       clip +

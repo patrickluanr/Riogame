@@ -51,6 +51,7 @@ export type Strip = Segment & {
   signals?: { d: number; axis: number }[]
   corners?: Corner[]
   crossings?: number[]
+  drives?: [station: number, side: number][]
 }
 const key = (x: number, z: number) => x + 10000 * z
 export class Bucket<T> {
@@ -104,11 +105,17 @@ export function nearestCrossing(s: Strip, station: number) {
 }
 // A 13.5 cm sidewalk descends over the outer 1.35 m at a mapped crossing.
 export const curbBevel = 0.039
-export function curbHeight(s: Strip, d: number, off: number) {
+export function curbHeight(s: Strip, d: number, off: number, side = 0) {
   const bevel = bound(curbBevel - off, 0, curbBevel) * 0.64
-  if (!s.crossings) return 0.135 - bevel
-  const distance = Math.abs(nearestCrossing(s, d))
-  const ramp = bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+  let ramp = 1
+  if (s.crossings) {
+    const distance = Math.abs(nearestCrossing(s, d))
+    ramp = bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+  }
+  if (s.drives)
+    for (const [station, k] of s.drives)
+      if (side * k > 0)
+        ramp = Math.min(ramp, bound(Math.max((Math.abs(d - station) - 1.52) / 0.8, (off - 0.18) / 1.35), 0, 1))
   return (0.135 - bevel) * ramp
 }
 
@@ -178,7 +185,7 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     ground =
       h +
       (!parking && off > 0 && off <= width
-        ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off)
+        ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off, p.lateral)
         : 0)
   }
   let off = d - (nearest?.road.width ?? 0) * 0.5

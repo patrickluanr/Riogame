@@ -469,6 +469,10 @@ export function coupe(body: number, material: T.Material, hero = false, variant 
     shell.box(0, center, 2.215, 0.598, 0.204, 0.064, black)
     shell.box(0, center, 2.251, 0.505, 0.146, 0.016, 0xeeeae1)
     shell.box(0, center + 0.057, 2.263, 0.502, 0.028, 0.013, 0x22528e)
+    if (!hero) {
+      shell.quad([-0.224, center - 0.056, 2.263], [0.224, center - 0.056, 2.263],
+        [0.224, center + 0.037, 2.263], [-0.224, center + 0.037, 2.263], 0xeeeae1, 85)
+    }
     if (hero) {
       const registration = [
         '111101111110101',

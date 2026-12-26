@@ -61,6 +61,10 @@ void main(){
   #endif
   st=fx.x==1.?vec2(0.):uv; tag=fx;
   #ifdef USE_INSTANCING_COLOR
+    // Stable decorative registration, including on moving vehicles.
+    if(fx.x==85.)tag.y=floor(dot(instanceColor,vec3(341.,873.,493.))*11.);
+  #endif
+  #ifdef USE_INSTANCING_COLOR
     if(fx.x==1. && instanceColor.r>.86 && instanceColor.g>.59 && instanceColor.g<.8 && instanceColor.b<.18)
        st=vec2(position.y,abs(position.x));
     else if(fx.x==1.)st=vec2(0.);
@@ -95,6 +99,13 @@ uniform float wetPlane;
 uniform float clock;
 ${showroom}
 float stripe(float dist,float radius,float aa){return 1.-smoothstep(max(0.,radius-aa),radius+aa,abs(dist));}
+// 3 x 5 enamel lettering shared by mapped number plates and registrations.
+float glyph(int code,vec2 xy){
+  const int masks[20]=int[20](31599,11415,29671,29647,23497,31183,31215,29330,31727,31695,27565,4719,31143,23407,29842,31087,27566,18727,29847,31204);
+  ivec2 cell=ivec2(clamp(floor(xy*vec2(3.,5.)),vec2(0.),vec2(2.,4.)));
+  int bit=cell.y*3+2-cell.x;
+  return float((masks[clamp(code,0,19)]>>bit)&1);
+}
 float pow8(float x){x*=x;x*=x;return x*x;}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
@@ -162,6 +173,24 @@ void main(){
           col=(granite?vec3(.395,.404,.421):slab?vec3(.573,.556,.514):vec3(.562,.484,.421))*
               (.664+.74*textureColor.g+.16*tar.g)*mix(1.,.83+.34*value-.3*seam,fade);
         }
+        if(finish<.5 && k<10.5 && d<69.){
+          // Saw-cut utility repairs and hot tar seams in lane coordinates.
+          // Keep the patch out of intersections and away from line paint.
+          vec2 work=vec2(x-laneWidth*(floor(x/laneWidth)+.5),st.y+31.*floor(x/laneWidth));
+          float id=fract(sin(floor(work.y/39.)*28.741+floor(x/laneWidth)*37.1)*354.1);
+          vec2 offset=vec2(work.x+(id-.5)*1.48,mod(work.y,39.)-19.5);
+          vec2 boundary=abs(offset)-vec2(.38+.43*id,1.02+2.97*id);
+          float cut=max(boundary.x,boundary.y)+.061*(tar.r-.5);
+          float show=(1.-smoothstep(38.,69.,d))*smoothstep(.49,.75,paint.g)*step(.34,id);
+          float area=(1.-smoothstep(-aa,.065+aa,cut))*show;
+          col=mix(col,textureColor.bgr*vec3(.685,.707,.735)*(.77+.4*tar.g),area);
+          col*=1.-.46*show*stripe(cut,.027,aa);
+          mapping.w*=1.-.32*area;
+          float gutter=(1.-smoothstep(.424,.48+aa,margin))*smoothstep(.37,.58,paint.g);
+          float seam=stripe(mod(st.y+1.55,3.1)-1.55,.016,aa);
+          vec3 concrete=vec3(.486,.468,.423)*(.75+.45*tar.g-.29*seam-.22*wet);
+          col=mix(col,concrete,gutter*.81*(1.-smoothstep(49.,69.,d)));
+        }
         float mark=finish>3.5?0.:smoothstep(.28,.89,paint.g);
         if(k>10.5){
           mark=0.;
@@ -225,7 +254,10 @@ void main(){
         // Recessed drain grates and metal edge channels in the asphalt.
         float longitudinal=mod(st.y,22.);
         float grate=stripe(margin-.297,.174,aa)*stripe(longitudinal-6.,.407,aa);
-        float slots=step(.51,fract(longitudinal*14.));
+        float slots=mix(.5,step(.51,fract(longitudinal*14.)),1.-smoothstep(.012,.046,aa));
+        float frame=stripe(margin-.297,.211,aa)*stripe(longitudinal-6.,.46,aa);
+        if(finish<3.5)col=mix(col,vec3(.18,.178,.159),frame*.75);
+        ao*=1.-.36*grate*(1.-slots);
         if(finish>3.5)grate=0.;
         col=mix(col,mix(vec3(.039),vec3(.23,.238,.226),slots),grate*.92);
         metalness=max(metalness,.64*slots*grate);
@@ -379,7 +411,8 @@ void main(){
       vec2 rel=P.xz-autoBody.xy;
       vec2 box=vec2(dot(facing,rel),dot(vec2(-facing.y,facing.x),rel));
       float bodyDist=length(max(abs(box)-vec2(1.83,.724),vec2(0.)));
-      ao*=.26+.74*smoothstep(.0,.85,bodyDist);
+      float tyre=length((abs(box)-vec2(1.419,.814))*vec2(.82,1.27));
+      ao*=(.36+.64*smoothstep(.0,.85,bodyDist))*(.46+.54*smoothstep(.09,.433,tyre));
     }
   }
   #else
@@ -506,7 +539,35 @@ void main(){
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
   #endif
-  if(k>67.5&&k<68.5){
+  if(k>82.5&&k<83.5){
+    float count=tag.y<10.?1.:tag.y<100.?2.:tag.y<1000.?3.:4.;
+    vec2 uv=(st-.5)*vec2(4.38,1.73)+vec2(.5*count,.5);
+    int code=int(mod(floor(tag.y/pow(10.,max(0.,count-1.-floor(uv.x)))),10.));
+    float ink=0.;
+    if(uv.x>0. && uv.x<count && fract(uv.x)<.79 && uv.y>0. && uv.y<1.)
+      ink=glyph(code,vec2(fract(uv.x)/.79,uv.y));
+    col=mix(col,vec3(.993,.958,.865),ink*(1.-smoothstep(7.,16.,d)));
+    enamel=.21;
+  }else if(k>83.5&&k<84.5){
+    float roll=cos(st.x*119.38)*(1.-smoothstep(.012,.032,fwidth(st.x)));
+    col*=.84+.17*roll+.18*texture2D(noiseTex,st*vec2(.42,.047)).g;
+    if(tag.y<.5){
+      vec2 uv=abs(st-vec2(.5,.68));
+      if(uv.x<.231 && uv.y<.113){
+        col=vec3(.945,.898,.749);
+        if(uv.y>.073)col=mix(vec3(.119),vec3(.951,.62,.038),step(.52,fract((st.x+st.y)*11.)));
+        if(uv.y<.047 && uv.x<.14)col=mix(col,vec3(.216),.84*step(.52,fract(st.y*46.)));
+      }
+    }
+    roughness=.58;metalness=.18;
+  }else if(k>84.5&&k<85.5){
+    vec2 uv=st*vec2(7.,1.);
+    int i=int(floor(uv.x));
+    int seed=int(tag.y);
+    int code=i==0?10:i==1?11:i==2?12+seed%8:i==3?seed%10:i==4?10+(seed/20)%10:i==5?(seed/10)%10:(seed/100)%10;
+    float ink=fract(uv.x)<.754?glyph(code,vec2(fract(uv.x)/.754,uv.y)):0.;
+    col=mix(col,vec3(.044,.056,.067),ink*(1.-smoothstep(6.,19.,d)));
+  }else if(k>67.5&&k<68.5){
     vec2 grid=st*vec2(12.,4.);
     vec2 q=fract(grid);
     float label=fract(dot(floor(grid),vec2(.739,.387)));

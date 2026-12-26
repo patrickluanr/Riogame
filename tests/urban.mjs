@@ -34,7 +34,7 @@ const strip = (road = {}) => ({
   road: { id: 7, name: 'Rua', kind: 0, tier: 1, lanes: 2, width: 6, points: [-10, 0, 10, 0], ...road },
 })
 test('All contextual tiles decode in height order with valid winding, holes and material IDs', async () => {
-  const profiles = Array(14).fill(0)
+  const profiles = Array(16).fill(0)
   for (const id of Object.keys(json('buildings').cells)) {
     const a = await urbanParcels(+id)
     let last = Infinity
@@ -42,7 +42,7 @@ test('All contextual tiles decode in height order with valid winding, holes and 
       const n = a[i],
         h = a[i + 2],
         type = a[i + 3]
-      assert(n >= 1 && h >= 5 && h <= last && type >= 0 && type < 56 && type % 4 !== 3)
+      assert(n >= 1 && h >= 5 && h <= last && type >= 0 && type < 64 && type % 4 !== 3)
       profiles[type >> 2]++
       i += 4
       last = h

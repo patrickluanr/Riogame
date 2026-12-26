@@ -277,6 +277,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           }
     }
     const lines = !patch.corner ? s.crossings : undefined
+    const drives = top && !patch.corner ? s.drives : undefined
     const lane = Math.round(r.lanes * 25.5) << 16
     const value = r.one ? r.width : -r.width
     const station = (x: number, z: number) => (x - s.a) * s.dx + (z - s.b) * s.dz
@@ -284,32 +285,38 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     const y = (x: number, z: number) => {
       const d = station(x, z),
         l = across(x, z)
-      const step = top && !patch.corner && (lines || material === 15)
-        ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5)
+      const step = top && !patch.corner && (lines || drives || material === 15)
+        ? curbHeight(s, chainage(s, d, l), Math.abs(l) - r.width * 0.5, l)
         : top
       return roadHeight(grid, s, x, z, d / s.length) + step
     }
     // Split exactly at both ramp shoulders and wherever the nearest crossing
     // changes. A signed distance must never interpolate across that jump.
-    if (lines && r.tier > 0) {
-      lines.sort((a, b) => a - b)
+    if ((lines || drives) && r.tier > 0) {
+      lines?.sort((a, b) => a - b)
       const cuts: number[] = []
-      for (let j = 0; j < lines.length; j++) {
+      for (let j = 0; lines && j < lines.length; j++) {
         const k = lines[j]
         if (j) cuts.push((lines[j - 1] + k) * 0.5)
         if (top) cuts.push(k - 1.94, k - 1.12, k + 1.12, k + 1.94)
       }
+      if (drives)
+        for (const [d, side] of drives)
+          if (side * across(...patch.shape[0]) > 0) cuts.push(d - 2.32, d - 1.52, d + 1.52, d + 2.32)
       for (const d of cuts)
-        if (d > 0.01 && d < s.length - 0.01)
+        if (d > 0.01 && d < s.length - 0.01) {
+          // Follow the mitred cross-section, as chainage() does in the
+          // collision sampler. A perpendicular cut slides on tight bends.
+          const left = lanePoint(s, d, across(...shape[0]))
+          const right = lanePoint(s, d, across(...shape[2]))
+          const nx = right[1] - left[1], nz = left[0] - right[0]
+          const cut = dot(left, nx, nz)
           pieces = pieces.flatMap((p) => {
-            const c = dot([s.a, s.b], s.dx, s.dz) + d
-            if (
-              p.every((q) => dot(q, s.dx, s.dz) >= c - 1e-6) ||
-              p.every((q) => dot(q, s.dx, s.dz) <= c + 1e-6)
-            )
-              return [p]
-            return split(p, s.dx, s.dz, c).filter((v) => v.length >= 3)
+            if (p.every((q) => dot(q, nx, nz) >= cut - 1e-6) ||
+                p.every((q) => dot(q, nx, nz) <= cut + 1e-6)) return [p]
+            return split(p, nx, nz, cut).filter((v) => v.length >= 3)
           })
+        }
     }
     const zebra = (d: number, center: number) => Math.round(bound(0.5 + (d - center) / 20, 0, 1) * 255)
     const paint = (d: number, center: number) => {
@@ -351,7 +358,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       approach?.push(base, p.length)
       let mid = 0
       if (lines) {
-        for (const [x, z] of p) mid += station(x, z)
+        for (const [x, z] of p) mid += chainage(s, station(x, z), across(x, z))
         mid /= p.length
       }
       const center = lines ? mid - nearestCrossing(s, mid) : 0
@@ -399,6 +406,12 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         const axisX = -side * s.dz, axisZ = side * s.dx
         for (const part of split(p, axisX, axisZ, s.a * axisX + s.b * axisZ + r.width * 0.5 + curbBevel))
           if (part.length >= 3) partition(part, face)
+      } else if (material === 13 && top && (lines || drives)) {
+        // End the apron exactly where the walking surface levels out.
+        const side = Math.sign(across(...p[0]))
+        const nx = -side * s.dz, nz = side * s.dx
+        for (const part of split(p, nx, nz, s.a * nx + s.b * nz + r.width * .5 + 1.53))
+          if (part.length >= 3) partition(part, face)
       } else partition(p, face)
       // Only exposed boundaries receive a retaining face. Skip longitudinal
       // seams and clipped edges shared with pavement at exactly this height.
@@ -439,7 +452,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
               ? gradeAt(raw, x, z) > h + 0.4
                 ? gradeAt(raw, x, z) + 0.8
                 : Math.min(h + diff, gradeAt(raw, x, z) - 1.2)
-              : out === 0 && top && lines
+              : out === 0 && top && (lines || drives)
                 ? roadHeight(grid, s, x, z, station(x, z) / s.length)
                 : h + diff
           batch.quad(

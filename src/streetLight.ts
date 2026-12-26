@@ -1,3 +1,4 @@
+import { Form } from './typology'
 import type { Body } from './collision'
 // A single linear RGBA8 field, evaluated once per street tile in the paving worker.
 // R/G warm and cool emitters, B contact occlusion, A fraction of diffuse sky blocked.
@@ -34,7 +35,29 @@ const windowWarm = ramp([0, 0.038, 0.577, 1], [110, 110, 39, 0])
 const windowCool = ramp([0, 0.038, 0.577, 1], [105, 105, 37, 0])
 const contact = ramp([0, 0.03, 1], [192, 192, 0])
 
-type Sources = { lights: XYZ[]; windows: XYZ[]; fixed: XYZ[]; obstacles: Footprint[]; bodies?: Body[] }
+type Sources = {
+  lights: XYZ[]
+  windows: XYZ[]
+  fixed: XYZ[]
+  obstacles: Footprint[]
+  bodies?: Body[]
+  trees?: [number, number, number, number, boolean, number?][]
+}
+
+// Approximate diffuse reflectance in linear space, keyed to the same forms
+// as the facade shader. Store only a byte per donor on the padded lattice.
+const finishes = [
+  [0, 0, 0], [0.49, 0.44, 0.37], [0.45, 0.16, 0.075], [0.12, 0.195, 0.217],
+  [0.72, 0.70, 0.62], [0.58, 0.395, 0.204], [0.256, 0.41, 0.39],
+]
+function reflector(b: Footprint) {
+  const form = (b.facade ?? 0) & 7
+  if (form === Form.glass || b.profile === 9) return 3
+  if (form === Form.infill || b.profile === 1) return 2
+  if (form === Form.sobrado || form === Form.tiled) return (b.facade ?? 0) & 16 ? 5 : 6
+  if (form === Form.varanda || form === Form.ribbon || b.profile === 4 || b.profile === 15 || b.profile === 14) return 4
+  return 1
+}
 
 export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
   const cx = Math.round(x / pitch) * pitch,
@@ -100,6 +123,22 @@ export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
   // Scan-convert the actual building rings with even/odd fill, including courtyards.
   // Pad the height field to keep the sky integral continuous near the edge.
   const roofs = new Float32Array(stride * stride)
+  const donors = new Uint8Array(stride * stride)
+  const foliage = new Uint8Array(stride * stride)
+  // Small canopy footprints modulate the ground bounce. Keep
+  // these out of the solid reflection field and out of the sky silhouette.
+  for (const [u, , v, size, palm] of src.trees ?? []) {
+    const i = Math.floor((u - ox) / pitch) + pad
+    const j = Math.floor((v - oz) / pitch) + pad
+    if (i < 2 || i >= stride - 2 || j < 2 || j >= stride - 2) continue
+    const amount = Math.min(1, size * (palm ? 0.43 : 0.82))
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const k = (j + dz) * stride + i + dx
+        const cover = amount * (255 - 54 * (dx * dx + dz * dz))
+        foliage[k] = Math.max(foliage[k], cover)
+      }
+  }
   const crosses: number[] = []
   const wall = new Uint8Array(lightSize * lightSize)
   wall.fill(32)
@@ -108,6 +147,7 @@ export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
     if (Math.abs(b.x - cx) > reach || Math.abs(b.z - cz) > reach) continue
     const rings = [b.v, ...b.holes]
     const y = b.y + (b.eave ?? b.h)
+    const finish = reflector(b)
     let lo = Infinity,
       hi = -Infinity
     for (const ring of rings) {
@@ -145,14 +185,17 @@ export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
         const right = Math.min(stride, Math.ceil((crosses[k] - ox) / pitch + pad - 0.5))
         for (let p = left; p < right; p++) {
           const idx = q * stride + p
-          roofs[idx] = Math.max(roofs[idx], y)
+          if (y > roofs[idx]) {
+            roofs[idx] = y
+            donors[idx] = finish
+          }
         }
       }
     }
   }
   distanceSweep(wall, 1)
   distanceSweep(wall, -1)
-  return finishLight(cx, cz, ox, oz, pixels, positions, temperature, grade, roofs, wall)
+  return finishLight(cx, cz, ox, oz, pixels, positions, temperature, grade, roofs, wall, donors, foliage)
 }
 
 // Orthogonal steps cost four, diagonals six. Outer texels fade to zero
@@ -186,10 +229,15 @@ function finishLight(
   grade: Grade,
   roofs: Float32Array,
   wall: Uint8Array,
+  donors: Uint8Array,
+  foliage: Uint8Array,
 ) {
   // Cosine-weighted hemispherical obstruction is mean sin²(horizon elevation).
   // Evaluate eight directions at increasing radii, then tent filter onto the
   // finer contact grid. Occlusion affects indirect daylight, never direct sun.
+  // Upper half is the existing roof probe. Lower half stores RGB diffuse
+  // transfer and sqrt(grade) so steep streets shade at their own elevation.
+  const probe = bakeProbe(roofs)
   const field = new Float32Array((n + 1) * (n + 1))
   const directions = [1, -1, stride, -stride, stride + 1, stride - 1, 1 - stride, -1 - stride]
   const radii = [1, 2, 4, 7, 11, 16, 22]
@@ -197,16 +245,40 @@ function finishLight(
     for (let i = 0; i <= n; i++) {
       const origin = gradeAt(grade, ox + (i + 0.5) * pitch, oz + (j + 0.5) * pitch) + 1.4
       const start = (j + pad) * stride + i + pad
-      let sum = 0
+      let sum = 0, red = 0, green = 0, blue = 0
       for (let k = 0; k < 8; k++) {
         const dir = directions[k]
-        let slope = 0
+        let slope = 0, covered = 0
+        const width2 = pitch * pitch * (k < 4 ? 1 : 2)
         for (let t = 0; t < radii.length; t++) {
-          const r = radii[t]
-          slope = Math.max(slope, (roofs[start + r * dir] - origin) / r)
+          const r = radii[t], sample = start + r * dir
+          const rise = (roofs[sample] - origin) / r
+          if (rise <= slope) continue
+          slope = rise
+          // Only the newly visible solid angle contributes. A distant wall
+          // hidden by a nearer one cannot tint the shaded side of the street.
+          const horizon = rise * rise / (rise * rise + width2)
+          const weight = (horizon - covered) / (1 + 0.003 * r * r * width2)
+          const color = finishes[donors[sample]]
+          red += color[0] * weight
+          green += color[1] * weight
+          blue += color[2] * weight
+          covered = horizon
         }
-        const h2 = slope * slope
-        sum += h2 / (h2 + pitch * pitch * (k < 4 ? 1 : 2))
+        sum += covered
+      }
+      if (i < n && j < n) {
+        const k = 4 * (n * n + j * n + i)
+        // Diffuse sky illuminates the visible portion of walls and ground.
+        // The live sun/sky colour and cloud cover are applied at shading time.
+        const sky = 1 - sum / 8
+        const leaf = foliage[start] / 255
+        const walls = (0.29 + 0.71 * sky) * 255 / 8
+        const floor = 255 * sky
+        probe[k] = Math.round(red * walls + floor * (0.115 - 0.067 * leaf))
+        probe[k + 1] = Math.round(green * walls + floor * (0.103 + 0.046 * leaf))
+        probe[k + 2] = Math.round(blue * walls + floor * (0.086 - 0.051 * leaf))
+        probe[k + 3] = Math.min(255, Math.round(7.5 * Math.sqrt(Math.max(0, origin - 1.4))))
       }
       field[j * (n + 1) + i] = sum * (255 / 8)
     }
@@ -225,7 +297,6 @@ function finishLight(
       )
     }
   }
-  const probe = bakeProbe(roofs)
   return { cx, cz, pixels, positions, temperature, probe }
 }
 
@@ -233,7 +304,7 @@ function finishLight(
 // in quarter metres across RG, occupancy in B, and clearance in A. Bilinear
 // interpolation of RG divided by B preserves elevations across silhouettes.
 function bakeProbe(roofs: Float32Array) {
-  const map = new Uint8Array(n * n * 4)
+  const map = new Uint8Array(n * n * 8)
   const clearance = new Uint8Array(n * n)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
