@@ -1,4 +1,4 @@
-import { loadFrontages, type Frontages, worksFences, frontage } from './frontages'
+import { loadFrontages, type Frontages, worksFences, frontage, portaria } from './frontages'
 import { type Lot, type Bay, maxBays } from './streetMask'
 import {
   bespoke,
@@ -20,7 +20,7 @@ import { junctionSigns } from './regulation'
 import { streetsurvey, utilities, stairways } from './utilities'
 import { hipRoof } from './roof'
 import { body, carBody } from './collision'
-import { aperture } from './showroom'
+import { aperture, ipanemaWalk } from './showroom'
 import {
   type Facility,
   type Court,
@@ -1479,20 +1479,23 @@ export class Streetscape extends StreetMap {
             }
           }
         }
-        const residential =
-          !school &&
-          !shed &&
-          f.profile !== 9 &&
-          ((house && wallHeight < 13) || (wallHeight < 10 && !historic && (!axis || axis.road.tier < 3)))
-        const shop =
-          !school &&
-          !shed &&
-          len > 5.45 &&
-          streetFront &&
-          wallHeight > 3.14 &&
-          (rng0() <
-            (form === Form.conjunto ? 0.045 : residential ? 0.12 : form === Form.varanda ? 0.27 : 0.68) ||
-            local)
+        // Height alone cannot distinguish apartment blocks from shops.
+        // Keep matched businesses. Unmapped commerce favours arterial streets.
+        const apartment = !school && !shed && !historic && !house && !slab &&
+          f.profile !== 9 && f.profile !== 2 && wallHeight >= 6.1
+        const residential = apartment || (!school && !shed && f.profile !== 9 &&
+          ((house && wallHeight < 13) || (wallHeight < 10 && !historic && (!axis || axis.road.tier < 3))))
+        const avenue = (axis?.road.tier ?? 0) >= 3
+        const chance = form === Form.conjunto ? .035 : apartment
+          ? (avenue ? (f.profile === 14 ? .32 : .17) : .047)
+          : residential ? (avenue ? .12 : .038) : .68
+        // Preserve the curated bakery opposite the Ipanema shop walk.
+        const bakery = Math.abs(c - ipanemaWalk.x) < 8 && Math.abs(d - ipanemaWalk.z) < 3 &&
+          Math.abs(Math.atan2(c - ipanemaWalk.x, ipanemaWalk.z - d) - ipanemaWalk.yaw) < .05
+        const shop = !school && !shed && len > 5.45 && streetFront && wallHeight > 3.14 &&
+          (rng0() < chance || local || bakery)
+        const enclosed = apartment && !shop && streetFront && roomForProjection && exposed < .27 &&
+          len >= 5.72 && distance < 121
         const accent = local ? branding(local)[0] : trim
         const pier = historic ? 0xf0e5cb : baseColor
         const pt = (u: number, out: number, h: number): XYZ => [
@@ -1646,6 +1649,20 @@ export class Streetscape extends StreetMap {
             for (const tier of [0, 0.33, 0.66]) wallBox(0, 0.298, y - tier, len - 0.2, 0.095, 0.65, 0xd9d6c2)
           }
         }
+        let number: number | undefined
+        let best = 12
+        if (streetFront && roomForProjection && distance < 49 && !shop && frontages) {
+          for (const [a, b, value] of frontages.number.near(c, d)) {
+            const off = (a - c) * uz - (b - d) * ux
+            const lateral = Math.abs((a - c) * ux + (b - d) * uz)
+            if (off > 1.1 || lateral > len / 2 || (off < -0.26 && !inRing(f.v, a, b))) continue
+            const score = Math.abs(off) + lateral * 0.54
+            if (score < best) {
+              number = value
+              best = score
+            }
+          }
+        }
         const tiledPorch =
           house &&
           residential &&
@@ -1656,7 +1673,11 @@ export class Streetscape extends StreetMap {
           !slab &&
           wallHeight > door + 3.5 &&
           len > 6
-        if (streetFront && wallHeight > (house ? 2.95 : 3.14)) {
+        if (enclosed) {
+          const width = Math.min(len - .36, 22)
+          portaria(wallBox, skin, screen, width, door, Math.min(3.16, Math.max(2.63, floor)),
+            f.profile ?? 0, seed ^ i, distance < 57, number)
+        } else if (streetFront && wallHeight > (house ? 2.95 : 3.14)) {
           const top = Math.min(wallHeight - 0.26, Math.max(3.17, door + 2.78))
           const ht = top - door
           const width = Math.min(len - 0.22, 19.8)
@@ -1849,22 +1870,8 @@ export class Streetscape extends StreetMap {
           }
         }
         if (streetFront && roomForProjection && !school && !shed && distance < 92 && exposed < 0.27) {
-          let number: number | undefined
-          let best = 12
-          if (distance < 49 && !shop && frontages) {
-            for (const [a, b, value] of frontages.number.near(c, d)) {
-              const off = (a - c) * uz - (b - d) * ux
-              const lateral = Math.abs((a - c) * ux + (b - d) * uz)
-              if (off > 1.1 || lateral > len / 2 || (off < -0.26 && !inRing(f.v, a, b))) continue
-              const score = Math.abs(off) + lateral * 0.54
-              if (score < best) {
-                number = value
-                best = score
-              }
-            }
-          }
           frontage(b, pt, wallBox, skin, screen, f.profile ?? 0, Math.min(len - 0.34, 19.6),
-            floor, wallHeight, door, seed + i, !!shop, historic, slab && !f.eave, balcony, distance < 49, number)
+            floor, wallHeight, door, seed + i, !!shop, historic, slab && !f.eave, balcony, distance < 49, number, enclosed)
         }
         // Slender split-level entrance canopies, Deco fins, and the heavy
         // cornice lines of the older downtown sobrados. Keep service access

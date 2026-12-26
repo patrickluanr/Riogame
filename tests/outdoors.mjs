@@ -138,3 +138,19 @@ test('Ipanema shopfront walk starts on clear pavement facing a dimensioned windo
   assert(finishes.size > 8)
   assert.equal(scene.windows.length, 3 * num)
 })
+
+test('the residential walk starts on clear pavement and faces a portaria', async () => {
+  const { portariaWalk: { x, z, yaw } } = await import('../src/showroom.ts')
+  const scene = await stream(x, z)
+  const s = new StreetMap()
+  s.terrain = () => 5
+  s.bind(tile.segments, tile.g, scene.obstacles, scene.fixed, scene.bodies)
+  assert(!s.blocked(x, z, .46))
+  assert(s.locate(x, z, false).off > 0)
+  const { p, fx } = scene.facades
+  assert(fx.some((kind, i) => {
+    if (i % 2 || kind !== 87) return false
+    const j = i * 1.5, u = p[j] - x, v = p[j + 2] - z
+    return Math.hypot(u, v) < 8 && Math.abs(Math.atan2(u, -v) - yaw) < .19
+  }))
+})

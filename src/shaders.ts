@@ -1277,7 +1277,11 @@ void main(){
     if(laje)spacing=1.97+materialSeed*.94;
     if(shed)spacing=4.8;
     float floorHt=shed?h:story;
-    bool store=dim.y<floorHt&&h>2.4&&!shed&&!school&&!conjunto&&(!house&&!laje||v<.14);
+    // Street meshes own shop displays. Reserve automatic storefronts
+    // for commercial cores, including in the distant building pass.
+    bool groundFloor=dim.y<floorHt&&h>2.4&&!shed&&!school;
+    bool store=groundFloor&&(profile==9.||profile==2.&&v<.62);
+    bool podium=groundFloor&&!store&&!house&&!laje&&!oldQuarter&&h>=6.1;
     float bays=max(1.,floor(run/(store?2.441:spacing)+.5));
     vec2 span=vec2(max(.65,run/bays),max(.65,floorHt));
     vec2 q=vec2(x,dim.y)/span;
@@ -1297,6 +1301,7 @@ void main(){
     if(beach&&profile==15.&&varanda)
       win=mix(win,(1.-smoothstep(.394,.429+aa,m.x))*(1.-smoothstep(.346,.378+aa,m.y)),.89);
     if(conjunto)win*=.66;
+    if(podium)win*=.21;
     if(blank)win=0.;
     // Two bays share a single shop volume. Keep individual window mullions.
     vec2 roomGrid=store?vec2(q.x*.5,q.y):q;
@@ -1471,6 +1476,13 @@ void main(){
         vec2 vent=abs(fract(vec2(q.x*10.,.5+(fract(q.y)-.742)*8.))-.5);
         float voidMask=1.-smoothstep(.21,.41,max(vent.x,vent.y));
         plaster=mix(plaster,mix(trim,vec3(.143,.115,.102),voidMask),grille*patina);
+      }
+      if(podium){
+        // High ventilation slots and a washable masonry base on ungated bays.
+        size=vec2(.268,.071);
+        q.y-=.252;
+        plaster=mix(plaster,trim,.22);
+        plaster*=.69+.31*smoothstep(.28,.34,dim.y);
       }
       if(blank)size=vec2(-1.);
       vec2 coords=fract(q);

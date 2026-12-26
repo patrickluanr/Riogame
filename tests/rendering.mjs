@@ -198,3 +198,22 @@ test('diffuse transfer tracks facade finish and local grade independently of the
   assert(r > sample(glass)[0] && b < sample(glass)[2])
   assert.equal(height, 38)
 })
+
+test('portarias fit narrow and wide frontages with separate gates, a porter window and a numbered pier', async () => {
+  const { portaria } = await import('../src/frontages.ts')
+  for (const width of [5.36, 7.36, 12, 22]) {
+    for (let seed = 0; seed < 64; seed++) {
+      const panels = []
+      function check(u, depth, height, w, h) {
+        assert(w > 0 && h > 0)
+        assert(Math.abs(u) + w / 2 <= width / 2 + .05)
+        assert(depth < .9 && Number.isFinite(height))
+      }
+      const panel = (...args) => { check(...args); panels.push(args) }
+      portaria(check, panel, panel, width, .27, 2.63, seed % 2 ? 15 : 14, seed, true, 58)
+      assert.equal(panels.filter(p => p[6] === 87).length, 1)
+      assert(panels.filter(p => p[6] === 86).length >= 2)
+      assert(panels.some(p => p[6] === 83 && p[7] === 58))
+    }
+  }
+})
