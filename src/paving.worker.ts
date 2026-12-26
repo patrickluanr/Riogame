@@ -190,7 +190,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)
   while (cache.size > cacheCap) cache.delete(cache.keys().next().value!)
-  const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts)
+  const bitmap = workerMask(x, z, segments, pavement.cuts, scene.courts, scene.lots, scene.bays)
   const light = bakeLight(x, z, g, scene)
   return { g, segments, geo, scene, light, coastal, bitmap, cuts: bitmap ? new Float32Array(0) : pavement.cuts }
 }

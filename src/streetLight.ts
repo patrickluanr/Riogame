@@ -1,3 +1,4 @@
+import type { Body } from './collision'
 // A single linear RGBA8 field, evaluated once per street tile in the paving worker.
 // R/G warm and cool emitters, B contact occlusion, A fraction of diffuse sky blocked.
 // Units are world metres, with texel centres anchored to the same grid across swaps.
@@ -33,7 +34,7 @@ const windowWarm = ramp([0, 0.038, 0.577, 1], [110, 110, 39, 0])
 const windowCool = ramp([0, 0.038, 0.577, 1], [105, 105, 37, 0])
 const contact = ramp([0, 0.03, 1], [192, 192, 0])
 
-type Sources = { lights: XYZ[]; windows: XYZ[]; fixed: XYZ[]; obstacles: Footprint[] }
+type Sources = { lights: XYZ[]; windows: XYZ[]; fixed: XYZ[]; obstacles: Footprint[]; bodies?: Body[] }
 
 export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
   const cx = Math.round(x / pitch) * pitch,
@@ -74,6 +75,27 @@ export function bakeLight(x: number, z: number, grade: Grade, src: Sources) {
   }
   for (const [u, cold, v] of src.windows) stamp(u, v, 4.76, +!!cold, cold ? windowCool : windowWarm, !cold)
   for (const [u, v, r] of src.fixed) stamp(u, v, r + 1.48, 2, contact)
+
+  // Bake contact under oriented props and parked cars into the existing
+  // ground channel. Fade over the footprint edge without darkening aisles.
+  for (const { x, z, c, s, halfWidth: w, halfLength: l } of src.bodies ?? []) {
+    if (Math.max(w, l) > 2.65) continue
+    const a = (x - ox) / step - 0.5, b = (z - oz) / step - 0.5
+    const radius = (Math.hypot(w, l) + 0.72) / step
+    const strength = Math.min(224, 79 + 174 * Math.min(w, l))
+    const left = Math.max(0, Math.ceil(a - radius)), right = Math.min(lightSize - 1, Math.floor(a + radius))
+    const bottom = Math.min(lightSize - 1, Math.floor(b + radius))
+    for (let j = Math.max(0, Math.ceil(b - radius)); j <= bottom; j++)
+      for (let i = left; i <= right; i++) {
+        const dx = (i - a) * step, dz = (j - b) * step
+        const u = Math.max(0, Math.abs(dx * c + dz * s) - w * 0.78)
+        const v = Math.max(0, Math.abs(dz * c - dx * s) - l * 0.78)
+        const alpha = 1 - (u * u + v * v) / 0.5184
+        if (alpha <= 0) continue
+        const k = (j * lightSize + i) * 4 + 2
+        pixels[k] = Math.max(pixels[k], strength * alpha * alpha)
+      }
+  }
 
   // Scan-convert the actual building rings with even/odd fill, including courtyards.
   // Pad the height field to keep the sky integral continuous near the edge.

@@ -149,6 +149,7 @@ All `.bin` payloads are gzip streams the app inflates itself
 | `color/i_j.webp`, `city.webp`, `surrounds.webp`, `chart.webp` | Satellite/land-cover imagery tiles + citywide/regional composites. |
 | `decks.bin` | Gzip JSON: bridge id → `[width, first, last, layer, samples…]`, sample = `[station, height, …]` profile for the full way. |
 | `ruas.bin` | Gzip JSON `[nodes, paths, spans, walks, posts]`. Nodes are X/Z/type. Paths hold a type, width or gauge and point pairs. A span stores the cable count and two [X, Z, tower height, ground height] tuples. Walks hold source ID, width, surface code and flat coordinates. Beach posts store a label, floor count and outline. |
+| `parking.bin` | Gzip JSON of OSM surface lots and candidate rows. |
 | `espacos.bin` | Gzip JSON facilities + sports courts (position/size/orientation/sport/surface). |
 | `lojas.bin` | Gzip JSON shop rows `[x, z, name, category]` (ODbL). |
 | `limites.bin` | Gzip JSON way-id → speed limit km/h. |
@@ -282,3 +283,13 @@ packet. Each has two little-endian uint32 counts (vertices, indices), then
 one shader kind, two UV bytes), then uint32 indices. The worker converts to
 the same packet layout as the other landmarks. Match survey signatures to
 the **processed** parcels, since clearance clipping may change ring lengths.
+
+### Surface parking
+
+Run `python scripts/parking.py ../scratch/data/rio.osm.pbf` with osmium,
+pyproj and Shapely 2. Each record contains the OSM area ID, centroid X and Z,
+angle in radians, absolute XZ rings (outer then holes), rows, and a gravel
+flag. Each row contains the start edge U, centre V, lane-facing side sign and
+bay count in the centroid frame. The local U axis follows the longest mapped
+aisle or lot axis. Bays measure 2.6 × 5.2 m. The paving worker removes spaces
+at obstructed or steep sites before painting and adding collision bodies.

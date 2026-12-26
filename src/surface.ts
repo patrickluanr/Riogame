@@ -103,10 +103,13 @@ export function nearestCrossing(s: Strip, station: number) {
   return ds
 }
 // A 13.5 cm sidewalk descends over the outer 1.35 m at a mapped crossing.
+export const curbBevel = 0.039
 export function curbHeight(s: Strip, d: number, off: number) {
-  if (!s.crossings) return 0.135
+  const bevel = bound(curbBevel - off, 0, curbBevel) * 0.64
+  if (!s.crossings) return 0.135 - bevel
   const distance = Math.abs(nearestCrossing(s, d))
-  return 0.135 * bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+  const ramp = bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+  return (0.135 - bevel) * ramp
 }
 
 // Shared, globally aligned grade. Kernels preserve the plane of a sustained climb.

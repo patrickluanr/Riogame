@@ -108,6 +108,7 @@ test('local fields respect courtyard holes, heights, lamp temperatures and stabl
       [37, 8, 0],
     ],
     fixed: [[0, 0, 0.38]],
+    bodies: [{ x: 84, z: 0, c: 0, s: 1, halfWidth: 0.9, halfLength: 2.2 }],
     windows: [],
     obstacles: [obstacle],
   }
@@ -125,6 +126,8 @@ test('local fields respect courtyard holes, heights, lamp temperatures and stabl
   assert(warm > 200 && cool === 0 && wall > 90 && shade > 135)
   assert(at(first, 37, 0)[1] > 220)
   assert.equal(at(first, 94, 0)[3], 0)
+  assert(at(first, 85.5, 0)[2] > 150, 'contact follows the turned vehicle')
+  assert.equal(at(first, 84, 2.1)[2], 0, 'the aisle stays clear')
   assert(at(first, 22, 0)[2] > 90)
   const cellar = at(first, 0, 0, 'probe')
   assert.equal(cellar[2], 0)

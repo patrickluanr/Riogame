@@ -175,3 +175,31 @@ assert(details.every((count) => count > 0))
 assert(finishes.size > 64)
 assert.equal(forms.size, 8, 'streamed building variations')
 for (const k of [62, 63, 64, 65, 66, 67]) assert(materials.has(k), 'missing street material ' + k)
+
+// A mapped Lagoa surface car park. Verify row geometry, stable placement
+// and the actual oriented collision bodies, independent of mask support.
+const { maxBays } = await import('../src/streetMask.ts')
+const { overlaps } = await import('../src/collision.ts')
+const lotScene = await stream(24087.9, 5704.03)
+assert(lotScene.lots.length && lotScene.bays.length > 1 && lotScene.bays.length <= maxBays)
+const occupied = new Set()
+for (const [x, z, angle, width, side] of lotScene.bays) {
+  const c = Math.cos(angle), s = Math.sin(angle)
+  assert(Math.abs(side) === 1 && Math.abs(width / 1.3 - Math.round(width / 1.3)) < 1e-6)
+  for (const car of lotScene.parked) {
+    const [px, , pz, yaw, , seed] = car
+    const u = (px - x) * c + (pz - z) * s
+    const v = (pz - z) * c - (px - x) * s
+    if (Math.abs(u) > width || Math.abs(v) > 2.6) continue
+    assert(Math.abs(v) < 0.01 && Math.abs(Math.sin(yaw - angle)) < 0.001)
+    assert(Math.abs(((u + width) % 2.6) - 1.3) < 0.12)
+    const hit = carBody(px, pz, yaw, seed, true)
+    assert.equal(lotScene.bodies.filter((b) => overlaps(b, hit)).length, 1)
+    occupied.add(car)
+  }
+}
+assert(occupied.size >= 10)
+const replay = await stream(24087.9, 5704.03)
+assert.deepEqual(replay.parked, lotScene.parked)
+assert.deepEqual(replay.bays, lotScene.bays)
+console.log('Lagoa', lotScene.bays.length, 'rows,', occupied.size, 'parked in marked bays')

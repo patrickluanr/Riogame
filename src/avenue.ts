@@ -290,7 +290,7 @@ export class Avenue extends StreetMap {
     // aborted preparation can never leak cars into the next tile.
     for (const cars of this.parking.parked) cars.length = 0
     const steps: (() => void)[] = []
-    if (!bitmap) steps.push(() => paintMask(this.maskStagingCtx, x, z, segments, cuts, scene.courts))
+    if (!bitmap) steps.push(() => paintMask(this.maskStagingCtx, x, z, segments, cuts, scene.courts, scene.lots, scene.bays))
     steps.push(() => attach(geo, this.pavement, stagingRoot, true))
     let propIndex: T.BufferAttribute | undefined
     steps.push(() => {
@@ -614,6 +614,11 @@ export class Avenue extends StreetMap {
       this.amenities = scene.amenities
       this.propMesh = propIndex && { packet: scene.props, parts: scene.propParts, index: propIndex }
       this.onPropsChanged?.()
+      const parking = this.city.shared.bayFrames.value as Float32Array
+      parking.fill(0)
+      for (const [i, [px, pz, angle, half, side]] of scene.bays.entries()) {
+        parking.set([px, pz, Math.cos(angle), Math.sin(angle), half, side, 0, 0], i * 8)
+      }
       const table = this.city.shared.fieldFrames.value as Float32Array
       table.fill(0)
       for (const [i, row] of scene.courts.entries()) {

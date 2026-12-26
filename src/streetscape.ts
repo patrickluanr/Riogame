@@ -1,3 +1,4 @@
+import { type Lot, type Bay, maxBays } from './streetMask'
 import {
   bespoke,
   deckY,
@@ -8,7 +9,7 @@ import {
   squareSeats,
   trees as quayTrees,
 } from './landmarkSites'
-import { loadPracas, furnishPracas, curbDetail, rosette, understory } from './pracas'
+import { loadPracas, furnishPracas, inRing, curbDetail, narrowCurb, shopTerrace, rosette, understory } from './pracas'
 import { Form, parcelStyle } from './typology'
 import earcut from 'earcut'
 import { transmission } from './transmission'
@@ -97,6 +98,19 @@ export class Streetscape extends StreetMap {
   terrain!: (x: number, z: number) => number
   private tracks = new RightsOfWay()
   private fields = new Bucket<Court>()
+  private parkingLots = retryable(async () => {
+    const lots = JSON.parse(new TextDecoder().decode(await read('data/parking.bin'))) as Lot[]
+    const index = new Bucket<Lot>(160)
+    for (const lot of lots) {
+      const [, x, z, , [ring]] = lot
+      let reach = 0
+      for (let i = 0; i < ring.length; i += 2)
+        reach = Math.max(reach, Math.abs(ring[i] - x), Math.abs(ring[i + 1] - z))
+      reach += 275
+      index.add(lot, x - reach, z - reach, x + reach, z + reach)
+    }
+    return index
+  })
   private pracas = retryable(loadPracas)
   private spaces = retryable(() => publicSpaces())
   private free(x: number, z: number, r: number, permit?: Strip, stairs = false) {
@@ -259,7 +273,7 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, buildings, shops, spaces, survey, pracas] = await Promise.all([
+    const [canopy, buildings, shops, spaces, survey, pracas, parking] = await Promise.all([
       this.canopy(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
       // Singleton catalogues: retryable() reset-on-reject with a 10 s
@@ -268,9 +282,11 @@ export class Streetscape extends StreetMap {
       this.spaces(),
       this.streetsurvey(),
       this.pracas().catch(() => undefined),
+      this.parkingLots().catch(() => undefined),
     ])
     return {
       canopy,
+      lots: parking?.near(x, z) ?? [],
       pracas,
       survey,
       shops,
@@ -291,7 +307,7 @@ export class Streetscape extends StreetMap {
     items: Fixture[],
     g: Grade,
     geo: Pick<ReturnType<typeof import('./paving').pave>, 'crossings' | 'markStop'>,
-    { canopy, obstacles, shops, spaces, survey, pracas }: Awaited<ReturnType<Streetscape['prepare']>>,
+    { canopy, obstacles, shops, spaces, survey, pracas, lots }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
     this.fields = new Bucket<Court>()
     this.tracks = new RightsOfWay()
@@ -398,7 +414,16 @@ export class Streetscape extends StreetMap {
     const height = (s: Strip, a: number, b: number) => roadHeight(g, s, a, b, closest(s, a, b).t)
     const crossing = (a: number, b: number, r: number) =>
       geo.crossings.some(([u, v]) => (u - a) ** 2 + (v - b) ** 2 < r * r)
+    const inParking = (u: number, v: number) => {
+      for (const lot of lots) {
+        const rings = lot[4]
+        if (!inRing(rings[0], u, v)) continue
+        if (!rings.some((ring, i) => i > 0 && inRing(ring, u, v))) return true
+      }
+      return false
+    }
     const streetTree = (a: number, b: number, h: number, size: number, palm: boolean) => {
+      if (inParking(a, b)) return
       trees.push([a, h, b, size, palm])
       this.register(a, b, 0.235 * size)
       if (Math.hypot(a - x, b - z) < 126) {
@@ -860,7 +885,7 @@ export class Streetscape extends StreetMap {
             if ((x - px) ** 2 + (z - pz) ** 2 > 168 ** 2 || crossing(px, pz, w + 5)) return
             const direction = side === -1 && !r.one ? -1 : 1
             const canPark = [-1.45, 0, 1.45].every((t) => this.free(px + s.dx * t, pz + s.dz * t, 1.025, s))
-            if (!canPark) return
+            if (!canPark || inParking(px, pz)) return
             const y = beach ? height(s, px, pz) : ground(px, pz)
             if (y < 0.51) return
             const level = (k: number) =>
@@ -967,20 +992,90 @@ export class Streetscape extends StreetMap {
     }
     const names: Shop[] = []
     const solid = (a: ReturnType<typeof body>) => this.registerBody(a)
-    const dry = pracas && furnishPracas(props, pracas, x, z, clear, ground, this.index, solid, names, record)
+    const clearPlaza = (u: number, v: number, r: number) => !inParking(u, v) && clear(u, v, r)
+    const dry = pracas && furnishPracas(props, pracas, x, z, clearPlaza, ground, this.index, solid, names, record)
     const clearLand = dry ? (u: number, v: number, r: number) => dry(u, v) && clear(u, v, r) : clear
-    // Reserve the inside of wide sidewalks as an uninterrupted walking strip.
+    // Test the nearest rows first, using the same collision map as driving.
+    // Break the paint run at every rejected space, even when it would be empty.
+    const bays: Bay[] = []
+    const rows = []
+    for (const lot of lots) {
+      const [, ox, oz, a] = lot
+      const c = Math.cos(a), s = Math.sin(a)
+      for (const row of lot[5]) {
+        const [u, v, , n] = row
+        const du = (x - ox) * c + (z - oz) * s - u
+        const dv = (z - oz) * c - (x - ox) * s - v
+        const distance = dv ** 2 + Math.max(0, -du, du - n * 2.6) ** 2
+        if (distance < 185 ** 2) rows.push({ lot, row, distance })
+      }
+    }
+    rows.sort((a, b) => a.distance - b.distance)
+    const cars: Parked[] = []
+    const vacant = (px: number, pz: number) => {
+      if (!clearLand(px, pz, 1.17)) return false
+      for (const road of this.index.near(px, pz)) {
+        if (road.road.kind < 0) continue
+        const { dist, lateral } = closest(road, px, pz)
+        if (dist < 1.17 + road.road.width / 2 + walkWidth(road, lateral)) return false
+      }
+      return true
+    }
+    for (const { lot, row } of rows) {
+      const [id, ox, oz, angle, , , gravel] = lot
+      const [u, v, side, n] = row
+      const c = Math.cos(angle), s = Math.sin(angle)
+      let run = 0
+      for (let i = 0; i <= n; i++) {
+        const t = u + (i + 0.5) * 2.6
+        const px = ox + c * t - s * v, pz = oz + s * t + c * v
+        const range = (px - x) ** 2 + (pz - z) ** 2
+        const y = ground(px, pz)
+        const front = ground(px + s * 1.5, pz - c * 1.5)
+        const back = ground(px - s * 1.5, pz + c * 1.5)
+        if (i < n && range < 185 ** 2 && y > 0.32 && Math.abs(front - back) < 0.31 &&
+            Math.abs(front + back - 2 * y) < 0.12 &&
+            Math.abs(ground(px + c, pz + s) - ground(px - c, pz - s)) < 0.105 &&
+            vacant(px, pz) && vacant(px + s * 1.46, pz - c * 1.46) && vacant(px - s * 1.46, pz + c * 1.46)) {
+          run++
+          const seed = Math.abs(id ^ Math.imul(Math.round(t * 100), 19349663) ^ Math.imul(Math.round(v * 100), 73856093))
+          const random = rng(seed)
+          if (range < 156 ** 2 && random() < 0.48 + (id % 13) * 0.021) {
+            const dir = random() < 0.73 ? -side : side
+            const offset = (random() - 0.5) * 0.22
+            cars.push([px + c * offset, y + 0.025, pz + s * offset, angle + (dir < 0 ? Math.PI : 0),
+              dir * Math.atan2(front - back, 3), seed])
+          }
+        } else if (run) {
+          const half = 1.3 * run
+          if (!gravel && bays.length < maxBays)
+            bays.push([px - c * (half + 1.3), pz - s * (half + 1.3), angle, half, side])
+          run = 0
+        }
+      }
+    }
+    const distanceToCar = ([u, , v]: Parked) => (u - x) ** 2 + (v - z) ** 2
+    cars.sort((a, b) => distanceToCar(a) - distanceToCar(b))
+    for (const car of cars.slice(0, 64)) {
+      const hitbox = carBody(car[0], car[2], car[3], car[5], true)
+      if (this.vehicleBlocked(hitbox)) continue
+      parked.push(car)
+      solid(hitbox)
+    }
+    // Reserve the inside of sidewalks as an uninterrupted walking strip.
     // Test both ends, the centre, and the pedestrian lane behind the object.
     for (const s of segments) {
-      if (walkWidth(s) < 2.08 || s.road.kind || s.road.tier < 1) continue
+      if (walkWidth(s) < 1.68 || s.road.kind || s.road.tier < 1) continue
       for (const side of [1, -1]) {
-        if (walkWidth(s, side) < 2.08 || (side < 0 && waterfront(s))) continue
-        const step = 18.3,
-          start = side > 0 ? 11.2 : 5.4
+        if (walkWidth(s, side) < 1.68 || (side < 0 && waterfront(s))) continue
+        const narrow = walkWidth(s, side) < 2.08
+        const edge = narrow ? 0.31 : 0.52
+        const step = 11.7 + (Math.abs(s.road.id) % 42) * 0.1,
+          start = side > 0 ? 10.2 : 4.4
         for (let j = Math.ceil((s.offset - start) / step); j * step + start < s.offset + s.length; j++) {
           const d = j * step + start - s.offset
           const w = s.road.width * 0.5
-          const [u, v] = at(s, d, (w + 0.52) * side)
+          const [u, v] = at(s, d, (w + edge) * side)
           if (
             Math.hypot(u - x, v - z) > 125 ||
             crossing(u, v, w + 4.4) ||
@@ -990,12 +1085,18 @@ export class Streetscape extends StreetMap {
             continue
           const y = height(s, u, v)
           const ok = [-0.61, 0, 0.61].every((t) => {
-            const [a, b] = at(s, d + t, (w + 0.52) * side)
-            const [c, e] = at(s, d + t, (w + 1.46) * side)
-            return this.free(a, b, 0.361) && this.free(c, e, 0.563) && Math.abs(height(s, a, b) - y) < 0.05
+            const [a, b] = at(s, d + t, (w + edge) * side)
+            const [c, e] = at(s, d + t, (w + (narrow ? 1.08 : 1.46)) * side)
+            return this.free(a, b, narrow ? 0.234 : 0.361) && this.free(c, e, 0.563) && Math.abs(height(s, a, b) - y) < 0.05
           })
           if (!ok) continue
           const seed = Math.abs(Math.imul(s.road.id, 672451) ^ Math.imul(j * 7 + side, 15823))
+          if (narrow) {
+            const shop = shops.near(u, v).find(([px, pz]) =>
+              (px - u) ** 2 + (pz - v) ** 2 < 13 ** 2 && ((pz - v) * s.dx - (px - u) * s.dz) * side > 0)
+            narrowCurb(props, u, y + 0.135, v, along(s) - side * Math.PI * 0.5, seed, shop, record, solid)
+            continue
+          }
           const kind = seed % 5 < 3 ? 'planter' : seed % 5 === 3 ? 'bikeRack' : 'trashBin'
           record(kind, u, y + 0.135, v,
             () => curbDetail(props, u, y + 0.135, v, along(s) - Math.PI * 0.5, seed, solid))
@@ -1003,7 +1104,7 @@ export class Streetscape extends StreetMap {
       }
     }
     for (const [px, pz, size] of canopy) {
-      if (dry && !dry(px, pz)) continue
+      if ((dry && !dry(px, pz)) || inParking(px, pz)) continue
       const h = ground(px, pz)
       if (h < 0.86 || !this.free(px, pz, 2.28) || !this.open(px, pz, 3.4)) continue
       // Reject overhangs at building and lane edges.
@@ -1013,10 +1114,25 @@ export class Streetscape extends StreetMap {
       if (d2 < 68 ** 2) understory(props, px, h, pz, ground, clearLand, d2 < 36 ** 2)
     }
     const windows: XYZ[] = []
-    this.addFacades(balconies, x, z, shops, names, windows, posts)
+    this.addFacades(balconies, x, z, shops, names, windows, posts, (px, pz, a, seed, market) => {
+      if (crossing(px, pz, 5) || (dry && !dry(px, pz)) || inParking(px, pz)) return
+      const c = Math.cos(a), s = Math.sin(a)
+      const base = this.locate(px, pz, false)
+      if (base.ground < 0.28 || base.nearest?.road.kind || base.off < 1.75) return
+      const extent = market ? 0.37 : 0.59
+      for (const u of [-extent, 0, extent]) {
+        const tx = px + u * c, tz = pz + u * s
+        if (!this.free(tx, tz, 0.386) || !this.free(tx + s * 0.99, tz - c * 0.99, 0.61)) return
+        for (const v of [-0.25, 0.25])
+          if (Math.abs(this.locate(tx + s * v, tz - c * v, false).ground - base.ground) > 0.062) return
+      }
+      shopTerrace(props, px, base.ground, pz, a, seed, market, record, solid)
+    })
 
     return {
       trees,
+      lots,
+      bays,
       courts,
       amenities,
       parked,
@@ -1048,6 +1164,7 @@ export class Streetscape extends StreetMap {
     names: Shop[],
     windows: XYZ[],
     posts: Map<Footprint, number>,
+    terrace: (px: number, pz: number, a: number, seed: number, market: boolean) => void,
   ) {
     const prism = [
       0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 4, 5, 6, 4, 6, 7, 0, 3, 2, 0, 2,
@@ -1523,6 +1640,15 @@ export class Streetscape extends StreetMap {
             const opening = bound(ht - (canopy ? 0.88 : 0.25), 1.28, 3.82)
             const roomWidth = Math.min(width - 0.72, opening * 2.02)
             const slot = interior(local, category)
+            const market = slot === 7 || slot === 10
+            if (distance < 78 && roomForProjection && width > 5.7 &&
+                (market || [0, 2, 4, 5, 6, 9, 11, 12, 14].includes(slot))) {
+              for (const side of [-1, 1]) {
+                if (side === 1 && (seed & 1) && width < 9) continue
+                const [px, , pz] = pt(side * Math.min(width * 0.5 - 1, 3.83), 0.747, door)
+                terrace(px, pz, Math.atan2(uz, ux), seed, market)
+              }
+            }
             if (distance < 60 && roomForProjection && [4, 9, 10, 12, 0, 7].includes(slot)) {
               // Produce, juice and bakery displays stay within the facade reveal.
               const level = door + 0.12 + opening - 0.15
