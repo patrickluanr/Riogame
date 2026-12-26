@@ -180,7 +180,11 @@ const displays = tile.scene.facades.fx
 const ids = Array.from(displays).filter((v, i) => i % 2 === 1 && displays[i - 1] === 39)
 assert(ids.includes(16) && ids.includes(1))
 assert(ids.every((id) => id >= 0 && id < 32))
-console.log('Ipanema shop windows', ids.length / 4)
+const entrances = displays.filter((k, i) => i % 2 === 0 && k === 87).length / 4
+const fences = displays.filter((k, i) => i % 2 === 0 && k === 86).length / 4
+assert(entrances > 20 && fences >= 2 * entrances)
+assert(ids.length / 4 >= names.length && ids.length / 4 < 36)
+console.log('Ipanema shop windows', ids.length / 4, 'portarias', entrances, 'gate and fence panels', fences)
 
 // Keep a fixed reference set when comparing distant geometry budgets.
 let triangles = 0

@@ -539,7 +539,50 @@ void main(){
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
   #endif
-  if(k>82.5&&k<83.5){
+  if(k>87.5&&k<88.5){
+    // PORTARIA in enamelled brass. Each 3x5 character starts at the bottom.
+    const int letters[8]=int[8](31716,31599,31733,29842,11245,31733,29847,11245);
+    vec2 q=(st-.5)*vec2(9.1,1.77)+vec2(4.,.5);
+    ivec2 cell=ivec2(clamp(floor(vec2(fract(q.x)*4.,q.y*5.)),vec2(0.),vec2(3.,4.)));
+    int bit=cell.y*3+2-min(2,cell.x);
+    bool ink=q.x>=0.&&q.x<8.&&q.y>=0.&&q.y<1.&&cell.x<3&&
+      ((letters[clamp(int(q.x),0,7)]>>bit)&1)==1;
+    if(ink)col=mix(vec3(.997,.882,.633),paint,smoothstep(5.,14.,d));
+    emit=.23;
+  }else if(k>86.5&&k<87.5){
+    // Small recessed porter window. Offset the back wall and terminal by
+    // different depths, keeping their motion inside the stationary frame.
+    vec3 eye=normalize(cameraPosition-P);
+    vec2 slope=vec2(dot(eye,vec3(norm.z,0.,-norm.x))*.67,eye.y)/max(.32,dot(eye,norm));
+    vec2 back=st-.5-slope*.83;
+    float lamp=1.-smoothstep(.02,.6,length(back-vec2(.22,.34)));
+    col=mix(vec3(.44,.395,.31),vec3(1.,.872,.622),lamp);
+    vec2 keys=back+vec2(.26,.015);
+    if(abs(keys.x)<.18&&abs(keys.y)<.226){
+      vec2 grid=fract(keys*vec2(14.,10.));
+      col=mix(vec3(.27,.21,.15),vec3(.72,.649,.48),step(.14,min(grid.x,grid.y)));
+      if(grid.x>.39&&grid.x<.6&&grid.y<.47)col*=.23;
+    }
+    if(abs(back.x)>.57)col*=.59;
+    vec2 desk=st-slope*.21;
+    if(desk.y<.176)col=vec3(.34,.235,.164);
+    if(abs(desk.x-.32)<.147&&abs(desk.y-.31)<.102)col=vec3(.091,.133,.147);
+    if(st.y>.77+.07*tag.y)col=vec3(.45,.43,.39)*(.72+.17*cos(st.y*113.));
+    enamel=.34;
+    emit=.44+.36*lamp;
+  }else if(k>85.5&&k<86.5){
+    // Metric openings leave actual depth between the street and the lobby.
+    float axis=tag.y>1.5?st.y:st.x;
+    float freq=tag.y>1.5?9.:tag.y>.5?6.6:8.;
+    float bar=abs(fract(axis*freq)-.5);
+    float fade=smoothstep(.18,.76,fwidth(axis)*freq);
+    float limit=tag.y>1.5?.31:tag.y>.5?.189:.109;
+    float grille=abs(fract(st.y*2.7)-.5);
+    if(fade<.79&&bar>limit&&!(tag.y>.5&&tag.y<1.5&&grille<.033))discard;
+    col*=mix(.75+1.8*bar,.58,fade);
+    metalness=.36;
+    roughness=.41;
+  }else if(k>82.5&&k<83.5){
     float count=tag.y<10.?1.:tag.y<100.?2.:tag.y<1000.?3.:4.;
     vec2 uv=(st-.5)*vec2(4.38,1.73)+vec2(.5*count,.5);
     int code=int(mod(floor(tag.y/pow(10.,max(0.,count-1.-floor(uv.x)))),10.));

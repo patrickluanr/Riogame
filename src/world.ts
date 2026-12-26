@@ -11,7 +11,7 @@ import type {
   PerfContext,
   PerfFlags,
 } from './perf'
-import { ipanemaWalk } from './showroom'
+import { ipanemaWalk, portariaWalk } from './showroom'
 import { daylight, rioMoon, rioSun } from './solar'
 import { pitch, stadium } from './maracana'
 import { maxCourts } from './espacos'
@@ -922,6 +922,8 @@ export class World {
       await this.pilot.ground.enter('boat')
     }
     else if (start === 'flight' || start === 'helicopter') await this.pilot.ground.enter(start)
+    else if (start === 'portaria')
+      await this.pilot.ground.enter('walk', { ...this.pilot.view, ...portariaWalk }, portariaWalk.yaw, -.095)
     else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
     else if (start === 'maracana')

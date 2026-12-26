@@ -122,7 +122,7 @@ type Point = (u: number, out: number, h: number) => XYZ
 export function frontage(
   b: Batch, pt: Point, box: Box, panel: Panel, screen: Panel,
   profile: number, width: number, floor: number, roof: number, door: number, seed: number,
-  shop: boolean, historic: boolean, slab: boolean, balcony: boolean, near: boolean, address?: number,
+  shop: boolean, historic: boolean, slab: boolean, balcony: boolean, near: boolean, address?: number, enclosed = false,
 ) {
   const cream = 0xede7d6, aluminium = 0x879297, bronze = 0x685747
   const copa = profile === 14
@@ -132,7 +132,7 @@ export function frontage(
   const sill = door + 1.55
   const end = width * 0.5 - 0.385
   const trim = [0x475b58, 0x554742, 0x334654, 0x364443][seed % 4]
-  if (near && width > 4.25 && !shop) {
+  if (!enclosed && near && width > 4.25 && !shop) {
     const u = side * Math.min(end, 1.565)
     // Cast call panel with speaker, key pad and illuminated access button.
     box(u, 0.277, sill - 0.09, 0.174, 0.353, 0.096, trim, 3)
@@ -183,7 +183,7 @@ export function frontage(
     return
   }
   if (copa || garden || barra) {
-    if (!shop && width > 6.1 && roof > door + 4) {
+    if (!enclosed && !shop && width > 6.1 && roof > door + 4) {
       // Recessed apartment lobby sides, grille doors and polished stone plinths.
       const stone = copa ? 0x756861 : barra ? 0xb8b9b2 : 0x6d7065
       for (const k of [-1, 1]) {
@@ -223,7 +223,7 @@ export function frontage(
     }
     return
   }
-  if (!shop && roof < 11.6 && (profile === 0 || profile === 5 || profile === 6 || profile === 11)) {
+  if (!enclosed && !shop && roof < 11.6 && (profile === 0 || profile === 5 || profile === 6 || profile === 11)) {
     // North and West Zone garages: sloped tiled eaves and ceramic gate piers.
     const h = door + 2.69
     if (h > roof - 0.27) return
@@ -237,6 +237,96 @@ export function frontage(
       b.quad(pt(half, 0.85, h - 0.174), pt(-half, 0.85, h - 0.174),
         pt(-half, 0.01, h), pt(half, 0.01, h), 0xb2643e, 52, half * 2, 0.86)
       box(0, 0.84, h - 0.21, half * 2, 0.085, 0.126, bronze, 5)
+    }
+  }
+}
+
+// Model the enclosure within the checked facade projection. The measured
+// building line remains the collision boundary. All widths are in metres.
+export function portaria(box: Box, panel: Panel, screen: Panel, width: number, door: number,
+  height: number, profile: number, seed: number, near: boolean, address?: number) {
+  const modern = profile === 4 || profile === 15
+  const classic = profile === 14 || profile === 3
+  const frame = (modern ? [0x383739, 0x494744, 0x927054, 0x303c41]
+    : classic ? [0x796048, 0xb29a66, 0x40494a, 0x71604c]
+    : [0xe1e0d7, 0x316056, 0x394141, 0x797d75])[seed % 4]
+  const stone = [0xd2c8b6, 0xbdb6a4, 0x867972, 0x646662, 0xe8e4ce][Math.floor(seed / 7) % 5]
+  const dark = 0x25292a
+  const side = seed & 32 ? 1 : -1
+  const h = Math.min(2.55, height - .16)
+  const half = width / 2
+  const garage = width > 7.35 && seed % (classic ? 3 : 5) !== 0
+  const drive = garage ? Math.min(width * .44, modern ? 5.12 : 4.22) : 0
+  const end = half - .19
+  const lobby = end - (garage ? drive + .24 : 0)
+  const gate = lobby - 1.3
+  const booth = Math.min(1.84, (gate + end) * .43)
+  const start = gate - booth - .32
+  const pattern = modern && (seed & 128) ? 2 : (seed >> 4) % 2
+  const pier = (u: number) => {
+    box(side * u, .161, door + height / 2, .214, height, .346, stone, 23)
+    box(side * u, .178, door + .126, .248, .273, .368, dark, 23)
+  }
+  // Shadowed pilotis behind the gates, stone lintel and entrance canopy.
+  box(0, .033, door + height / 2, width, height, .078, stone, 23)
+  box(0, .091, door + h / 2, width - .28, h, .065, dark, 3)
+  box(0, .212, door + height, width + .08, .207, .493, stone, 23)
+  box(side * (gate + .62), .42, door + h + .065, garage ? 1.91 : 1.68, .128, .89, frame, 3)
+  box(side * (gate + .62), .61, door + h - .013, .61, .03, .18, 0xffebbe, 4)
+  pier(-end)
+  pier(end)
+  if (garage) {
+    const mid = side * (end - drive / 2)
+    if (seed & 8) panel(mid, .211, door + h / 2, drive - .17, h, frame, 45, seed % 3)
+    else {
+      screen(mid, .242, door + h / 2, drive - .17, h, frame, 86, pattern)
+      box(mid, .253, door + h / 2, .064, h, .069, frame, 3)
+      for (const y of [.13, h - .14]) box(mid, .243, door + y, drive - .17, .09, .06, frame, 3)
+    }
+    pier(lobby + .12)
+    box(side * (lobby + .12), .37, door + 2.21, .14, .095, .087, 0xca5427, 3)
+  }
+  // Separate locked pedestrian gate and a porter window with a deep sill.
+  pier(gate)
+  const entry = side * (gate + .65)
+  screen(entry, .254, door + h / 2, 1.08, h, frame, 86, pattern)
+  for (const y of [.16, 1.05, h - .09]) box(entry, .26, door + y, 1.09, .072, .068, frame, 3)
+  box(entry - side * .39, .319, door + 1.11, .036, .48, .063, 0xc7bfae, 3)
+  const center = side * (gate - .16 - booth / 2)
+  box(center, .166, door + .481, booth, .989, .326, stone, classic ? 38 : 23)
+  box(center, .183, door + 1.52, booth, 1.105, .187, frame, 3)
+  panel(center, .283, door + 1.52, booth - .128, .972, 0x384746, 87, seed % 3)
+  box(center, .313, door + 1.52, .048, .997, .067, frame, 3)
+  box(center, .29, door + .993, booth + .075, .076, .29, dark, 23)
+  box(center, .167, door + (height + 2.08) / 2, booth, height - 2.08, .31, stone, 23)
+  if (near) {
+    const u = side * gate
+    box(u, .362, door + 1.38, .164, .323, .065, dark, 3)
+    panel(u, .397, door + 1.44, .112, .076, 0x939699, 3)
+    panel(u, .398, door + 1.31, .051, .043, 0x92c785, 4)
+    const sign = Math.min(.853, booth - .06)
+    box(center, .348, door + 2.235, sign + .032, .211, .062, 0x9b8765, 3)
+    panel(center, .383, door + 2.235, sign, .183, 0x2b302e, 88)
+    if (address) panel(center, .341, door + .739, .495, .201, 0x203345, 83, address)
+  }
+  // Narrow planting bed and ironwork behind the low perimeter wall.
+  const run = start + end - .11
+  const mid = side * (start - run / 2)
+  const base = modern ? .49 : .79
+  box(mid, .161, door + base / 2, run, base, .374, stone, classic ? 38 : 23)
+  box(mid, .182, door + base, run, .07, .412, frame, 23)
+  screen(mid, .296, door + (base + h) / 2, run, h - base, frame, 86, pattern)
+  box(mid, .294, door + h, run, .067, .08, frame, 3)
+  const count = Math.ceil(run / 2.33)
+  for (let j = 0; j < count; j++) {
+    const x = mid + (j - count / 2) * run / count
+    box(x, .294, door + (h + base) / 2, .063, h - base, .086, frame, 3)
+    if (near && run > 1.2) {
+      for (let k = 0; k < 5; k++) {
+        const rise = .22 + .085 * ((j * 3 + k + seed) % 5)
+        box(x + (k + .5) * run / count / 5, .18, door + base + rise / 2,
+          run / count * .206, rise, .107, [0x375431, 0x627744, 0x4d6738][(seed + k) % 3], 5)
+      }
     }
   }
 }

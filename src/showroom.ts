@@ -292,4 +292,5 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
 #endif
 `
 // Clear section of sidewalk opposite a display window on Rua Vinícius de Moraes.
+export const portariaWalk = { x: 24205, z: 7021, yaw: -1.51 }
 export const ipanemaWalk = { x: 24206.75, z: 6993.11, yaw: -1.733 }
