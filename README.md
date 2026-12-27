@@ -2,6 +2,16 @@
 
 A browser-based street driving and walking game set in geographically registered Rio de Janeiro. The scene uses Three.js and WebGL 2. Terrain tiles, building geometry, map layers, names, materials and fonts are bundled in the project. Running the app uses no remote tile service, API token or account.
 
+## City map and GPS
+
+Tap the minimap or press **N**. Pan by dragging, zoom with pinch, wheel or
++/−, then tap a point or choose a search result. **Resume** keeps the route
+and remaining distance on the minimap. **◎** centers on you, **↔** fits the
+route or city, and **Clear** removes the destination. The pause menu still
+offers Fast Travel. Driving respects mapped one-way streets. Walking can
+use paths. The dashed final stretch indicates the gap from the road to the
+pin. GPS uses the game map and is unsuitable for real-world navigation.
+
 ## AI-agent quickstart (read this first)
 
 You are in a Three.js/WebGL 2 browser game of geographically registered

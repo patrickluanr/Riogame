@@ -67,6 +67,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
 - Entry/UI/API: `src/main.ts` boot (lazy-loads UI/API chunks in parallel
   with world construction), `src/ui.ts` HUD/menus, `src/game.ts`
   public `window.rio` API, `src/style.css`, `index.html`.
+- City map and routing use `src/cityMap.ts`, `src/gps.ts` and `src/gps.worker.ts`.
 - Orchestration: `src/world.ts` renderer/frame loop/passes/shared uniforms,
   `src/city.ts` tile streaming, `src/navigation.ts` camera/pilot,
   `src/ground.ts` player walk/drive state.

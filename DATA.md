@@ -104,3 +104,9 @@ No photographs are distributed. Secondary structures, stairs, gardens,
 roof equipment, armaments, water features and architectural ornament are
 approximate reconstructions. The models cover exteriors and selected
 adjacent grounds. Nearby blocks and streets retain the city data.
+
+The GPS graph in `public/data/gps.bin` derives from the same OpenStreetMap
+road tiles via BBBike and OpenFreeMap, © OpenStreetMap contributors under
+the [ODbL](https://www.openstreetmap.org/copyright). District labels in
+`public/data/bairros.json` use IPP Limites de Bairros. The routes are for
+gameplay and omit live closures and turn restrictions.

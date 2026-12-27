@@ -387,3 +387,8 @@ Solar elevation, viewing direction, haze, cloud cover and warmth control
 scattering. At night, under shelter, in dense overcast or with shadows
 or SSAO disabled the pass only extracts highlights. There is no new
 shadow render or full-size texture.
+
+The lens blend uses a 0.094 highlight gain. Near the sun, nine additional
+quarter-resolution depth taps sample toward its projected disc. Open sky
+between occluders creates radial shafts. The field fades at the viewport
+boundary and shares the volumetric light colour and foreground depth limits.

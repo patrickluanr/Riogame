@@ -22,6 +22,12 @@ with sync_playwright() as p:
         assert page.evaluate("rio.player.mode") == "drive"
         assert not page.locator("#fly,#orbit").count()
         page.locator("#mini").click()
+        page.locator("#atlas input").fill("Museu do Amanhã")
+        page.locator(".atlasSearch button").first.click()
+        page.wait_for_function("document.querySelector('.atlasBar span').textContent.startsWith('Drive ·')")
+        page.locator(".atlasBar button").last.click()
+        page.locator("#gpsDistance").wait_for()
+        page.locator("#pause").click()
         page.locator("#find").fill("Habib")
         page.locator("#places button").first.wait_for()
         assert "Habib" in page.locator("#places button").first.inner_text()
