@@ -93,6 +93,41 @@ function wheel(side: number, hero: boolean, utility: boolean) {
   return w.geo()
 }
 
+// The loft duplicates vertices for each panel. Blend across matching
+// seams, preserving the hard edges at trim, panel folds and wheel arches.
+// Mirrored halves have opposite winding, so align each contribution first.
+function lacquerNormals(g: T.BufferGeometry) {
+  g.computeVertexNormals()
+  const xyz = g.getAttribute('position'), fx = g.getAttribute('fx')
+  const normals = g.getAttribute('normal')
+  const seams = new Map<string, number[]>()
+  for (let i = 0; i < xyz.count; i++) {
+    const k = fx.getX(i)
+    if (k !== 1 && k !== 2) continue
+    const key = [k, xyz.getX(i), xyz.getY(i), xyz.getZ(i)].join('/')
+    const indices = seams.get(key)
+    if (indices) indices.push(i)
+    else seams.set(key, [i])
+  }
+  const sample = new T.Vector3(), sum = new T.Vector3(), reference = new T.Vector3()
+  const original = normals.clone()
+  for (const indices of seams.values()) {
+    if (indices.length < 2) continue
+    for (const i of indices) {
+      reference.fromBufferAttribute(original, i)
+      sum.copy(reference)
+      for (const j of indices) {
+        if (j === i) continue
+        sample.fromBufferAttribute(original, j)
+        const alignment = sample.dot(reference)
+        if (Math.abs(alignment) > .86) sum.addScaledVector(sample, alignment > 0 ? 1 : -1)
+      }
+      sum.normalize()
+      normals.setXYZ(i, sum.x, sum.y, sum.z)
+    }
+  }
+}
+
 /** Longitudinal loft of an original fastback, compact, crossover, sedan and panel van.
  * The outside of the body, window surrounds and inner wheel wells share seam vertices.
  * Forward is local -Z and the physical wheelbase is 2.856 m.
@@ -569,7 +604,17 @@ export function coupe(body: number, material: T.Material, hero = false, variant 
     }
     for (let i = -3; i <= 3; i++) shell.box(i * 0.133, 0.219, 2.078, 0.022, 0.12, 0.324, black, 0, 0, -0.117)
   }
-  group.add(new T.Mesh(shell.geo(), material))
+  const panels = shell.geo()
+  let finish = material
+  if (hero && material instanceof T.ShaderMaterial) {
+    lacquerNormals(panels)
+    finish = new T.ShaderMaterial({
+      defines: { ...material.defines, COUPE: 1 },
+      vertexShader: material.vertexShader, fragmentShader: material.fragmentShader,
+      uniforms: material.uniforms, side: material.side,
+    })
+  }
+  group.add(new T.Mesh(panels, finish))
   const wheels: T.Mesh[] = []
   for (const z of axles)
     for (const side of [-1, 1]) {
@@ -584,7 +629,9 @@ export function coupe(body: number, material: T.Material, hero = false, variant 
 export class Parking {
   templates: T.BufferGeometry[] = []
   parked: { matrix: T.Matrix4; tint: T.Color }[][] = []
-  constructor(public material: T.Material) {
+  material: T.Material
+  constructor(material: T.Material) {
+    this.material = material
     for (let i = 0; i < 5; i++) {
       const parts = coupe(0xffffff, material, false, i).group
       parts.updateMatrixWorld()

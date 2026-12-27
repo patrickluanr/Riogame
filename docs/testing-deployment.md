@@ -32,13 +32,13 @@ no network.
 | `tests/pracas.mjs` | OSM point and outline integrity, pool clearances, newsstand orientation, street furniture bounds and slope rejection. |
 | `tests/typology.mjs` | Parcel style packing, record offsets and form eligibility by area and height. |
 | `tests/outdoors.mjs` | Maracanã pitch/stadium axes, Ipanema courts/shopfront start, cycle docks/gyms/speed signs, metro entrances/palms. |
-| `tests/resolution.mjs` | Fixed-1× policy: default render/output = 1 across DPR/touch/size/cadence; explicit override sets both equally; invalid overrides fall back to 1. |
+| `tests/resolution.mjs` | Automatic pixel density, manual scales and fixed render/output ratios. |
 | `tests/attractors.mjs` | Attractor registry, activity curves, density field. |
 | `tests/barks.mjs` | Deterministic bark selection + greet/insult reactions, plus pure audio-parameter mappings (ambient levels, footsteps, horn, voice-cap planning). |
 | `tests/settings.mjs` | Settings/save parse, merge, migration, storage failure. |
 | `tests/walkGraph.mjs` | Sidewalk graph build, routing, crossing signal/gap logic. |
 | `tests/pedestrians.mjs` | Live pedestrian crossing recovery, overlap separation, step height, adult-only spawning and seeded wardrobe/LOD regressions. |
-| `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling, fixed-1× resolution defaults/override. |
+| `tests/perf.mjs` | `?perf` flag parsing, frame-stat percentiles/hitches, long-task entry-type choice, GPU timer queue cap/disjoint handling, display scale selection and overrides. |
 | `tests/basepath.mjs` | Subpath-hosting invariant: no root-absolute `/data/` or `/materials/` literals in `src/`; asset resolver + Pages build wiring. |
 | `tests/breakables.mjs` | Pure breakable-prop math (`src/breakableMath.ts`): specs, scrape/bend/break thresholds, graze immunity, prior-damage weakening, fall curve, spark/debris parameters. |
 | `tests/urban.mjs` | Contextual building tiles decode in height order (winding/holes/material IDs), parcel replacements, rotated-body collision, bridge profile breaks, sidewalk/control records, PARE traffic, instance-culling upload stability, pitched roofs. |
@@ -289,7 +289,7 @@ together, or leave both out. Do not simply delete `sw.js` from the
 deploy — a 404 on the update check leaves the old worker in control
 indefinitely.
 
-## Textures (KTX2), fixed-1× presentation, perf params
+## Textures (KTX2), matched presentation, perf params
 
 Static textures (all of `public/materials/` plus `public/data/city.webp`
 and `surrounds.webp`) ship KTX2/Basis variants beside the originals,
@@ -310,17 +310,12 @@ WebP after 8 s so a hung transcoder cannot stall init). Re-run the script
 after replacing a source texture; a stale `.ktx2` is a visual bug, a
 missing one is only a memory regression.
 
-Presentation: the scene renders into a retained MSAA target at fixed
-1× — one render and canvas pixel per CSS pixel, regardless of DPR,
-touch, window size or frame cadence; no dynamic scaling, no megapixel
-cap — and is presented with a 1:1 blit. The FSR 1 EASU+RCAS code
-(`src/fsr.ts`) remains, but render/output ratios are always equal under
-this policy, so no upscale/sharpening runs and the EASU target is not
-retained; `?fsr=0` is accepted and takes the same blit path. The
-retained target replaces `preserveDrawingBuffer` for water-only frames.
-A/B override: `?resolution=<0.5–2>` pins render and canvas to that
-ratio (`?ratio=` alias; `?resolution=` wins if both are present;
-`full` = 2×, not device DPR; invalid/out-of-range → 1×).
+The retained scene and canvas use the same pixel scale. Auto uses
+the display ratio clamped to 1–2× with High effects, and 1× otherwise.
+Test changing scale while paused and resuming. Check the scene, canvas
+and depth sizes after rotating the device. No frame-time adaptation runs.
+A valid `?resolution=<0.5–2>` or `?ratio=` overrides the menu choice.
+The first takes priority and `full` selects 2×.
 
 Data/boot performance: `src/data.ts` de-duplicates in-flight
 `read()`/`fetchJson()` bodies and keeps a 24 MiB in-memory LRU
@@ -351,15 +346,14 @@ measuring individual passes on a real device (they ride along with
 
 ## Graphics verification
 
-In Pause → Graphics, Quality preserves the pre-effects 4× MSAA and
-capture sizes (subject to GPU support); Balanced uses 2× MSAA and
+In Pause → Graphics, Quality uses up to 4× MSAA, moving sun
+shadows, screen-space reflections and bounce. Balanced uses 2× MSAA and
 smaller, less frequent capture passes. Performance disables MSAA and
 skips sun-shadow, planar ocean and wet-road captures. It does not change
-world data, weather shading, the fallback sky in water, or 1× CSS
-resolution. If captures are re-enabled, cold passes regenerate before
+world data, weather shading, or the fallback sky in water. If captures are re-enabled, cold passes regenerate before
 their textures can be sampled.
 
-At fixed 1×, the scene target is presented directly. Old effects
+The final composite uses the selected render scale. Old effects
 preferences don't affect the image; saved anti-aliasing, shadows and
 reflections still migrate. The `?perf=1` export includes actual capture
 sizes and scene-target MSAA. Use a hardware phone before making
@@ -373,10 +367,10 @@ frame-rate claims; software Chromium verifies functionality only.
 | Building height bands | 0 / 8 / 15 / 32 m thresholds | blocks worker, City goals |
 | Concurrent worker requests | buildings 2, terrain 3, street masks 2, paving 1 | City / Avenue |
 | Worker tile caches | buildings ~42, terrain 20, paving elevations 16 | workers |
-| Shadow map | 2048² (1536² narrow screens), radius 240–6600 m | World |
-| Reflection targets | water 768×448→≤900×650; wet ≤640 px wide | World |
+| Shadow map | High 4096×3072 atlas (2048² fallback) or Medium 1024², city radius 240–6600 m | World |
+| Reflection targets | High water ≤1600×1024 and wet ≤1280 px long edge | World |
 | Reflection cadence | water 650 ms coastal / 5.5 s inland; wet ~85 ms moving | World |
-| Render resolution | fixed 1× render + canvas per CSS pixel; override `?resolution=<0.5–2>`/`full`=2 (invalid → 1), render = output, 1:1 blit | `src/resolution.ts` / `src/fsr.ts` |
+| Render resolution | Auto or manual render scale, equal scene and canvas sizes | `src/resolution.ts` / `src/fsr.ts` |
 | In-memory data cache | 24 MiB LRU, 4 MiB/item, in-flight de-duplication; `asset()` memo cleared at 1,024 entries | `src/data.ts` |
 | Colour-tile loads | max 2 concurrent (staggers texture uploads); GPU disposal drained in ~2 ms slices | `src/city.ts` |
 | Camera | fov 49 (62 portrait), near 1, far 145000 | World |

@@ -137,7 +137,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `helicopter.ts` | Batched helicopter airframe and independently animated rotors. |
 | `flight.ts` | Helicopter hover, vertical landing and cyclic controls, Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
-| `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but fixed-1× policy keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
+| `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but display scaling keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
 | `frontages.ts` | OSM address and site index, driveway cuts, work fences and neighborhood-specific facade geometry. |
 | `furniture.ts` | Street furniture geometry builders: lamps, benches, bins, parasols, kiosks, planters. |
 | `game.ts` | Public integration API (`window.rio`): proj4 conversions, enter/surface/blocked/lanes/tick. Lazy chunk, loaded in parallel with world boot. |
@@ -165,7 +165,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `relief.ts` | Terrain meshing from elevation grids (Delatin adaptive triangulation, normals). |
 | `relief.worker.ts` | Terrain worker: decodes/caches elevation tiles, returns fine mesh + heights. |
 | `captures.ts` | Schedules cached shadow, water and wet-street targets, including invalidation, deadlines and staggered refresh. |
-| `resolution.ts` | Fixed-1× resolution policy: render = output = 1 px/CSS px regardless of DPR/touch/size/cadence; explicit `?resolution=`/`?ratio=` override (0.5–2, `full` = 2) sets both equally, invalid values fall back to 1. |
+| `resolution.ts` | Fixed ratio per view, selected by Auto, manual scale or a URL override. |
 | `roadbed.ts` | Road-fitted elevation grid: resamples DEM along street axes, welds junctions. |
 | `roads.ts` | Route data model/loading, seeded `rng`, integer `nodeKey`, curve softening, lane geometry. |
 | `roof.ts` | Hip-roof eligibility/geometry decision for simple near-rectangular surveyed houses (decimetre integers). |
@@ -213,13 +213,11 @@ World owns a render-on-demand loop (`renderer.setAnimationLoop(draw)`):
   nor `preserveDrawingBuffer` (both `false` in `src/world.ts`); MSAA lives
   on the retained target, and presentation is a 1:1 blit to the canvas.
 - Paused with at least one frame drawn: the loop returns early.
-- Resolution is fixed 1× (one render and canvas pixel per CSS pixel);
-  DPR, touch, window area and frame cadence never change it, and a
-  DPR-only change with unchanged CSS size does not reallocate buffers.
-  The explicit `?resolution=<0.5–2>` override (`?ratio=` alias,
-  `?resolution=` wins, `full` = 2, invalid → 1) sets render and output
-  to the same ratio, so present stays a blit at every setting and FSR
-  EASU+RCAS never runs under the current policy.
+- Render scale defaults to Auto. High effects use the display ratio
+  clamped to 1–2×. Other presets use 1×. Manual 1×, 1.25×, 1.5×
+  and 2× choices persist independently. A valid `?resolution=` or
+  `?ratio=` takes priority. Frame rate never changes scale.
+  Scene and output buffers share the same ratio.
 
 `src/captures.ts` schedules the auxiliary cameras. Empty or reset targets refresh
 together before presentation. Once warm, at most one auxiliary capture runs
@@ -231,11 +229,12 @@ uses wall occlusion and instance packing.
 
 | Pass | Target | When | Notes |
 | --- | --- | --- | --- |
-| Sun shadow | Depth texture 1536²/2048² | Sun above the horizon outside full rain. Movement beyond 15% of the radius or radius change above 30%, streamed edits throttled to 350 ms | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
-| Water reflection | 768×448 (scaled) | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror at Y=0 with the street layer hidden. High includes the 32 m skyline band with distant shading. Uses base terrain beyond 1.9 km and disables grading. |
-| Wet-road reflection | ≤640 px wide | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
+| Sun shadow | 3072² on High, 1024² on Medium | Sun above the horizon outside full rain. Movement beyond 15% of the radius or radius change above 30%, streamed edits throttled to 350 ms | Orthographic, texel-snapped; override depth material; car/traffic/pedestrians/rain excluded; forest excluded at street level. |
+| Moving shadows | 1024² in the same atlas | Each full sunlit High draw on GPUs supporting 4096 textures | 80 m camera neighbourhood with posed pedestrians, vehicles and aircraft. |
+| Water reflection | Up to 1600×1024 | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror at Y=0 with the street layer hidden. High includes the 32 m skyline band with distant shading. Uses base terrain beyond 1.9 km and disables grading. |
+| Wet-road reflection | ≤1280 px long edge | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
 | Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Depth is resolved when SSAO is enabled. |
-| Present | Canvas | Every presented frame | A single presentation triangle applies optional SSAO at 1× before the DOM HUD. |
+| Present | Canvas | Every presented frame | Optional SSAO, diffuse bounce and screen-space reflections share the lens composite before the DOM HUD. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. The sky updates on full redraws with a minimum idle cadence of 8 Hz on hardware renderers.
@@ -320,9 +319,7 @@ selected explicitly (setting and/or device capability, never silently
 mid-frame), and the trade is documented where the knob lives. What stays
 deterministic is world *content* (seeded generation, identical rebuilds);
 adaptive *load* per device is fine and preferable to a fixed-cost scene
-hitching. Resolution remains fixed 1× by policy — tiers trade effects
-and density, not sampling density, unless that policy itself is changed
-deliberately in AGENTS.md.
+hitching. Display scaling changes only with settings or a resize.
 
 Failure degradation (by design — a missing layer must not blank the city):
 

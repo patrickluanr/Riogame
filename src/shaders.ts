@@ -248,7 +248,7 @@ mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dis
   return sky;
 }
 uniform highp sampler2DShadow shadowMapRio;
-uniform highp mat4 sunVP;
+uniform highp mat4 sunVP,actorVP;
 uniform mediump float bias;
 uniform mediump float reflecting;
 mediump vec3 horizon(mediump vec3 dir){
@@ -420,6 +420,12 @@ mediump vec3 aerial(mediump vec3 color){
   glow+=vec3(.087,.066,.036)*(sun4*sun4*sunDot)*day*(1.-weather.x);
   return composite+glow*fog;
 }
+// Four overlapping bilinear comparison footprints, padded at atlas seams.
+mediump float softSun(highp vec3 q){
+  highp vec2 d=vec2(.65/4096.,.65/3072.);
+  return .25*(texture(shadowMapRio,q+vec3(d,0.))+texture(shadowMapRio,q-vec3(d,0.))
+             +texture(shadowMapRio,q+vec3(d.x,-d.y,0.))+texture(shadowMapRio,q+vec3(-d.x,d.y,0.)));
+}
 mediump float occult(highp vec3 pos,mediump vec3 normal){
   if(bias<=0.||reflecting>.5)return 1.;
   // Offset receivers in shadow texels. Perpendicular surfaces need only a
@@ -430,6 +436,18 @@ mediump float occult(highp vec3 pos,mediump vec3 normal){
   highp float edge=max(abs(q.x-.5),abs(q.y-.5));
   if(edge>=.5||q.z<=0.||q.z>=1.)return 1.;
   q.z-=(.026+bias*(.16+.29*slope))/17970.;
+  if(textureSize(shadowMapRio,0).x==4096){
+    q.x*=.75;
+    mediump float lit=mix(softSun(q),1.,smoothstep(.42,.499,edge));
+    highp vec3 m=(actorVP*vec4(pos+vec3(normal)*(.012+.084*slope),1.)).xyz*.5+.5;
+    highp float rim=max(abs(m.x-.5),abs(m.y-.5));
+    if(rim<.496&&m.z>0.&&m.z<1.){
+      m.xy=m.xy*vec2(.25,1./3.)+vec2(.75,0.);
+      m.z-=(.018+.035*slope)/600.;
+      lit=min(lit,mix(softSun(m),1.,smoothstep(.39,.496,rim)));
+    }
+    return lit;
+  }
   // WebGL2 linear comparison filtering interpolates four depth tests.
   return mix(texture(shadowMapRio,q),1.,smoothstep(.42,.5,edge));
 }
@@ -1597,7 +1615,7 @@ void main(){
   color+=vec3(.055,.053,.047)*day*smoothstep(.0,12.,h)*(1.-lightField.a);
   color+=(reflections*day+transmitted)*glassAmount;
   color+=glow*mix(vec3(1.34,.845,.465),vec3(.848,.984,1.122),step(.72,materialSeed));
-  gl_FragColor=vec4(aerial(color),1.);
+  gl_FragColor=vec4(aerial(color),1.-.24*glassAmount);
   #endif
 }`
 export const ocean =

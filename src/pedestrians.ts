@@ -868,6 +868,22 @@ export class Pedestrians {
   group = new T.Group()
   enabled = true
   private styles: T.InstancedMesh[] = []
+  private readonly sunMaterial: T.ShaderMaterial
+
+  withSunCasters(list: T.Object3D[], draw: () => void) {
+    if (!this.group.visible || !this.styles.length) return draw()
+    const original = this.styles[0].material
+    try {
+      for (const mesh of this.styles) {
+        if (!mesh.count) continue
+        mesh.material = this.sunMaterial
+        list.push(mesh)
+      }
+      draw()
+    } finally {
+      for (const mesh of this.styles) mesh.material = original
+    }
+  }
   private styleAttrs: T.InstancedBufferAttribute[][] = []
   private styleStatic: (Walker | undefined)[][] = []
   private hash = new Map<number, Walker[]>()
@@ -1021,6 +1037,12 @@ export class Pedestrians {
   constructor(avenue: Avenue) {
     this.avenue = avenue
     const material = new T.ShaderMaterial({ uniforms: avenue.city.shared, vertexShader, fragmentShader })
+    this.sunMaterial = new T.ShaderMaterial({
+      uniforms: { clock: avenue.city.shared.clock }, vertexShader,
+      fragmentShader: 'void main(){gl_FragColor=vec4(1.);}',
+      side: T.DoubleSide, colorWrite: false,
+    })
+    this.sunMaterial.allowOverride = false
     for (let k = 0; k < 2 * styleCount; k++) {
       const geometry = silhouette(k % styleCount, k >= styleCount)
       const attrs: T.InstancedBufferAttribute[] = []
@@ -1069,6 +1091,8 @@ export class Pedestrians {
           float body=length(vec2(local.x,local.y-clamp(local.y,0.,local.z)));
           float silhouette=1.-smoothstep(max(.01,halfWidth-edge),halfWidth+edge,body);
           float direct=day*(1.-weather.x)*occult(P,vec3(0.,1.,0.));
+          if(bias>0.&&textureSize(shadowMapRio,0).x==4096)
+            direct*=smoothstep(28.,35.,distance(P,cameraPosition));
           gl_FragColor=vec4(.034,.04,.045,max(.46*depth,.385*silhouette*direct));
         }`,
       transparent: true,

@@ -2,7 +2,7 @@ import { maxBays } from './streetMask'
 import { entries, underMuseum } from './landmarkSites'
 import { prepareLandmarks, waterfront } from './landmarkRenderer'
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
-import { RenderResolution } from './resolution'
+import { displayScale, RenderResolution } from './resolution'
 import { FsrPipeline } from './fsr'
 import type {
   CpuSectionTracker,
@@ -83,6 +83,7 @@ export class World {
     leaves: { value: leafMap() },
     showRoads: { value: 1 },
     imagery: { value: 1 },
+    actorVP: { value: new T.Matrix4() },
     sunVP: { value: new T.Matrix4() },
     shadowMapRio: { value: null as T.Texture | null },
     bias: { value: 1 },
@@ -152,6 +153,8 @@ export class World {
   forest = new Forest(this.city)
   pilot: Pilot
 
+  private actorCamera = new T.OrthographicCamera(-40, 40, 40, -40, 1, 601)
+  private actorScene = new T.Scene()
   sunCamera = new T.OrthographicCamera(-3000, 3000, 3000, -3000, 30, 18000)
   bounce = new T.PerspectiveCamera()
   mirror = new T.WebGLRenderTarget(768, 448)
@@ -229,7 +232,8 @@ export class World {
     this.avenueRetryTarget = undefined
     void avenue.refresh(target.x, target.z)
   }
-  private readonly resolution: RenderResolution
+  private readonly scaleOverride?: number
+  private resolution = new RenderResolution()
   // ?perf instrumentation: subsystem ms accumulated per draw, averaged
   // into an overlay twice a second. Off by default; when off, mark()
   // is a single boolean check and no timers run.
@@ -331,7 +335,7 @@ export class World {
       trimmedBuildingTriangles: this.trimmedTriangles,
       distantBuildingPackets: this.distantPackets,
       shadowQuality: this.shadowQuality,
-      shadowSize: this.shadowQuality === 'off' ? 0 : this.shadow.width,
+      shadowSize: this.shadowQuality === 'off' ? 0 : this.shadow.height,
       reflectionQuality: this.reflectionQuality,
       mirrorSize: this.reflectionQuality === 'off' ? [0, 0] : [this.mirror.width, this.mirror.height],
       wetSize: this.reflectionQuality === 'off' ? [0, 0] : [this.wetTarget.width, this.wetTarget.height],
@@ -385,15 +389,14 @@ export class World {
     )
     lines.push(
       `gfx ${this.graphics ? graphicsPreset(this.graphics) : '?'} msaa ${this.fsr.sceneTarget.samples} ` +
-        `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.width} refl ${this.reflectionQuality}`,
+        `shadow ${this.shadowQuality}/${this.shadowQuality === 'off' ? 0 : this.shadow.height} refl ${this.reflectionQuality}`,
     )
     this.perfOverlay.textContent = lines.join('\n')
     this.perf = {}
     this.perfCounts = {}
   }
   private deviceRatio = 0
-  // Scene renders into this pipeline's MSAA target at fixed 1x CSS
-  // resolution (unless ?resolution= overrides it) and is presented to
+  // Scene renders into this pipeline's MSAA target and is presented to
   // the canvas with a 1:1 blit. The retained target replaces
   // preserveDrawingBuffer for water-only frames.
   private fsr: FsrPipeline
@@ -403,6 +406,7 @@ export class World {
     return raw === '0' ? 0 : raw === '2' ? 2 : raw === '4' ? 4 : undefined
   })()
   private graphics: Readonly<GraphicsSettings> | undefined
+  private lastScale = -1
   private shadowQuality: GraphicsQuality = 'high'
   private reflectionQuality: GraphicsQuality = 'high'
   constructor(el: HTMLCanvasElement) {
@@ -439,13 +443,9 @@ export class World {
     const gl = r.getContext()
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
-    const size = innerWidth < 650 ? 1536 : 2048
-    // Only depth is sampled. Keep a minimal renderable R8 colour attachment
-    // for Three's framebuffer, with writes disabled during caster draws.
-    this.shadow = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
-    this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
-    this.shadow.depthTexture.compareFunction = T.LessEqualCompare
-    this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = T.LinearFilter
+    this.shadow = this.makeShadow(this.shadowWidth())
+    this.actorScene.matrixWorldAutoUpdate = false
+    this.actorScene.overrideMaterial = this.shadowMat
     void this.loadShore()
     const skyMat = new T.ShaderMaterial({
       uniforms: this.uniforms,
@@ -515,15 +515,13 @@ export class World {
     // ?ratio= is the perf A/B spelling of ?resolution= (same fixed
     // render-ratio override); a valid ?resolution= wins, an invalid
     // one (banana, empty, out of range) falls back to ?ratio= instead
-    // of silently pinning 1x, and no valid override means fixed 1x.
+    // of silently overriding the resolution settings.
     const parseRatio = (raw: string | null) => {
       if (raw === 'full') return 2
       const value = raw === null || raw.trim() === '' ? NaN : Number(raw)
       return value >= 0.5 && value <= 2 ? value : undefined
     }
-    this.resolution = new RenderResolution(
-      parseRatio(params.get('resolution')) ?? parseRatio(params.get('ratio')),
-    )
+    this.scaleOverride = parseRatio(params.get('resolution')) ?? parseRatio(params.get('ratio'))
     const climate = params.get('weather'),
       time = params.get('time')
     if (climate && Object.hasOwn(climates, climate)) this.setWeather(climate as Weather)
@@ -644,13 +642,8 @@ export class World {
     const w = el.clientWidth || innerWidth,
       h = el.clientHeight || innerHeight
     if (!w || !h) return
-    // DPR is not an input to fixed-1x rendering. A DPR-only change
-    // (browser zoom, moving between displays) must not reallocate the
-    // canvas/scene targets or force a redraw when CSS size is unchanged.
-    if (!force && w === this.viewWidth && h === this.viewHeight) {
-      this.deviceRatio = window.devicePixelRatio
+    if (!force && w === this.viewWidth && h === this.viewHeight && this.deviceRatio === window.devicePixelRatio)
       return
-    }
     this.viewWidth = w
     this.viewHeight = h
     const fov = w / h < 0.86 ? 62 : 49,
@@ -661,10 +654,7 @@ export class World {
       this.camera.updateProjectionMatrix()
     }
     this.deviceRatio = window.devicePixelRatio
-    // Retained API call documents the boundary; fixed 1x ignores DPR,
-    // touch, software rendering, and CSS area by design.
-    this.resolution.configure(this.deviceRatio, matchMedia('(pointer: coarse)').matches, this.slow, w, h)
-    this.resizeMainBuffer()
+    this.configureResolution()
     this.resizeShadow()
     this.resizeReflections(w, h)
     this.dirty = this.redraw = true
@@ -672,10 +662,10 @@ export class World {
 
   private resizeReflections(w: number, h: number) {
     const refl = this.reflectionQuality
-    const wetCap = refl === 'medium' ? 384 : 640
+    const wetCap = refl === 'medium' ? 384 : 1280
     const wetScale = Math.min(1, wetCap / Math.max(w, h))
-    const mirrorCapW = refl === 'medium' ? 512 : 900
-    const mirrorCapH = refl === 'medium' ? 360 : 650
+    const mirrorCapW = refl === 'medium' ? 512 : 1600
+    const mirrorCapH = refl === 'medium' ? 360 : 1024
     const wetW = refl === 'off' ? 2 : Math.max(2, Math.round(w * wetScale))
     const wetH = refl === 'off' ? 2 : Math.max(2, Math.round(h * wetScale))
     const mirrorW = refl === 'off' ? 2 : Math.max(2, Math.min(mirrorCapW, w))
@@ -691,9 +681,19 @@ export class World {
     this.captures.invalidate(Mirror | Wet)
   }
 
+  private configureResolution() {
+    const { graphics, renderScale } = this.settings.settings
+    const quality = graphics.ssao === 'high' || graphics.reflectionQuality === 'high' || graphics.shadowQuality === 'high'
+    const requested = this.scaleOverride ?? displayScale(this.deviceRatio, quality, renderScale)
+    const maxSize = this.renderer.capabilities.maxTextureSize
+    const ratio = Math.min(requested, maxSize / Math.max(this.viewWidth, this.viewHeight))
+    this.resolution = new RenderResolution(ratio)
+    this.resizeMainBuffer()
+  }
+
   private mainBufferKey = ''
   private resizeMainBuffer() {
-    // Render and output ratios are identical (1 by default), so scene
+    // Render and output ratios are identical, so scene
     // target and canvas have the same pixel size and present is a blit.
     // Guard the whole operation: setDrawingBufferSize can clear/realloc
     // the default framebuffer even when called with unchanged values.
@@ -726,10 +726,15 @@ export class World {
   // rendered frame, coalescing settings edits into a single allocation.
   private applyGraphics(g: Readonly<GraphicsSettings>) {
     const prev = this.graphics
-    if (g === prev) return
+    const scale = this.settings.settings.renderScale
+    const scaleChanged = scale !== this.lastScale
+    if (g === prev && !scaleChanged) return
+    this.lastScale = scale
     this.graphics = g
-    if (prev && g.msaa === prev.msaa && g.shadowQuality === prev.shadowQuality &&
+    if (!scaleChanged && prev && g.msaa === prev.msaa && g.ssao === prev.ssao && g.shadowQuality === prev.shadowQuality &&
       g.reflectionQuality === prev.reflectionQuality) return
+    this.configureResolution()
+    this.fsr.screenReflections = g.reflectionQuality === 'high'
     this.uniforms.streetReflections.value = g.reflectionQuality === 'high' ? 1 : 0
     this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa), g.ssao)
     if (g.shadowQuality !== this.shadowQuality) {
@@ -743,15 +748,29 @@ export class World {
     this.dirty = this.redraw = true
   }
 
+  private shadowWidth() {
+    if (this.shadowQuality === 'off') return 2
+    if (this.shadowQuality === 'medium') return 1024
+    return this.renderer.capabilities.maxTextureSize >= 4096 ? 4096 : 2048
+  }
+
+  // Share one hardware comparison sampler between cached scenery and the
+  // live street. The left square always contains the static projection.
+  private makeShadow(width: number) {
+    const size = width === 4096 ? 3072 : width
+    const atlas = new T.WebGLRenderTarget(width, size, { format: T.RedFormat })
+    atlas.depthTexture = new T.DepthTexture(width, size, T.UnsignedIntType)
+    atlas.depthTexture.compareFunction = T.LessEqualCompare
+    atlas.depthTexture.minFilter = atlas.depthTexture.magFilter = T.LinearFilter
+    atlas.viewport.set(0, 0, size, size)
+    return atlas
+  }
+
   private resizeShadow() {
-    const narrow = (this.viewWidth || innerWidth) < 650
-    const size = this.shadowQuality === 'off' ? 2 : this.shadowQuality === 'medium' ? 1024 : narrow ? 1536 : 2048
+    const size = this.shadowWidth()
     if (this.shadow.width === size) return
     const old = this.shadow
-    this.shadow = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
-    this.shadow.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
-    this.shadow.depthTexture.compareFunction = T.LessEqualCompare
-    this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = T.LinearFilter
+    this.shadow = this.makeShadow(size)
     this.uniforms.shadowMapRio.value = null
     this.uniforms.bias.value = 0
     old.dispose()
@@ -955,6 +974,44 @@ export class World {
       if (attempt === 0) setTimeout(() => this.loadLater(name, load, 1), 10000)
     })
   }
+  private renderActors() {
+    this.updateMatrices()
+    const { actorScene: scene, actorCamera: s, shadow: atlas, pedestrians, renderer } = this
+    const { car, avenue: { traffic }, flight, boat } = this.pilot.ground
+    const center = this.camera.position
+    s.position.copy(center).addScaledVector(this.uniforms.sunDir.value, 300)
+    s.up.set(0, 0, -1)
+    s.lookAt(center)
+    s.updateMatrixWorld()
+    const size = atlas.width - atlas.height
+    const texel = (2 * s.right) / size
+    const view = s.matrixWorldInverse.elements
+    s.translateX(view[12] - Math.round(view[12] / texel) * texel)
+    s.translateY(view[13] - Math.round(view[13] / texel) * texel)
+    s.updateMatrixWorld()
+    this.uniforms.actorVP.value.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse)
+
+    // Borrow world transforms for a single draw without reparenting. Omit
+    // transparent contact decals and keep the animated pedestrian vertex pose.
+    const list = scene.children
+    list.push(car.group)
+    if (flight.model?.plane.visible) list.push(flight.model.plane)
+    if (boat.mesh?.visible) list.push(boat.mesh)
+    if (traffic.root.visible) for (const m of traffic.sunCasters) if (m.count) list.push(m)
+    atlas.viewport.set(atlas.height, 0, size, size)
+    atlas.scissor.copy(atlas.viewport)
+    atlas.scissorTest = true
+    try {
+      renderer.setRenderTarget(atlas)
+      pedestrians.withSunCasters(list, () => renderer.render(scene, s))
+      this.recordPass('shadow')
+    } finally {
+      list.length = 0
+      atlas.scissorTest = false
+      atlas.viewport.set(0, 0, atlas.height, atlas.height)
+    }
+  }
+
   private renderShadow() {
     this.instances.restore()
     this.updateMatrices()
@@ -971,13 +1028,13 @@ export class World {
     s.updateMatrixWorld()
     // Snap the shadow projection to whole texels so stone and railing shadows
     // do not crawl as the 480 metre window moves down the street.
-    const texel = (radius * 2) / this.shadow.width
+    const texel = (radius * 2) / this.shadow.height
     const anchor = new T.Vector3().applyMatrix4(s.matrixWorldInverse)
     s.translateX(anchor.x - Math.round(anchor.x / texel) * texel)
     s.translateY(anchor.y - Math.round(anchor.y / texel) * texel)
     s.updateMatrixWorld()
     this.uniforms.sunVP.value.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse)
-    this.uniforms.bias.value = Math.min((radius * 2) / this.shadow.width, 5.5)
+    this.uniforms.bias.value = Math.min((radius * 2) / this.shadow.height, 5.5)
     this.sky.visible = this.sea.visible = false
     // The moving coupe uses a contact shadow evaluated every frame on the
     // road. Keep it out of the cached sun pass to prevent a stationary ghost.
@@ -1579,6 +1636,7 @@ export class World {
       this.lastFrame = now
       this.uniforms.clock.value = now * 0.001
       this.sky.position.copy(this.camera.position)
+      if ((change || this.redraw) && sun && this.shadow.width === 4096) this.renderActors()
       this.renderer.setRenderTarget(this.fsr.sceneTarget)
       if (change || this.redraw) {
         const drawStart = this.perfEnabled ? performance.now() : 0

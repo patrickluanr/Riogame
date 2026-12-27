@@ -149,11 +149,12 @@ float scattering(){
   float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
   vec3 p=origin+delta*(.15+.7*jitter);
   float sum=0.;
+  float atlas=textureSize(sunlight,0).x==4096?.75:1.;
   for(int i=0;i<12;i++){
     if(i>=steps)break;
     vec2 edge=abs(p.xy-.5);
     float valid=1.-smoothstep(.41,.495,max(edge.x,edge.y));
-    float lit=texture(sunlight,p);
+    float lit=texture(sunlight,vec3(p.x*atlas,p.yz));
     sum+=valid*lit;
     p+=delta;
   }
@@ -205,12 +206,14 @@ const lensFinish = /* glsl */ `
 uniform sampler2D halo;
 uniform float lensAmount;
 vec4 finishLens(vec3 c,highp vec2 uv){
-  vec3 scatter=texture2D(halo,uv).rgb;
+  // Lens scatter has a bright core and a much broader low-energy skirt.
+  vec3 scatter=textureLod(halo,uv,0.).rgb+.32*textureLod(halo,uv,1.6).rgb
+                                      +.16*textureLod(halo,uv,3.1).rgb;
   // Screen blend preserves detail in bright sources. Desaturate only the
   // brightest reflections and keep optical falloff below 1.6% at corners.
   float l=dot(c,vec3(.213,.715,.072));
   vec3 lit=mix(c,vec3(l),.065*smoothstep(.78,1.,l));
-  lit+=scatter*(1.-lit)*.094;
+  lit+=scatter*(1.-lit)*.087;
   vec2 q=uv-.5;
   float r=dot(q,q);
   lit*=1.-.064*r*r;
@@ -297,8 +300,62 @@ vec3 positionAt(vec2 uv){
   float z=-lens.w/max(.0000001,1.-depth*2.-lens.z);
   return vec3((uv*2.-1.)*lens.xy,1.)*z;
 }
+#if AO_TAPS >= 16
+uniform float ssr;
+vec2 projectRay(vec3 p){return .5+.5*p.xy/(p.z*lens.xy);}
+// In view metres, with positive Z pointing into the picture. Only replace
+// existing environment lighting when the depth buffer confirms a local hit.
+vec3 reflectStreet(vec3 base,vec3 p,vec3 normal,float weight){
+  vec3 ray=reflect(normalize(p),normal);
+  vec3 origin=p+normal*max(.036,.0018*p.z);
+  float advance=.085+.006*p.z;
+  float previous=0.;
+  for(int i=0;i<32;i++){
+    float distanceM=previous+advance;
+    vec3 probe=origin+ray*distanceM;
+    if(probe.z<.15)break;
+    vec2 uv=projectRay(probe);
+    if(any(greaterThan(abs(uv-.5),vec2(.5))))break;
+    float gap=probe.z-positionAt(uv).z;
+    if(gap>=0.){
+      if(i==0||gap>advance+1.2)break;
+      float lo=previous,hi=distanceM;
+      for(int j=0;j<5;j++){
+        float mid=(lo+hi)*.5;
+        vec3 q=origin+ray*mid;
+        if(q.z<positionAt(projectRay(q)).z)lo=mid;
+        else hi=mid;
+      }
+      probe=origin+ray*hi;
+      uv=projectRay(probe);
+      gap=probe.z-positionAt(uv).z;
+      vec2 border=min(uv,1.-uv);
+      float valid=smoothstep(.005,.09,min(border.x,border.y))*
+        (1.-smoothstep(.05,.26+.005*probe.z,gap))*smoothstep(.13,.55,hi)*
+        (1.-smoothstep(12.,28.,hi));
+      vec3 source=texture2D(tScene,uv).rgb;
+      return sqrt(mix(base*base,source*source,weight*valid));
+    }
+    previous=distanceM;
+    if(previous>28.)break;
+    advance*=1.135;
+  }
+  return base;
+}
+// Low-amplitude local contrast on textured surfaces. Reject hard boundaries
+// so poles, railings and the horizon do not pick up a sharpening fringe.
+vec3 textureDetail(vec3 c,vec2 uv,vec2 x,vec2 y){
+  vec3 l=texture2D(tScene,uv-x).rgb,r=texture2D(tScene,uv+x).rgb;
+  vec3 b=texture2D(tScene,uv-y).rgb,t=texture2D(tScene,uv+y).rgb;
+  vec3 lo=min(min(l,r),min(t,b)), hi=max(max(l,r),max(t,b));
+  vec3 detail=c-.25*(l+r+b+t);
+  float range=dot(max(hi,c)-min(lo,c),vec3(.213,.715,.072));
+  return c+clamp(.31*detail,-.023,.023)*(1.-smoothstep(.13,.38,range));
+}
+#endif
 void main(){
-  vec3 color=texture2D(tScene,vUv).rgb;
+  vec4 surface=texture2D(tScene,vUv);
+  vec3 color=surface.rgb;
   vec2 uv=(floor(vUv/pixel)+.5)*pixel;
   vec3 p=positionAt(uv);
   if(p.z>=65.){gl_FragColor=finishAir(color,vUv,length(p));return;}
@@ -318,6 +375,7 @@ void main(){
   // Rotate by the golden angle between pairs, never between frames.
   vec2 axis=vec2(.92387953,.38268343);
   float sum=0.;
+  vec3 bounce=vec3(0.);
   for(int i=0;i<AO_TAPS;i++){
     float f=(float(i/2)+.5)/float(AO_TAPS/2);
     vec2 offset=round(axis*(1.35+span*f*f));
@@ -327,9 +385,30 @@ void main(){
     vec3 delta=positionAt(q)-p;
     float d2=max(dot(delta,delta),.000001);
     float facing=max(0.,(dot(normal,delta)-.004)*inversesqrt(d2)-.095);
-    sum+=facing*max(0.,1.-d2/(radius*radius));
+    float form=facing*max(0.,1.-d2/(radius*radius));
+    sum+=form;
+#if AO_TAPS >= 16
+    if(form>.015){
+      // Gather approximate diffuse radiance in linear light. Reject samples
+      // hidden by an intervening foreground surface along the segment.
+      vec3 mid=p+.5*delta;
+      float clearPath=smoothstep(-.14,-.02,positionAt(projectRay(mid)).z-mid.z);
+      vec3 light=texture2D(tScene,q).rgb;
+      bounce+=light*light*form*clearPath;
+    }
+#endif
   }
   float ao=min(.37,sum*(1.36/float(AO_TAPS)))*(1.-smoothstep(26.,65.,p.z));
+#if AO_TAPS >= 16
+  float fade=1.-smoothstep(28.,65.,p.z);
+  color=max(vec3(0.),mix(color,textureDetail(color,uv,x,y),fade));
+  bounce*=fade*(1.45/float(AO_TAPS));
+  color=sqrt(color*color+bounce*color*(1.-color));
+  // Inverse reflectance travels in unused opaque alpha, so MSAA naturally
+  // reduces the contribution at the edges of windows and vehicle panels.
+  float weight=ssr*(1.-surface.a)*fade;
+  if(weight>.018)color=reflectStreet(color,p,normal,weight);
+#endif
   // Keep luminous shop signs and the sun bright.
   color*=1.-ao*(1.-smoothstep(.66,.96,dot(color,vec3(.213,.715,.072))));
   gl_FragColor=finishAir(color,vUv,length(p));
@@ -358,7 +437,9 @@ export class FsrPipeline {
   private extract: T.ShaderMaterial
   private blur: T.ShaderMaterial
   private ao: 'off' | 'medium' | 'high' = 'off'
+  screenReflections = false
   private aoMat: T.ShaderMaterial
+  private shadedTarget?: T.WebGLRenderTarget
   private samples: number
   // Scene renders here (MSAA, depth retained for water-only frames).
   sceneTarget: T.WebGLRenderTarget
@@ -403,12 +484,14 @@ export class FsrPipeline {
     const lens = { halo: { value: this.glow.texture }, lensAmount: { value: 1 } }
     this.rcasMat = make(rcasShader, {
       ...lens,
+      lensAmount: { value: 1 },
       tScene: { value: null },
       texelSize: { value: new T.Vector2(0.5, 0.5) },
       sharpness: { value: 0.85 },
     })
     this.blitMat = make(blitShader, { ...lens, tScene: { value: null } })
     this.aoMat = make(occlusionShader, {
+      ssr: { value: 0 },
       ...lens,
       tScene: { value: null },
       zScene: { value: null },
@@ -433,6 +516,8 @@ export class FsrPipeline {
       steps: { value: 8 },
     })
     this.volume.defines = { EXTRACT: 1, VOLUME: 1 }
+    this.glow.texture.generateMipmaps = true
+    this.glow.texture.minFilter = T.LinearMipmapLinearFilter
     this.blur = scatter()
     this.mesh = new T.Mesh(geometry, this.blitMat)
     this.mesh.frustumCulled = false
@@ -484,6 +569,8 @@ export class FsrPipeline {
   invalidate() {
     this.bright.dispose()
     this.glow.dispose()
+    this.shadedTarget?.dispose()
+    this.shadedTarget = undefined
     this.sceneTarget.dispose()
     this.easuTarget?.dispose()
     this.easuTarget = undefined // re-created lazily if upscaling resumes
@@ -496,7 +583,7 @@ export class FsrPipeline {
     )
   }
 
-  private renderEasu(renderer: T.WebGLRenderer) {
+  private renderEasu(renderer: T.WebGLRenderer, source: T.Texture) {
     if (!this.easuTarget)
       this.easuTarget = target(
         Math.max(2, this.outputWidth),
@@ -504,7 +591,7 @@ export class FsrPipeline {
         0,
         false,
       )
-    this.easuMat.uniforms.tScene.value = this.sceneTarget.texture
+    this.easuMat.uniforms.tScene.value = source
     ;(this.easuMat.uniforms.inputSize.value as T.Vector2).set(
       this.renderWidth,
       this.renderHeight,
@@ -575,15 +662,26 @@ export class FsrPipeline {
       this.enabled &&
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
-    if (!upscaling && this.sceneTarget.depthTexture) {
+    let input = this.sceneTarget.texture
+    if ((!upscaling || !depth) && this.shadedTarget) {
+      this.shadedTarget.dispose()
+      this.shadedTarget = undefined
+    }
+    if (depth) {
       const u = this.aoMat.uniforms
+      u.ssr.value = this.screenReflections ? 1 : 0
       u.pixel.value.set(1 / this.sceneTarget.width, 1 / this.sceneTarget.height)
       u.tScene.value = this.sceneTarget.texture
       u.zScene.value = this.sceneTarget.depthTexture
       this.mesh.material = this.aoMat
-      renderer.setRenderTarget(null)
+      if (upscaling) {
+        this.shadedTarget ??= target(this.renderWidth, this.renderHeight, 0, false)
+        this.shadedTarget.setSize(this.renderWidth, this.renderHeight)
+        input = this.shadedTarget.texture
+      }
+      renderer.setRenderTarget(this.shadedTarget ?? null)
       renderer.render(this.scene, this.camera)
-      return
+      if (!upscaling) return
     }
     if (!upscaling) {
       // Disabled, 1:1, or downscaling: bilinear presentation with lens effects. RCAS is
@@ -596,7 +694,9 @@ export class FsrPipeline {
       renderer.render(this.scene, this.camera)
       return
     }
-    this.renderEasu(renderer)
+    // Apply the lens exactly once. With resolved depth it ran before EASU.
+    this.rcasMat.uniforms.lensAmount.value = depth ? 0 : 1
+    this.renderEasu(renderer, input)
     this.renderRcas(renderer)
   }
 }

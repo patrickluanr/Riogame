@@ -377,3 +377,10 @@ test('graphics: a later settings version is neither parsed nor overwritten', () 
   store.reset()
   assert.equal(storage.getItem(SETTINGS_KEY), future)
 })
+
+test('manual render scale survives save, load and invalid changes', () => {
+  const settings = mergeSettings(DEFAULT_SETTINGS, { renderScale: 1.5 })
+  assert.equal(parseSettings(serializeSettings(settings)).renderScale, 1.5)
+  assert.equal(mergeSettings(settings, { renderScale: 9 }).renderScale, 1.5)
+  assert.equal(mergeSettings(settings, { renderScale: 0 }).renderScale, 0)
+})

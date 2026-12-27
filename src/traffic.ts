@@ -168,6 +168,9 @@ export class Traffic {
   private colorPendingCount: number[] = []
   private paths = new Map<number, Strip[]>()
   private meshes: T.InstancedMesh[] = []
+  get sunCasters(): readonly T.InstancedMesh[] {
+    return this.meshes
+  }
   // One instanced quad batch follows the traffic pose between shadow-map
   // refreshes. The baked tile never contains moving vehicles.
   private contacts = new T.InstancedMesh(
