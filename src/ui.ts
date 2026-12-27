@@ -93,7 +93,7 @@ export function interfaceFor(w: World) {
  <h2 class="launch-label">Speedboat</h2><div class="launches"><button id="launchBay">${icon(Ship)} Guanabara</button><button id="launchSea">Copacabana</button><button id="launchLake">Lagoa</button></div>
  <button id="graphicsOpen" aria-controls="graphicsPanel" aria-expanded="false">Graphics <span aria-hidden="true">›</span></button></div>
  <div class="travel"><h2>Fast travel</h2>
- <input type="search" id="find" placeholder="Search streets, shops or areas" aria-label="Find a location" autocomplete="off">
+ <input type="search" id="find" placeholder="Search places, streets or areas" aria-label="Find a location" autocomplete="off">
  <span id="placesCount" class="visually-hidden" aria-live="polite"></span><div id="places"></div></div>
  <div class="conditions"><h2>Time & weather <time></time></h2><input id="sun" type="range" min="5" max="20" step="0.25" aria-label="Time of day">
  <div class="row" id="weather">${Object.keys(climates)
@@ -156,6 +156,19 @@ export function interfaceFor(w: World) {
   view.tabIndex = -1
   type Spot = [string, number, number, number?, number?]
   let index: Spot[] = []
+  const highlights: Spot[] = []
+  function localHighlights() {
+    const nearest: { spot: Spot; d: number }[] = []
+    for (const spot of highlights) {
+      const d = (spot[1] - g.pos.x) ** 2 + (spot[2] - g.pos.z) ** 2
+      if (nearest.length === 5 && d >= nearest[4].d) continue
+      let i = nearest.length
+      while (i && nearest[i - 1].d > d) i--
+      nearest.splice(i, 0, { spot, d })
+      if (nearest.length > 5) nearest.pop()
+    }
+    return nearest.map(({ spot }) => spot)
+  }
   const quick: Spot[] = [
     ['Praia de Copacabana', 26352.1, 5360.49],
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
@@ -178,9 +191,12 @@ export function interfaceFor(w: World) {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
-  let searchable: { spot: Spot; key: string }[] = []
+  const filters = new Map<Spot, string>()
+  let searchable: { spot: Spot; key: string; filter?: string }[] = []
   function prepareSearch() {
-    searchable = [...quick, ...index].map((spot) => ({ spot, key: normalize(spot[0]) }))
+    searchable = [...quick, ...index].map(spot => ({
+      spot, key: normalize(spot[0]), filter: filters.get(spot),
+    }))
   }
   prepareSearch()
   const placesCount = el('placesCount')
@@ -194,18 +210,23 @@ export function interfaceFor(w: World) {
   }
   function list() {
     const query = normalize(find.value.trim())
+    const terms = query.split(/\s+/)
     // Single pass keeping only the best 32, in the same priority/distance
     // order (stable by index order on ties) as a full sort would produce.
     type Ranked = { spot: Spot; priority: number; distance: number; seq: number }
     const ranked: Ranked[] = []
     let matches = 0
     if (query)
-      searchable.forEach(({ spot, key }, seq) => {
-        if (!key.includes(query)) return
+      searchable.forEach(({ spot, key, filter }, seq) => {
+        if (!terms.every(term => key.includes(term))) return
         matches++
+        // A category + bairro query should prefer the actual district
+        // over an unrelated venue with e.g. “Centro” in its name.
+        const exact = key === query || key.startsWith(query + ' ·')
+        const local = filter && terms.every(term => filter.includes(' ' + term + ' '))
         const entry: Ranked = {
           spot,
-          priority: key === query ? 0 : key.startsWith(query) ? 1 : 2,
+          priority: exact || local ? 0 : key.startsWith(query) ? 1 : key.includes(query) ? 2 : 3,
           distance: (spot[1] - g.pos.x) ** 2 + (spot[2] - g.pos.z) ** 2,
           seq,
         }
@@ -217,7 +238,7 @@ export function interfaceFor(w: World) {
         ranked.splice(at, 0, entry)
         if (ranked.length > 32) ranked.pop()
       })
-    const result = query ? ranked.map((t) => t.spot) : quick
+    const result = query ? ranked.map((t) => t.spot) : [...quick.slice(0, 2), ...localHighlights(), ...quick.slice(2)]
     announceCount(query ? matches + (matches === 1 ? ' place found' : ' places found') : '')
     places.replaceChildren()
     const fragment = document.createDocumentFragment()
@@ -322,9 +343,30 @@ export function interfaceFor(w: World) {
         fetchJson<[string, number, number][]>('data/places.json'),
         read('data/lojas.bin'),
         read('data/espacos.bin'),
+        read('data/destinations.bin').catch(() => undefined),
       ])
-        .then(([rows, bytes, outdoor]) => {
-          index = rows.concat(
+        .then(([rows, bytes, outdoor, directory]) => {
+          // The legacy fourth column is a feature class, never a walking yaw.
+          const sites: [string, number, number, string, string][] = directory
+            ? JSON.parse(new TextDecoder().decode(directory)) : []
+          const byName = new Map<string, Spot[]>()
+          for (const [name, x, z, category, district] of sites) {
+            const title = name === category ? name : name + ' · ' + category
+            const spot: Spot = [title + ' · ' + district, x, z]
+            filters.set(spot, normalize(' ' + category + ' ' + district + ' '))
+            const key = normalize(name)
+            const list = byName.get(key) ?? []
+            list.push(spot)
+            byName.set(key, list)
+            if (/^(Mirante|Museu|Cultura|Monumento|Reserva|Forte|Atração|Jardim|Praia)$/.test(category))
+              highlights.push(spot)
+          }
+          index = Array.from(byName.values()).flat()
+          for (const [name, x, z] of rows) {
+            if (!byName.get(normalize(name))?.some(s => (x - s[1]) ** 2 + (z - s[2]) ** 2 < 10000))
+              index.push([name, x, z])
+          }
+          index = index.concat(
             JSON.parse(new TextDecoder().decode(bytes)).map(([x, z, n]: [number, number, string]) => [
               n,
               x,

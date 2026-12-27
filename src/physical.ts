@@ -40,6 +40,12 @@ void main(){
   #ifdef PAVEMENT
   stopAhead=stopDistances*.01;
   #else
+  // Keep pegs on the line while hems catch the sea breeze.
+  if(fx.x==66.){
+    float gust=sin(clock*1.91+position.x*.52+position.z*.43);
+    float hem=(1.-uv.y)*(.05*gust+.023*sin(clock*3.41+uv.x*5.+position.z));
+    world.xyz+=vec3(.68*hem,abs(hem)*.48,-hem);
+  }
   if(fx.x==56.||fx.x==57.){
     float phase=uv.x*9.7-clock*4.67+position.x*.03;
     float fold=(sin(phase)*.156+.053*sin(phase*2.1+uv.y*.76))*uv.x;
@@ -316,6 +322,23 @@ void main(){
         float edge=1.-smoothstep(.16,.52,q.x);
         col*=mix(vec3(.88,.914,.925),vec3(1.077,1.028,.967),age);
         col*=1.-edge*(.092+.18*wet+.26*max(0.,bump.y));
+        // Damp joints and a few windblown leaves caught along the gutter.
+        // Stable world-space cells, no decal meshes or new texture bindings.
+        if(q.x<1.05&&d<19.){
+          vec2 cell=P.xz*2.5;
+          vec3 seed=texture2D(noiseTex,(floor(cell)+.5)*.0137).rgb;
+          float moss=smoothstep(.47,.69,seed.r)*edge*closeUp;
+          col*=1.-vec3(.19,.083,.22)*moss*(.55+wet);
+          if(seed.g>.57){
+            vec2 leaf=fract(cell)-.5-(seed.rb-.5)*.54;
+            vec2 dir=normalize(vec2(seed.r-.5,seed.b-.497));
+            vec2 t=vec2(dot(leaf,dir),dot(leaf,vec2(dir.y,-dir.x)));
+            float blade=abs(t.y+t.x*t.x*.56)+t.x*t.x*3.7;
+            float mask=1.-smoothstep(.046,.079+aa*1.8,blade);
+            col=mix(col,mix(vec3(.324,.254,.103),vec3(.637,.437,.19),seed.b),
+                    mask*closeUp*(1.-smoothstep(.43,1.05,q.x)));
+          }
+        }
         if(k<13.11){
           // Formwork seams, individual concrete slab tones and repairs.
           vec2 tile=vec2(q.x-.18,station)*vec2(1.325,.82);
@@ -539,7 +562,36 @@ void main(){
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
   #endif
-  if(k>87.5&&k<88.5){
+  if(k>89.5&&k<90.5){
+    // Printed bus route diagrams and visitor maps. Illustrative, never
+    // navigation instructions. Stagger the paper weathering per location.
+    vec2 grid=st*vec2(6.,11.);
+    vec2 cell=abs(fract(grid)-.5);
+    vec3 paper=vec3(.86,.842,.751);
+    if(st.y>.89||st.y<.063)paper=paint;
+    else if(tag.y<.5){
+      if(fract(grid.y)<.091)paper*=.59;
+      if(st.x<.21)paper=mix(paint,vec3(.94,.514,.106),step(.5,fract(floor(grid.y)*.36)));
+      else if(cell.x<.354&&cell.y<.196)paper*=.45;
+    }else{
+      float coast=st.x+.13*sin(9.*st.y);
+      if(coast>.727)paper=vec3(.251,.603,.717);
+      else{
+        if(cell.x<.356&&cell.y<.41)paper=vec3(.727,.69,.589);
+        if(coast<.24)paper=vec3(.326,.587,.342);
+        if(abs(st.x-.51-.17*sin(st.y*5.))<.026)paper=vec3(.827,.258,.105);
+        if(length(st-vec2(.585,.54))<.046)paper=vec3(.94,.116,.094);
+      }
+    }
+    col=mix(paper,vec3(.671,.667,.558),smoothstep(4.,26.,d)*.71);
+    enamel=.14;
+  }else if(k>88.5&&k<89.5){
+    vec2 uv=vec2(.8125+st.x*.1875,(31.-tag.y+st.y)/32.);
+    float ink=texture2D(shopAtlas,uv).r;
+    col=mix(paint,vec3(.988,.963,.856),ink);
+    emit=.055+.17*ink;
+    roughness=.49;
+  }else if(k>87.5&&k<88.5){
     // PORTARIA in enamelled brass. Each 3x5 character starts at the bottom.
     const int letters[8]=int[8](31716,31599,31733,29842,11245,31733,29847,11245);
     vec2 q=(st-.5)*vec2(9.1,1.77)+vec2(4.,.5);
@@ -899,7 +951,7 @@ void main(){
     col=texture2D(localShops,uv).rgb;
     emit=.29;
   }else if(k>27.5&&k<28.5){
-    vec2 uv=vec2(st.x,(st.y+tag.y)/16.);
+    vec2 uv=vec2(st.x*.8125,(st.y+tag.y)/16.);
     vec3 sign=texture2D(shopAtlas,uv).rgb;
     col=mix(paint*.62,vec3(1.,.974,.84),sign.r);
     emit=.17+.52*sign.r;
@@ -1232,6 +1284,8 @@ export function surfaces(onLoaded: () => void) {
     'RESTAURANTE',
     'BARBEARIA',
   ]
+  c.save()
+  c.scale(.8125, 1)
   names.forEach((name, i) => {
     c.font = i % 5 === 0 ? 'italic 700 94px Georgia' : 'bold 86px Arial'
     const y = 2048 - (i + 0.5) * 128
@@ -1239,6 +1293,18 @@ export function surfaces(onLoaded: () => void) {
     c.fillRect(18, y - 44, 4, 88)
     c.fillRect(1002, y - 44, 4, 88)
   })
+  c.restore()
+  // Reserve a narrow column in the existing R8 atlas, no extra sampler.
+  const captions = [
+    'TÁXI', 'PONTO DE TÁXI', 'INFORMAÇÕES', 'VOCÊ ESTÁ AQUI',
+    'PAPEL', 'PLÁSTICO', 'VIDRO', 'METAL', 'COMLURB', 'RIO',
+    'ÁGUA GELADA', 'RECARGA', 'CHUVEIRO', 'BICICLETAS', 'CÂMERA',
+    'ÔNIBUS', 'LINHAS', 'PREFERENCIAL', 'SAÍDA', 'GARAGEM',
+    'NÃO ESTACIONE', 'ENTREGAS', 'CORREIO', 'GÁS', 'ALUGA-SE', 'VENDE-SE',
+    'LIXO ORGÂNICO', 'RECICLÁVEIS', 'CALDO DE CANA', 'MATE GELADO', 'PIX', 'PROMOÇÃO',
+  ]
+  c.font = 'bold 36px Arial, sans-serif'
+  captions.forEach((name, i) => c.fillText(name, 928, i * 64 + 34, 175))
   // shopAtlas is white text on black and the shader reads only .r
   // (physical fragment, k 27.5-28.5), and nothing rewrites this canvas
   // after surfaces() — writeShops targets localShops. Upload it as

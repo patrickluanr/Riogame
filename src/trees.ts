@@ -2,27 +2,12 @@ import { indexInstances } from './instances'
 import * as T from 'three'
 import { Batch, type XYZ } from './mesh'
 import { rng } from './roads'
-import { fetchJson, read, file } from './data'
+import { fetchJson, read, file, yieldFrame } from './data'
 import type { City } from './city'
 import { atmosphere } from './shaders'
 import { treeMaterials } from './foliage'
 
 const tau = 2 * Math.PI
-// Yield to the next frame so sliced work spreads across frames; the
-// timeout arm keeps progress in a hidden tab (rAF paused) and in Node
-// tests (no rAF), where it degrades to a plain macrotask yield.
-export const yieldFrame = () =>
-  new Promise<void>((resolve) => {
-    let done = false
-    const finish = () => {
-      if (!done) {
-        done = true
-        resolve()
-      }
-    }
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(finish)
-    setTimeout(finish, typeof requestAnimationFrame === 'function' ? 50 : 0)
-  })
 type Joint = [number, number, number, number]
 
 // Continuous tapered rings follow the centerline. Transport the section along

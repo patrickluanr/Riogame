@@ -217,3 +217,99 @@ test('portarias fit narrow and wide frontages with separate gates, a porter wind
     }
   }
 })
+
+test('bloom follows the resolved scene through resize, restore, SSAO and upscale', () => {
+  const pipeline = new FsrPipeline(true, 4)
+  const camera = new T.PerspectiveCamera()
+  const draws = []
+  const renderer = { setRenderTarget(t) { draws.push(t) }, render() {} }
+  for (const [width, height, scale, ao] of [[801, 401, 1, 'off'], [400, 800, 1, 'medium'], [320, 240, 2, 'off']]) {
+    pipeline.resize(width, height, width * scale, height * scale)
+    pipeline.setMsaa(2, ao)
+    pipeline.invalidate()
+    draws.length = 0
+    pipeline.present(renderer, camera)
+    const [bright, glow] = draws
+    for (const [buffer, divisor] of [[bright, 4], [glow, 8]]) {
+      assert.equal(buffer.width, Math.ceil(width / divisor))
+      assert.equal(buffer.height, Math.ceil(height / divisor))
+      assert.equal(buffer.depthBuffer, false)
+      assert.equal(buffer.samples, 0)
+    }
+    assert.equal(pipeline.extract.uniforms.source.value, pipeline.sceneTarget.texture)
+    assert.equal(pipeline.blur.uniforms.source.value, bright.texture)
+    assert.equal(pipeline.mesh.material.uniforms.halo.value, glow.texture)
+    assert.equal(draws.at(-1), null)
+    assert.equal(draws.length, scale === 2 ? 4 : 3)
+  }
+})
+
+test('volumetric sunlight reuses the current depth and shadow map and clears when sheltered', () => {
+  const pipeline = new FsrPipeline(true, 2)
+  const camera = new T.PerspectiveCamera(60, 1.5, .1, 10000)
+  camera.position.set(20000, 4, 5000)
+  camera.updateMatrixWorld()
+  const texture = new T.DepthTexture(32, 32)
+  texture.compareFunction = T.LessEqualCompare
+  const sun = {
+    shadowMapRio: { value: texture }, sunDir: { value: new T.Vector3(0, .6, -.8) },
+    sunVP: { value: new T.Matrix4() }, weather: { value: new T.Vector3() }, warmth: { value: .6 },
+  }
+  const materials = []
+  const renderer = { setRenderTarget() {}, render() { materials.push(pipeline.mesh.material) } }
+  pipeline.resize(600, 400, 600, 400)
+  for (const [tier, steps] of [['high', 12], ['medium', 7]]) {
+    pipeline.setMsaa(2, tier)
+    pipeline.present(renderer, camera, sun)
+    assert.equal(materials.at(-3), pipeline.volume)
+    const u = pipeline.volume.uniforms
+    assert.equal(u.steps.value, steps)
+    assert.equal(u.sunlight.value, texture)
+    assert.equal(u.viewDepth.value, pipeline.sceneTarget.depthTexture)
+    assert.equal(u.projection.value, pipeline.aoMat.uniforms.lens.value)
+    assert.deepEqual(u.viewToShadow.value, camera.matrixWorld)
+    assert(Math.abs(u.sunView.value.y - .6) < 1e-6)
+    assert(pipeline.aoMat.uniforms.shaftColor.value.x > 0)
+    pipeline.present(renderer, camera)
+    assert.equal(materials.at(-3), pipeline.extract)
+    assert.equal(pipeline.aoMat.uniforms.shaftColor.value.length(), 0)
+  }
+  sun.weather.value.x = 1
+  pipeline.present(renderer, camera, sun)
+  assert.equal(materials.at(-3), pipeline.extract)
+  sun.weather.value.x = 0
+  pipeline.setMsaa(0, 'off')
+  pipeline.present(renderer, camera, sun)
+  assert.equal(materials.at(-3), pipeline.extract)
+})
+
+test('mobile tile integration batches replies, reprioritizes turns and defers the next upload', async () => {
+  const { City } = await import('../src/city.ts')
+  const order = []
+  const city = Object.assign(Object.create(City.prototype), {
+    integrateQueue: [], queuedBytes: 0, integrateSeq: 0, buildingCap: 2, stream() { order.push('idle') },
+  })
+  const first = { visible: true, priority: 1 }
+  const second = { visible: true, priority: 21 }
+  const frames = []
+  const previous = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = fn => frames.push(fn)
+  try {
+    city.enqueueIntegrate(500000, first, () => order.push('first'))
+    city.enqueueIntegrate(500000, second, () => order.push('second'))
+    first.priority = 200
+    assert.deepEqual(order, [])
+    assert.equal(frames.length, 1)
+    frames.shift()()
+    await Promise.resolve()
+    assert.deepEqual(order, ['second'])
+    assert.equal(city.queuedBytes, 500000)
+    frames.shift()()
+    await Promise.resolve()
+    assert.deepEqual(order, ['second', 'first', 'idle'])
+    assert.equal(city.queuedBytes, 0)
+  } finally {
+    if (previous) globalThis.requestAnimationFrame = previous
+    else delete globalThis.requestAnimationFrame
+  }
+})

@@ -278,3 +278,21 @@ export async function urbanParcels(id: number) {
   const [src, buf] = await Promise.all([parcels(id), read(file('context', id))])
   return applyContext(src, new Int16Array(buf))
 }
+
+// Pace terrain, street and vegetation work together. Keep the timeout
+// fallback for hidden tabs, and release it as soon as the frame arrives.
+export const yieldFrame = () =>
+  new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame !== 'function') {
+      setTimeout(resolve, 0)
+      return
+    }
+    const timer = setTimeout(() => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+      resolve()
+    }, 50)
+    const frame = requestAnimationFrame(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })

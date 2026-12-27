@@ -107,6 +107,14 @@ function table(b: Batch, x: number, y: number, z: number, a: number, picnic: boo
     0xf5dcad,
     63,
   )
+  // A game of damas in progress. Pieces sit on the dark inlaid squares.
+  if (Math.floor(x + z) & 1) {
+    for (const square of [2, 6, 9, 13, 16, 20, 34, 45, 47, 50, 59, 63]) {
+      const u = ((square & 7) - 3.5) * .08625
+      const v = ((square >> 3) - 3.5) * .08625
+      b.bar(p(u, .837, v), p(u, .858, v), .032, square < 32 ? 0xcc4326 : 0xefe0be, 3, false)
+    }
+  }
   solid(body(x, z, a, 0.43, 0.43))
   for (let j = 0; j < 4; j++) {
     const u = 0.794 * Math.cos(j * Math.PI * 0.5),
@@ -441,9 +449,13 @@ export function narrowCurb(
           box(0, i === 1 ? 1.01 : 0.256, 0, 0.65, 0.044, 0.136, 0xb78450)
         }
         box(0, 0.63, 0, 0.592, 0.746, 0.071, 0x203637)
-        for (let i = 0; i < 6; i++)
-          box(0, 0.882 - 0.089 * i, 0, i ? 0.27 + ((seed >> i) % 16) / 100 : 0.465,
-            i ? 0.014 : 0.054, 0.076, i ? 0xe8e3cd : 0xeab240)
+        for (const dir of [-1, 1]) {
+          const w = dir * .274, v = dir * .041
+          b.quad(p(-w, .813, v), p(w, .813, v), p(w, .965, v), p(-w, .965, v),
+            seed & 16 ? 0x293d34 : 0x864123, 89, 1, 1, seed & 16 ? 30 : 31)
+        }
+        for (let i = 1; i < 6; i++)
+          box(0, .882 - .089 * i, 0, .27 + ((seed >> i) % 16) / 100, .014, .076, 0xe8e3cd)
         solid(body(x, z, a, 0.35, 0.17))
       })
     }
@@ -468,7 +480,9 @@ export function narrowCurb(
       box(0, 0.891, 0.021, 0.438, 0.086, 0.277, color)
       box(0, 0.914, 0.026, 0.336, 0.047, 0.204, 0x242d2e)
       box(0, 1.052, 0, 0.454, 0.064, 0.308, color)
-      box(0, 0.67, 0.147, 0.158, 0.083, 0.012, 0xf0e6cf)
+      b.quad(p(-.172, .584, .148), p(.172, .584, .148), p(.172, .691, .148), p(-.172, .691, .148),
+        color, 89, 1, 1, seed & 1 ? 8 : 27)
+      for (const u of [-.145, .145]) box(u, 1.002, -.08, .025, .141, .03, steel)
       solid(body(x, z, a, 0.226, 0.16))
     })
   } else {
@@ -531,6 +545,17 @@ export function shopTerrace(
         box(u + side * 0.16, h, 0, 0.046, plastic ? 0.109 : 0.081, 0.392, paint)
       b.bar(p(side * 0.178, 0.784, 0.047), p(side * 0.178, 0.908, 0.047), 0.037, 0xe5dfcc, 3)
     }
+    // A boteco setting with a bottle in a cooler or a pair of condiment bottles.
+    if (seed & 8) {
+      b.bar(p(0, .785, .095), p(0, .968, .095), .061, seed & 16 ? 0xc54c26 : 0xeeb838)
+      b.bar(p(0, .966, .095), p(0, 1.012, .095), .042, 0x5b3a1d)
+      b.bar(p(0, 1.01, .095), p(0, 1.098, .095), .019, 0x53311c)
+    } else {
+      for (const k of [-1, 1]) {
+        b.bar(p(k*.039, .785, -.057), p(k*.039, .911, -.057), .028, k > 0 ? 0xe4aa29 : 0xb02c22)
+        b.bar(p(k*.039, .911, -.057), p(k*.039, .949, -.057), .013, 0xf1e9d1)
+      }
+    }
     box(0, 0.845, -0.15, 0.127, 0.12, 0.053, 0x454442)
     box(0, 0.884, -0.15, 0.097, 0.11, 0.028, 0xf1ebdd)
     solid(body(x, z, a, 0.812, 0.296))
@@ -578,6 +603,200 @@ export function groundCover(b: Batch, x: number, z: number, seed: number, ground
       const color = petal ? blossom : tones[Math.floor(random() * tones.length)]
       const r = petal ? 0.039 : 0.049 + random() * 0.047
       b.quad(p(-r, 0, 0), p(0, 0.013, r * 0.46), p(r, 0.006, 0), p(0, 0, -r * 0.43), color, 5)
+    }
+  }
+}
+
+// Public OSM points, separate from the much larger search-only gazetteer.
+type FixtureKind =
+  | 'info'
+  | 'recycle'
+  | 'dumpster'
+  | 'shower'
+  | 'taxi'
+  | 'camera'
+  | 'vending'
+  | 'chicane'
+  | 'repair'
+  | 'charger'
+type FixturePoint = [number, number, FixtureKind]
+export async function loadFixtures() {
+  const points: FixturePoint[] = JSON.parse(new TextDecoder().decode(await read('data/fixtures.bin')))
+  const grid = new Bucket<FixturePoint>(160)
+  for (const item of points) grid.add(item, item[0] - 152, item[1] - 152, item[0] + 152, item[1] + 152)
+  return grid
+}
+
+// Clearance envelopes include caps, mirror brackets and protruding handles.
+const envelopes: Record<FixtureKind, [number, number, Parameters<RecordProp>[0]]> = {
+  taxi: [0.37, 0.12, 'signPost'],
+  info: [0.65, 0.17, 'signPost'],
+  camera: [0.18, 0.18, 'lampPost'],
+  recycle: [1.11, 0.32, 'trashBin'],
+  dumpster: [0.74, 0.51, 'trashBin'],
+  vending: [0.5, 0.48, 'kiosk'],
+  chicane: [0.69, 0.09, 'fence'],
+  shower: [0.34, 0.34, 'lampPost'],
+  charger: [0.32, 0.28, 'mailbox'],
+  repair: [0.36, 0.28, 'bikeRack'],
+}
+export function localFixtures(
+  b: Batch,
+  points: FixturePoint[],
+  x: number,
+  z: number,
+  index: Bucket<Strip>,
+  free: Free,
+  height: Height,
+  solid: Solid,
+  record: RecordProp,
+) {
+  for (const [px, pz, kind] of points) {
+    if ((px - x) ** 2 + (pz - z) ** 2 > 150 ** 2) continue
+    let nearest: Strip | undefined,
+      distance = 24,
+      side = 1
+    for (const s of index.near(px, pz)) {
+      if (s.road.kind || s.road.tier < 1) continue
+      const hit = closest(s, px, pz)
+      if (hit.dist >= distance) continue
+      nearest = s
+      distance = hit.dist
+      side = hit.lateral > 0 ? 1 : -1
+    }
+    const angle = nearest ? along(nearest) + (side * Math.PI) / 2 : 0
+    const [w, depth, prop] = envelopes[kind]
+    // Try the surveyed anchor first. Only nudge a point out of an estimated
+    // carriageway at the same station, never longitudinally along the street.
+    const shift = nearest ? nearest.road.width / 2 + depth + 0.34 - distance : 0
+    for (const offset of shift > 0 && shift < 3 ? [0, shift] : [0]) {
+      const u = px + Math.sin(angle) * offset,
+        v = pz - Math.cos(angle) * offset
+      const y = height(u, v)
+      if (y < 0.24) continue
+      const p = frame(u, y, v, angle)
+      const r = Math.hypot(depth, w / 3)
+      if (
+        ![(-2 * w) / 3, 0, (2 * w) / 3].every((t) => {
+          const [a, , c] = p(t, 0, 0)
+          if (!free(a, c, r)) return false
+          for (const edge of [-depth, depth]) {
+            const [i, , j] = p(t, 0, edge)
+            if (Math.abs(height(i, j) - y) > 0.095) return false
+          }
+          return true
+        })
+      )
+        continue
+      record(prop, u, y, v, () => {
+        fixtureModel(b, u, y, v, angle, kind)
+        solid(body(u, v, angle, w, depth))
+      })
+      break
+    }
+  }
+}
+
+export function fixtureModel(b: Batch, x: number, y: number, z: number, a: number, kind: FixtureKind) {
+  const p = frame(x, y, z, a)
+  const box = (u: number, h: number, v: number, w: number, l: number, d: number, c: number, k = 3) =>
+    b.box(...p(u, h, v), w, l, d, c, -a, k)
+  const sign = (u: number, h: number, v: number, w: number, l: number, c: number, id: number, k = 89) =>
+    b.quad(
+      p(u - w / 2, h - l / 2, v),
+      p(u + w / 2, h - l / 2, v),
+      p(u + w / 2, h + l / 2, v),
+      p(u - w / 2, h + l / 2, v),
+      c,
+      k,
+      1,
+      1,
+      id,
+    )
+  const steel = 0x7c8585,
+    dark = 0x30393e,
+    white = 0xe9e5d8,
+    blue = 0x155781,
+    yellow = 0xf6bc34
+  if (kind === 'taxi') {
+    b.bar(p(0, -0.13, 0), p(0, 2.69, 0), 0.045, steel, 3)
+    box(0, 2.38, 0.048, 0.7, 0.56, 0.049, white)
+    sign(0, 2.46, 0.075, 0.65, 0.345, blue, 0)
+    sign(0, 2.211, 0.076, 0.659, 0.113, dark, 1)
+    for (const h of [2.17, 2.57]) box(0, h, -0.036, 0.34, 0.041, 0.054, steel)
+    for (const h of [0.51, 0.74]) box(0, h, 0, 0.102, 0.106, 0.105, yellow)
+  } else if (kind === 'info') {
+    for (const u of [-0.556, 0.556]) box(u, 1.057, 0, 0.096, 2.31, 0.113, dark)
+    box(0, 1.37, 0, 1.09, 1.56, 0.077, blue)
+    box(0, 2.18, 0, 1.28, 0.091, 0.316, steel)
+    sign(0, 1.99, 0.042, 1.025, 0.221, blue, 2)
+    sign(0, 1.334, 0.043, 0.974, 1.018, blue, 1, 90)
+    sign(0, 0.712, 0.045, 0.832, 0.156, blue, 3)
+  } else if (kind === 'recycle') {
+    for (let j = 0; j < 4; j++) {
+      const u = (j - 1.5) * 0.55,
+        paint = [0x2263ad, 0xb3362a, 0x228352, 0xd2911b][j]
+      box(u, 0.44, 0, 0.486, 0.94, 0.524, paint)
+      box(u, 0.94, 0, 0.526, 0.194, 0.569, paint)
+      box(u, 0.905, 0.292, 0.32, 0.089, 0.031, dark)
+      sign(u, 0.56, 0.266, 0.445, 0.182, paint, 4 + j)
+      for (const k of [-1, 1]) box(u + 0.17 * k, 0.41, 0.266, 0.023, 0.69, 0.029, paint)
+    }
+  } else if (kind === 'dumpster') {
+    box(0, 0.579, 0, 1.327, 0.913, 0.925, 0xdf6425)
+    box(0, 1.064, 0, 1.445, 0.132, 0.984, dark)
+    for (const i of [-1, 1]) {
+      box(i * 0.67, 0.768, 0, 0.084, 0.098, 0.453, steel)
+      for (const k of [-1, 1]) box(i * 0.533, 0.075, k * 0.341, 0.127, 0.225, 0.155, dark)
+      box(0.556 * i, 0.677, 0.466, 0.093, 0.396, 0.026, white)
+    }
+    for (let j = -3; j <= 3; j++) box(j * 0.18, 1.14, 0, 0.031, 0.047, 0.916, steel)
+    sign(0, 0.69, 0.467, 0.731, 0.252, 0xc04b12, 8)
+    sign(0, 0.405, 0.467, 0.855, 0.126, dark, 26)
+  } else if (kind === 'vending') {
+    box(0, 0.933, 0, 0.96, 1.945, 0.816, 0x176581)
+    box(-0.101, 1.087, 0.414, 0.654, 0.985, 0.034, dark)
+    for (let j = 0; j < 4; j++) {
+      for (let k = 0; k < 6; k++)
+        box(
+          k * 0.101 - 0.355,
+          0.764 + j * 0.226,
+          0.438,
+          0.078,
+          0.157,
+          0.057,
+          [0x468fb4, 0xd29320, 0xa64136, 0x61a855][(j + k) % 4],
+        )
+      box(-0.101, 0.664 + j * 0.226, 0.44, 0.642, 0.032, 0.046, white)
+    }
+    box(0.34, 1.315, 0.415, 0.166, 0.238, 0.035, dark)
+    sign(0.34, 1.09, 0.417, 0.137, 0.077, 0x146153, 30)
+    box(0, 0.337, 0.415, 0.666, 0.218, 0.03, dark)
+    sign(0, 1.744, 0.416, 0.844, 0.223, blue, 10)
+  } else if (kind === 'camera') {
+    b.bar(p(0, -0.18, 0), p(0, 5.54, 0), 0.083, steel, 3)
+    box(0, 4.26, 0, 0.288, 0.524, 0.25, white)
+    box(0, 5.41, 0.24, 0.104, 0.08, 0.583, dark)
+    box(0, 5.33, 0.471, 0.256, 0.227, 0.426, white)
+    box(0, 5.31, 0.699, 0.167, 0.124, 0.033, dark)
+    sign(0, 4.26, 0.13, 0.26, 0.13, blue, 14)
+  } else if (kind === 'chicane') {
+    for (const u of [-0.625, 0.625]) box(u, 0.441, 0, 0.086, 1.04, 0.083, yellow)
+    for (const h of [0.946, 0.441]) box(0, h, 0, 1.303, 0.086, 0.083, yellow)
+    for (const u of [-0.44, 0, 0.44]) box(u, 0.946, 0, 0.155, 0.089, 0.087, white)
+  } else if (kind === 'shower') {
+    b.bar(p(0, -0.19, 0), p(0, 2.55, 0), 0.052, steel, 3)
+    b.bar(p(0, 2.53, 0), p(0, 2.48, 0.413), 0.033, steel, 3)
+    b.bar(p(0, 2.48, 0.413), p(0, 2.42, 0.413), 0.106, dark, 3)
+    box(0, 1.121, 0.054, 0.125, 0.091, 0.126, blue)
+    sign(0, 1.75, 0.068, 0.456, 0.148, blue, 12)
+  } else {
+    box(0, 0.735, 0, 0.457, 1.55, 0.394, kind === 'charger' ? 0x248066 : 0xc35625)
+    box(0, 0.948, 0.207, 0.273, 0.216, 0.044, dark)
+    sign(0, 1.329, 0.205, 0.409, 0.126, blue, kind === 'charger' ? 11 : 13)
+    for (const side of [-1, 1]) {
+      b.bar(p(side * 0.191, 1.136, 0.02), p(side * 0.29, 0.37, 0.111), 0.016, dark, 3, false)
+      b.bar(p(side * 0.29, 0.37, 0.111), p(side * 0.189, 0.823, 0.171), 0.016, dark, 3, false)
     }
   }
 }

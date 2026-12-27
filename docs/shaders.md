@@ -188,7 +188,7 @@ check both sides.
   convention of the file you touch; do not bulk-convert.
 - Renderer: canvas `antialias: false`, `preserveDrawingBuffer: false`
   (`src/world.ts`). The scene renders at fixed 1× into a retained MSAA
-  target (`src/fsr.ts`) presented with a 1:1 blit (render/output ratios
+  target (`src/fsr.ts`) presented with a 1:1 composite (render/output ratios
   are always equal under the current policy, so FSR EASU+RCAS does not
   run); the retained target's colour+depth is what water-only frames
   redraw over. Do not re-enable preserve/MSAA on the canvas. Shader
@@ -307,6 +307,12 @@ the mast. Facade details use 58 for perforated blocks, 59 for balcony shades,
 metre UVs and a motif tag from 0 to 2. The facade fragment limits detailed patterned tiles, flutes, shutters
 and blinds by distance and pixel footprint.
 
+Rooftop laundry uses material 66, with wind motion pinned at the line.
+Street signs on props use material 89 and one of 32 Portuguese captions
+in a 192-pixel column of the existing R8 shop atlas. Material 90 uses tag
+0 for a shelter diagram and tag 1 for a visitor map. The illustrative
+graphics fade to paper tones with distance.
+
 ## Landmark materials
 
 `physical(uniforms, false, true)` defines `LANDMARK` for the waterfront and
@@ -357,5 +363,27 @@ positions from resolved depth with the live perspective projection. It
 samples opposing pairs at increasing radii and attenuates nearby contacts
 before the DOM HUD. Medium uses eight samples and High uses sixteen.
 Sky, distant geometry and bright highlights are protected. Off releases
-the depth texture and restores the colour-only resolve and plain blit.
+the depth texture and restores the colour-only resolve and lens composite.
 This screen-space estimate cannot see geometry outside the viewport.
+
+## Lens effects
+
+Before presentation, four bilinear samples per quarter-resolution pixel
+isolate highlights from the tone-mapped scene. An eighth-resolution tent
+filter spreads them. Both buffers use RGBA8 without depth or MSAA. The
+final shader adds a small screen blend, reduces highlight saturation and
+applies optical falloff capped at 1.6% in the corners. This leaves the HUD,
+retained scene, reflections and depth history untouched. The lens finish
+runs once with either SSAO, bilinear presentation or RCAS.
+
+## Volumetric sunlight
+
+In the standard SSAO path the quarter-resolution highlight pass also
+integrates sunlight into its alpha channel. It reconstructs the eye ray
+from scene depth and compares 7 (Medium) or 12 (High) jittered points
+over the first 112 metres against the existing orthographic sun shadow.
+The final pass limits this field by full-resolution depth at silhouettes.
+Solar elevation, viewing direction, haze, cloud cover and warmth control
+scattering. At night, under shelter, in dense overcast or with shadows
+or SSAO disabled the pass only extracts highlights. There is no new
+shadow render or full-size texture.

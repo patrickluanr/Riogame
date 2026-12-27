@@ -154,3 +154,37 @@ test('the residential walk starts on clear pavement and faces a portaria', async
     return Math.hypot(u, v) < 8 && Math.abs(Math.atan2(u, -v) - yaw) < .19
   }))
 })
+
+test('mapped Rio destinations and fixtures have valid labels, geometry and clearance', async () => {
+  const { Batch } = await import('../src/mesh.ts')
+  const { Bucket } = await import('../src/surface.ts')
+  const { loadFixtures, localFixtures } = await import('../src/pracas.ts')
+  const sites = JSON.parse(gunzipSync(readFileSync('public/data/destinations.bin')))
+  assert(sites.length > 7000)
+  assert(sites.every(([n, x, z, category, district]) => n && Number.isFinite(x + z) && category && district))
+  assert(sites.some(([name,,, category]) => category === 'Museu' && name.includes('Amanhã')))
+  const fixtures = JSON.parse(gunzipSync(readFileSync('public/data/fixtures.bin')))
+  const lookup = await loadFixtures()
+  const kinds = new Set()
+  const road = new Bucket()
+  const emit = (kind, x, y, z, draw) => draw()
+  for (const [x, z, kind] of fixtures) {
+    assert(lookup.near(x, z).some(([u, v, k]) => u === x && v === z && k === kind))
+    if (kinds.has(kind)) continue
+    kinds.add(kind)
+    const props = new Batch()
+    const hits = []
+    const build = (clear, height) => localFixtures(props, [[x, z, kind]], x, z, road,
+      clear, height, hit => hits.push(hit), emit)
+    build(() => false, () => 3)
+    build(() => true, (u, v) => 3 + (v - z) * 3)
+    assert.equal(props.ix.length + hits.length, 0)
+    build(() => true, () => 3)
+    assert.equal(hits.length, 1)
+    assert(props.ix.length > 0 && props.p.every(Number.isFinite))
+    assert(props.ix.every(idx => idx >= 0 && idx < props.p.length / 3))
+    for (let i = 0; i < props.fx.length; i += 2)
+      if (props.fx[i] === 89) assert(props.fx[i + 1] >= 0 && props.fx[i + 1] < 32)
+  }
+  assert.equal(kinds.size, 10)
+})
