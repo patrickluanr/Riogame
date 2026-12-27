@@ -189,7 +189,9 @@ presence/no-stale, not duplicate-freedom — see above).
 | `gps.worker.ts` | Lazy graph loader. Returns visible road geometry, computes routes and rasterizes surveyed footprints for up to nine visible cells at street zoom on supported browsers. |
 | `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. Lazy chunk, loaded in parallel with world boot. |
 | `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
-| `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |
+| `vehicle.ts` | Decodes Blender meshes, smooths finish normals, assembles independently steerable wheels and instanced traffic and parking templates. |
+| `fleet.ts` | Brazilian fleet dimensions and axle positions shared by rendering, steering and collision. |
+| `fleetMeshes.ts` | Millimetre-packed Blender meshes. Regenerate with `blender -b --factory-startup -P scripts/frota.py` to also write `models/Frota.blend`. |
 | `visibility.ts` | Angular building occlusion and frustum tests trim contiguous index ranges for each camera. |
 | `walkGraph.ts` | Pure sidewalk graph: nodes/edges, A* routing, destination weighting, crossing signal/gap logic. Only the signal-phase (`pedSignal`) and gap-acceptance (`gapAcceptable`) helpers are wired into live pedestrians; graph construction/routing is not yet used by agents. |
 | `world.ts` | Renderer, shared uniforms, sky/sea, frame loop, shadow/reflection/wet passes, weather/time; wires settings, attractor density, pedestrian context/stimuli, traffic obstacles, ambient audio and barks. |

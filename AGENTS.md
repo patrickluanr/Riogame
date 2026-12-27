@@ -78,7 +78,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,
   `src/frontages.ts`, `src/rail.ts`, `src/utilities.ts`, `src/transmission.ts`, `src/regulation.ts`,
   `src/aerials.ts`, `src/showroom.ts`, `src/maracana.ts`, `src/marina.ts`, `src/details.ts`.
-- Agents/props: `src/vehicle.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
+- Agents/props: `src/vehicle.ts`, `src/fleet.ts`, `src/fleetMeshes.ts`, `src/traffic.ts`, `src/pedestrians.ts`,
   `src/trees.ts`, `src/foliage.ts`, `src/environment.ts`, `src/streetLight.ts` (worker lighting and roof field), `src/solar.ts`,
   `src/collision.ts` (rotated-box bodies), `src/plates.ts` (sign symbols),
   `src/attractors.ts` (pedestrian density field; live use is a density

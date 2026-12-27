@@ -17,6 +17,9 @@ varying vec3 P,N,dim;
 varying vec2 st;
 flat out vec2 tag;
 varying vec3 paint,local;
+#if defined(COUPE) || defined(FLEET)
+varying vec3 cabinRay;
+#endif
 void main(){
   vec4 world=vec4(position,1.);
   #ifdef USE_INSTANCING
@@ -59,8 +62,15 @@ void main(){
     world.xyz+=side*(sign(uv.x)*width*inversesqrt(max(.000001,dot(side,side))));
   }
   #endif
-  #ifdef COUPE
-  N=mat3(modelMatrix)*normal;
+  #if defined(COUPE) || defined(FLEET)
+  #ifdef USE_INSTANCING
+  mat3 carBasis=mat3(modelMatrix)*mat3(instanceMatrix);
+  N=carBasis*normal;
+  #else
+  mat3 carBasis=mat3(modelMatrix);
+  N=carBasis*normal;
+  #endif
+  cabinRay=(world.xyz-cameraPosition)*carBasis;
   dim=position;
   #endif
   P=world.xyz;
@@ -85,6 +95,9 @@ const fragment =
   atmosphere +
   /*glsl*/ `
 varying vec3 paint,local;
+#if defined(COUPE) || defined(FLEET)
+varying vec3 cabinRay;
+#endif
 varying vec2 st;
 flat in vec2 tag;
 #ifdef PAVEMENT
@@ -116,11 +129,32 @@ float glyph(int code,vec2 xy){
   int bit=cell.y*3+2-cell.x;
   return float((masks[clamp(code,0,19)]>>bit)&1);
 }
+#if defined(COUPE) || defined(FLEET)
+// Intersect the sightline through tinted glass with the upholstered seats.
+// Panel space keeps the silhouettes fixed while the viewing angle changes.
+float seatHit(vec3 p,vec3 ray,vec3 center,vec3 size){
+  vec3 d=ray/size, o=(p-center)/size;
+  float t=clamp(-dot(o,d)/dot(d,d),0.,2.35);
+  vec3 delta=o+t*d;
+  return (1.-smoothstep(.88,1.06,dot(delta,delta)))*smoothstep(.015,.085,t);
+}
+vec3 cabin(vec3 p,vec3 ray){
+  float silhouette=0.;
+  for(int i=0;i<4;i++){
+    vec3 c=vec3((i%2==0?-.372:.372),.804,i<2?.055:.793);
+    silhouette=max(silhouette,seatHit(p,ray,c,vec3(.251,.366,.131)));
+    silhouette=max(silhouette,seatHit(p,ray,c+vec3(0.,.34,.046),vec3(.133,.124,.083)));
+  }
+  float farLight=smoothstep(.85,1.19,p.y+ray.y*.98);
+  vec3 fabric=mix(vec3(.038,.053,.058),vec3(.254,.309,.322),farLight);
+  return mix(fabric,vec3(.031,.032,.037),silhouette)*(.15+.85*day);
+}
+#endif
 float pow8(float x){x*=x;x*=x;return x*x;}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
   float k=abs(tag.x);
-  #ifdef COUPE
+  #if defined(COUPE) || defined(FLEET)
   if(k>.5&&k<2.5&&abs(dot(norm,N))>.68){
     vec3 panel=dot(norm,N)<0.?-N:N;
     norm=normalize(mix(norm,panel,.92));
@@ -444,7 +478,7 @@ void main(){
       vec2 rel=P.xz-autoBody.xy;
       vec2 box=vec2(dot(facing,rel),dot(vec2(-facing.y,facing.x),rel));
       float bodyDist=length(max(abs(box)-vec2(1.83,.724),vec2(0.)));
-      float tyre=length((abs(box)-vec2(1.419,.814))*vec2(.82,1.27));
+      float tyre=length((abs(box-vec2(.1145,0.))-vec2(1.34,.795))*vec2(.82,1.27));
       ao*=(.36+.64*smoothstep(.0,.85,bodyDist))*(.46+.54*smoothstep(.09,.433,tyre));
     }
   }
@@ -1028,7 +1062,11 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
-    #ifdef COUPE
+    #if defined(COUPE) || defined(FLEET)
+    if(k>1.5&&k<2.5&&d<32.){
+      vec3 seats=cabin(dim,normalize(cabinRay));
+      result=mix(result,seats,.47*(1.-grazing)*(1.-smoothstep(16.,32.,d)));
+    }
     if(k<2.5){
       // Dielectric topcoat over metallic flakes and dark smoked glass.
       // Keep the grain in panel space as the car moves.
@@ -1037,7 +1075,7 @@ void main(){
       float fleck=texture2D(noiseTex,panelUV*1.62).g-.5;
       float glint=pow(max(0.,dot(ref,sunDir)),520.);
       vec3 key=beamColor*shadow*(1.-weather.x);
-      float coat=.047+.53*grazing*grazing;
+      float coat=.031+.54*grazing*grazing;
       vec3 environment=mirror*(.25+.75*day);
       result=sqrt(mix(result*result,environment*environment,coat*(1.-.34*glazing)));
       result+=key*glint*(.85+grazing);

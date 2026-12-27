@@ -1,4 +1,5 @@
-import { boxContact, type Contact, type Body, carBody, touches, overlaps, trafficScale } from './collision'
+import { fleet } from './fleet'
+import { boxContact, type Contact, type Body, carBody, touches, overlaps, fleetIndex } from './collision'
 import * as T from 'three'
 import { along, at, nodeKey, bound, lanePoint, closest } from './roads'
 import type { Strip } from './surface'
@@ -637,21 +638,23 @@ export class Traffic {
             : along(pt.s) + (driver.direction < 0 ? Math.PI : 0)
         changed = true
       }
-      const i = driver.style % 5,
+      const i = fleetIndex(driver.style),
         m = this.meshes[i],
         idx = m.count++
-      const nose = next(1.45, noseSample),
-        rear = next(-1.45, rearSample)
-      const grade = nose && rear ? Math.atan2(this.height(nose) - this.height(rear), 2.9) : 0
+      const model = fleet[i]
+      const nose = next(-model.front, noseSample),
+        rear = next(-model.rear, rearSample)
+      const grade = nose && rear ? Math.atan2(this.height(nose) - this.height(rear), model.rear - model.front) : 0
       rotation.setFromEuler(euler.set(bound(grade, -0.24, 0.24), -driver.yaw, 0, 'YXZ'))
       m.setMatrixAt(
         idx,
         matrix.compose(
           position.set(driver.x, driver.y + 0.024, driver.z),
           rotation,
-          scale.set(0.94, 1, trafficScale[i]),
+          scale.set(1, 1, 1),
         ),
       )
+      matrix.scale(scale.set(model.width / 1.9, 1, model.length / 4.53))
       this.contacts.setMatrixAt(this.contacts.count++, matrix)
       const colorIndex = driver.style % colors.length
       if (this.colorCache[i][idx] !== colorIndex) {
