@@ -4,6 +4,8 @@ A browser-based street driving and walking game set in geographically registered
 
 ## City map and GPS
 
+The radar widens smoothly as you accelerate and shows more of the road ahead.
+Zoom in on the city map to see individual buildings and tap a place icon to route there.
 Tap the minimap or press **N**. Pan by dragging, zoom with pinch, wheel or
 +/−, then tap a point or choose a search result. **Resume** keeps the route
 and remaining distance on the minimap. **◎** centers on you, **↔** fits the

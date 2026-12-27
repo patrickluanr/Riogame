@@ -186,7 +186,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
 | `cityMap.ts` | Paused chart, touch gestures, waypoint selection and remaining distance on the rotating radar. |
 | `gps.ts` | Indexed road graph and driving or walking A* search with endpoint projection. |
-| `gps.worker.ts` | Lazy graph loader. Returns visible road geometry and computes routes outside the frame loop. |
+| `gps.worker.ts` | Lazy graph loader. Returns visible road geometry, computes routes and rasterizes surveyed footprints for up to nine visible cells at street zoom on supported browsers. |
 | `ui.ts` | HUD, radar, pause menu (incl. settings/save/continue), search/fast travel, touch controls (incl. driving horn button), time/weather controls, bark bubble. Lazy chunk, loaded in parallel with world boot. |
 | `utilities.ts` | Indexes the supplementary survey and builds footpaths, stairs, utility poles and service drops. |
 | `vehicle.ts` | Player coupe + parked-car geometry, wheel model, parking placement. |

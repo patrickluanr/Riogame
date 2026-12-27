@@ -38,6 +38,40 @@ export function cityMap(g: Player, resume: () => void) {
     title = dialog.querySelector('b')!
   const distance = document.getElementById('gpsDistance')!
   const chart = new Image()
+  const markers: [number, number, number, number, string][] = []
+  const icons: Record<string, Path2D> = {
+    Posto: new Path2D('M-6 5H3M-5 5V-5H1V5M-4 -1H0M1 0H3V3Q5 5 5 2V-2L3 -5'),
+    Museu: new Path2D('M-6 -2L0 -6L6 -2ZM-4 0V4M0 0V4M4 0V4M-6 6H6'),
+    Mirante: new Path2D('M-6 4L-1 -5L4 4ZM2 0L4 -2L7 4H4'),
+    Hospital: new Path2D('M-5 -1H-1V-5H1V-1H5V1H1V5H-1V1H-5Z'),
+    Estação: new Path2D('M-5 5V-5L0 2L5 -5V5'),
+    Barcas: new Path2D('M-6 0L0 -2L6 0L4 4H-4ZM-3 -1V-5H3V-1M-6 6H6'),
+  }
+  const tiles = new Map<number, ImageBitmap>()
+  let visibleCells: number[] = []
+  let roads: Path2D[] = []
+  function cells() {
+    const out: number[] = []
+    if (scale < 0.43) return out
+    const i = (x + 40000) / 2000,
+      j = (z + 24000) / 2000
+    const w = width / scale / 4000,
+      h = height / scale / 4000
+    for (let row = Math.max(0, Math.floor(j - h)); row <= Math.min(23, j + h); row++)
+      for (let col = Math.max(0, Math.floor(i - w)); col <= Math.min(39, i + w); col++)
+        out.push(row * 40 + col)
+    return out
+      .sort(
+        (a, b) =>
+          Math.hypot((a % 40) + 0.5 - i, Math.floor(a / 40) + 0.5 - j) -
+          Math.hypot((b % 40) + 0.5 - i, Math.floor(b / 40) + 0.5 - j),
+      )
+      .slice(0, 9)
+  }
+  function releaseTiles() {
+    for (const tile of tiles.values()) tile.close()
+    tiles.clear()
+  }
   let width = 0,
     height = 0,
     x = 0,
@@ -48,7 +82,6 @@ export function cityMap(g: Player, resume: () => void) {
   let worker: Worker | undefined,
     viewID = 0,
     routeID = 0,
-    lines = new Float32Array(0),
     labels: [string, number, number, number][] = []
   let suffix = new Float64Array(0)
   let pin: Point | undefined,
@@ -97,10 +130,20 @@ export function cityMap(g: Player, resume: () => void) {
     const w = new Worker(new URL('./gps.worker.ts', import.meta.url), { type: 'module' })
     worker = w
     w.onmessage = ({ data }) => {
+      if (data.type === 'block') {
+        if (!dialog.open || !visibleCells.includes(data.cell)) {
+          data.tile.close()
+          return
+        }
+        tiles.get(data.cell)?.close()
+        tiles.set(data.cell, data.tile)
+        render()
+        return
+      }
       if (data.type === 'view') {
         if (data.id !== viewID) return
         if (!data.error) {
-          lines = data.lines
+          roads = paths(data.lines)
           labels = data.names
           render()
         }
@@ -252,16 +295,23 @@ export function cityMap(g: Player, resume: () => void) {
     clearTimeout(timer)
     const id = ++viewID
     timer = window.setTimeout(() => {
-      if (dialog.open)
-        connect().postMessage({
-          type: 'view',
-          id,
-          x,
-          z,
-          w: (width / scale) * 0.62,
-          h: (height / scale) * 0.62,
-          scale,
-        })
+      if (!dialog.open) return
+      visibleCells = cells()
+      for (const [id, tile] of tiles)
+        if (!visibleCells.includes(id)) {
+          tile.close()
+          tiles.delete(id)
+        }
+      connect().postMessage({
+        cells: visibleCells.filter((id) => !tiles.has(id)),
+        type: 'view',
+        id,
+        x,
+        z,
+        w: (width / scale) * 0.62,
+        h: (height / scale) * 0.62,
+        scale,
+      })
     }, 85)
   }
   function move() {
@@ -288,6 +338,16 @@ export function cityMap(g: Player, resume: () => void) {
     canvas.height = Math.round(height * ratio)
     move()
   }
+  function paths(lines: Float32Array) {
+    const roads = [new Path2D(), new Path2D(), new Path2D(), new Path2D()]
+    for (let i = 0; i < lines.length; i += 5) {
+      const t = lines[i],
+        p = roads[t < 0 ? 0 : t < 2 ? 1 : t < 4 ? 2 : 3]
+      p.moveTo(lines[i + 1], lines[i + 2])
+      p.lineTo(lines[i + 3], lines[i + 4])
+    }
+    return roads
+  }
   function draw() {
     const r = canvas.width / width
     ctx.setTransform(r, 0, 0, r, 0, 0)
@@ -298,21 +358,20 @@ export function cityMap(g: Player, resume: () => void) {
     ctx.scale(scale, scale)
     ctx.translate(-x, -z)
     if (chart.naturalWidth) ctx.drawImage(chart, -40000, -24000, 80000, 48000)
-    ctx.fillStyle = '#04091678'
+    ctx.fillStyle = scale > 0.42 ? '#040910b5' : '#04091693'
     ctx.fillRect(-40000, -24000, 80000, 48000)
-    const roads = [new Path2D(), new Path2D(), new Path2D(), new Path2D()]
-    for (let i = 0; i < lines.length; i += 5) {
-      const t = lines[i],
-        p = roads[t < 0 ? 0 : t < 2 ? 1 : t < 4 ? 2 : 3]
-      p.moveTo(lines[i + 1], lines[i + 2])
-      p.lineTo(lines[i + 3], lines[i + 4])
-    }
+    if (scale >= 0.43)
+      for (const [cell, tile] of tiles)
+        ctx.drawImage(tile, (cell % 40) * 2000 - 40000, Math.floor(cell / 40) * 2000 - 24000, 2000, 2000)
     ctx.lineCap = 'round'
-    roads.forEach((p, i) => {
-      ctx.strokeStyle = ['#71837c', '#879096', '#b2bcc1', '#e3dfcd'][i]
-      ctx.lineWidth = Math.max([0.7, 1, 1.5, 2][i] / scale, [1, 3, 5, 8][i])
-      ctx.stroke(p)
-    })
+    // Continuous black casings across intersections and finer lanes at close zoom.
+    for (const border of [true, false])
+      roads.forEach((p, i) => {
+        ctx.strokeStyle = border ? '#10151a' : ['#71837c', '#9ca5aa', '#d3d7d6', '#fff3d7'][i]
+        ctx.lineWidth =
+          Math.max([0.65, 1.2, 1.65, 2.3][i] / scale, [1, 3.7, 5.8, 8][i]) + (border ? 1.8 / scale : 0)
+        ctx.stroke(p)
+      })
     trace(ctx, scale)
     ctx.restore()
     function screen(a: number, b: number): Point {
@@ -375,6 +434,37 @@ export function cityMap(g: Player, resume: () => void) {
       ctx.fillText(name, u, v)
     }
     if (scale < 0.8) for (const [name, a, b] of districts) label(name.toUpperCase(), a, b, true)
+    markers.length = 0
+    if (scale > 0.115)
+      for (const [name, a, b, category] of sights) {
+        const [u, v] = screen(a, b)
+        if (u < 16 || u > width - 16 || v < 82 || v > height - 100 || (u > width - 78 && v > height - 242))
+          continue
+        if (used.some(([l, y, r]) => Math.abs(y - v) < 33 && l < u + 27 && r > u - 27)) continue
+        used.push([u - 14, v, u + 14])
+        ctx.fillStyle = '#12171c'
+        ctx.beginPath()
+        ctx.arc(u, v, 10, 0, 7)
+        ctx.fill()
+        ctx.strokeStyle = '#e8e9dd'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+        ctx.font = 'bold 12px sans-serif'
+        ctx.fillStyle = category === 'Hospital' ? '#ff9386' : '#fff4d7'
+        markers.push([u, v, a, b, name])
+        const icon = category && icons[category]
+        if (icon) {
+          ctx.save()
+          ctx.translate(u, v)
+          ctx.strokeStyle = ctx.fillStyle
+          ctx.lineCap = 'round'
+          ctx.stroke(icon)
+          ctx.restore()
+        } else ctx.fillText('★', u, v + 4)
+        ctx.strokeStyle = '#0d131a'
+        ctx.lineWidth = 3
+        if (scale > 0.65) label(name, a, b + 28 / scale, false)
+      }
     if (scale > 0.23) for (const [name, a, b] of labels) label(name, a, b, false)
     ctx.save()
     ctx.translate(...screen(...pos()))
@@ -393,6 +483,7 @@ export function cityMap(g: Player, resume: () => void) {
     ctx.strokeText(format(unit), 18, height - 105)
     ctx.fillText(format(unit), 18, height - 105)
   }
+  const sights: Place[] = []
   const districts: Place[] = []
   const keys = new Map<Place, string>()
   function search() {
@@ -430,6 +521,23 @@ export function cityMap(g: Player, resume: () => void) {
     ])
     const rows: Place[] = JSON.parse(new TextDecoder().decode(data))
     districts.push(...areas)
+    for (const row of rows)
+      if (
+        row[3] &&
+        [
+          'Museu',
+          'Mirante',
+          'Estação',
+          'Hospital',
+          'Forte',
+          'Estádio',
+          'Barcas',
+          'Posto',
+          'Teatro',
+          'Monumento',
+        ].includes(row[3])
+      )
+        sights.push(row)
     places = [...districts, ...rows, ...roads.map(([n, a, b]): Place => [n, a, b])]
     for (const place of places) keys.set(place, normalize(place[0]))
     search()
@@ -493,8 +601,11 @@ export function cityMap(g: Player, resume: () => void) {
     move()
   }
   canvas.onpointerup = (e) => {
-    if (pointers.delete(e.pointerId) && tap)
-      target([x + (e.clientX - width / 2) / scale, z + (e.clientY - height / 2) / scale])
+    if (pointers.delete(e.pointerId) && tap) {
+      const hit = markers.find(([u, v]) => Math.hypot(e.clientX - u, e.clientY - v) < 17)
+      if (hit) target([hit[2], hit[3]], hit[4])
+      else target([x + (e.clientX - width / 2) / scale, z + (e.clientY - height / 2) / scale])
+    }
     tap = undefined
   }
   canvas.onpointercancel = (e) => {
@@ -514,7 +625,8 @@ export function cityMap(g: Player, resume: () => void) {
       if (dialog.open) return
       canvas.width = canvas.height = 1
       chart.removeAttribute('src')
-      lines = new Float32Array(0)
+      roads = []
+      releaseTiles()
       labels = []
       if (!pin) {
         worker?.terminate()

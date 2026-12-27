@@ -605,7 +605,7 @@ a {
 }
 @media (max-height: 470px) {
   #mini {
-    width: 108px;
+    width: clamp(108px, 22vw, 132px);
   }
   #places {
     height: 110px;
