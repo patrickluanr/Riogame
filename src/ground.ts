@@ -1,3 +1,4 @@
+import { fleet } from './fleet'
 import { carBody, rebound, touches, type Contact } from './collision'
 import * as T from 'three'
 import { Avenue } from './avenue'
@@ -177,7 +178,7 @@ export class Ground {
     public p: Pilot,
     public avenue: Avenue,
   ) {
-    this.car = coupe(0xf38321, avenue.material, true)
+    this.car = coupe(0xb91825, avenue.material, true)
     this.car.group.visible = false
     avenue.city.root.add(this.car.group)
     // Traffic near misses join the same stimulus bus as horn/impacts.
@@ -462,9 +463,9 @@ export class Ground {
           ? -1
           : 1 + Number(abs > 10) + Number(abs > 18.7) + Number(abs > 26.9) + Number(abs > 37)
       this.steer += (side - this.steer) * steerK
-      const steeringLimit = Math.min(0.577, Math.atan((2.856 * (13.6 * grip)) / Math.max(1, v * v)))
+      const steeringLimit = Math.min(0.577, Math.atan(((fleet[0].rear - fleet[0].front) * (13.6 * grip)) / Math.max(1, v * v)))
       this.wheelAngle = this.steer * steeringLimit
-      const yawRate = (this.speed * Math.tan(this.wheelAngle)) / 2.856 + drift * this.steer * 1.16
+      const yawRate = (this.speed * Math.tan(this.wheelAngle)) / (fleet[0].rear - fleet[0].front) + drift * this.steer * 1.16
       // Rear slip lags chassis rotation on handbrake turns. Release restores traction.
       this.slip += (-this.steer * drift * 0.64 - this.slip) * (1 - Math.exp(-h * (drift ? 7 : 4.3) * grip))
       const turn = yawRate * h
@@ -544,7 +545,7 @@ export class Ground {
       }
       this.yaw = yaw
       this.pos.set(nx, next.ground, nz)
-      this.rolling += distance / 0.36
+      this.rolling += distance / fleet[0].radius
     }
   }
   private walkStep(block: Avenue, vx: number, vz: number) {

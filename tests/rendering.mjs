@@ -360,3 +360,34 @@ test('coupe panel normals stay finite and use shared uniforms without changing w
   assert.equal(normals.count, shell.geometry.attributes.position.count)
   assert(normals.array.every(Number.isFinite))
 })
+
+test('Brazilian fleet uses the Blender dimensions, axles, profiles and parking transforms', async () => {
+  const { fleet } = await import('../src/fleet.ts')
+  const { coupe, Parking } = await import('../src/vehicle.ts')
+  const { carBody, fleetIndex } = await import('../src/collision.ts')
+  const mat = new T.ShaderMaterial()
+  const parking = new Parking(mat)
+  assert.equal(parking.templates.length, fleet.length)
+  assert.equal(new Set(fleet.map(c => c.name)).size, 18)
+  const covered = new Set()
+  for (let seed = 320001; seed < 323001; seed += 13) covered.add(fleetIndex(seed))
+  assert.equal(covered.size, fleet.length)
+  for (const [i, spec] of fleet.entries()) {
+    const mesh = parking.templates[i]
+    const car = coupe(0xffffff, mat, false, i)
+    assert.equal(car.group.name, spec.name)
+    assert.deepEqual(car.wheels.map(w => w.position.z), [spec.front, spec.front, spec.rear, spec.rear])
+    assert(car.wheels.every(w => w.position.y === spec.radius))
+    assert(mesh.attributes.normal.array.every(Number.isFinite))
+    mesh.computeBoundingBox()
+    const bounds = mesh.boundingBox
+    const hull = carBody(0, 0, 0, i, true)
+    assert(Math.abs(bounds.min.y) < .003, spec.name)
+    assert(Math.abs(bounds.max.y - spec.height) < .08, spec.name)
+    assert(Math.abs(bounds.max.z - hull.halfLength) < .025, spec.name)
+    assert(Math.abs(bounds.min.z + hull.halfLength) < .025, spec.name)
+    parking.add(0, 0, 0, 0, 0, i)
+    assert.equal(parking.parked[i].length, 1)
+    assert.equal(parking.parked[i][0].matrix.determinant(), 1)
+  }
+})

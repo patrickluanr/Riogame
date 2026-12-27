@@ -1,19 +1,19 @@
+import { fleet } from './fleet'
 // All dimensions are in metres and use vehicle.ts's local X and negative Z.
 export type Body = { x: number; z: number; c: number; s: number; halfWidth: number; halfLength: number }
-export const parkedScale = [0.97, 0.865, 1.01, 0.897, 0.94]
-export const trafficScale = [0.97, 0.86, 1.01, 0.94, 0.91]
+// Mix high bits so paint, travel direction and model are independent.
+export function fleetIndex(seed: number) {
+  if (seed >= 0 && seed < fleet.length) return seed
+  const mixed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b)
+  return ((mixed ^ (mixed >>> 16)) >>> 0) % fleet.length
+}
 export function body(x: number, z: number, yaw: number, halfWidth: number, halfLength: number): Body {
   return { x, z, c: Math.cos(yaw), s: Math.sin(yaw), halfWidth, halfLength }
 }
-export function carBody(x: number, z: number, yaw: number, style = -1, parked = false) {
-  const i = style % 5
-  return body(
-    x,
-    z,
-    yaw,
-    style < 0 ? 0.974 : (i === 1 ? 0.93 : 0.974) * 0.94,
-    2.265 * (style < 0 ? 1 : (parked ? parkedScale : trafficScale)[i]),
-  )
+export function carBody(x: number, z: number, yaw: number, style = -1, _parked = false) {
+  const car = fleet[style < 0 ? 0 : fleetIndex(style)]
+  // Include bumper plates and a partial mirror allowance.
+  return body(x, z, yaw, car.width * .5 + .036, car.length * .5 + .05)
 }
 export function touches(a: Body, x: number, z: number, r: number) {
   const dx = x - a.x,
