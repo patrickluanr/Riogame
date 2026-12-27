@@ -247,10 +247,17 @@ Four module workers build geometry and return transferable buffers.
   major silhouettes within 14 km, with a shorter detail radius per model.
   Within 2.4 km the wheel rotates and 54 cabins stay upright.
 
+- **Tile integration** starts on the next animation frame, reprioritizing
+  queued work by current visibility, distance and age. A drain runs up to
+  12 jobs with soft limits of 0.9 MB and 1.35 ms on smaller devices,
+  1.2 MB and 2 ms otherwise. One oversized job can always progress.
+  Above 3.6 MB or 7.2 MB pending respectively, new requests concentrate
+  on the two nearest ranked cells. Each building band has a revision so
+  an old reply cannot repopulate a reloaded band.
 - **Buildings** (City → blocks worker): per tile, records sorted by height;
   request carries `threshold` (goal) and `ceiling` (already resident), worker
   returns only missing height bands (0/8/15/32 m). Decoded tile cache capped
-  at ~42 tiles. Max 2 concurrent requests. Inside each batch the worker
+  at ~42 tiles. Concurrency follows the device cap. Inside each batch the worker
   groups whole parcels into a Morton-ordered 4×4 grid. The renderer checks
   exact bounds and skips an invisible prefix and suffix of the index buffer.
   Interior gaps stay in the draw, preserving one submission per batch.

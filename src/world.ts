@@ -1374,7 +1374,7 @@ export class World {
     env.lantern.value.set(x, z, ground.yaw, ground.mode ? ground.pos.y : pos.y - relative)
     this.lighting.update(ground.avenue, dark)
     // Resolve the camera level, so an open road above a tunnel stays wet.
-    const under = env.weather.value.y > .4 && ground.mode && !ground.flying &&
+    const under = ground.mode && !ground.flying &&
       ground.avenue.ready && ground.avenue.hasTunnels
         ? ground.avenue.locate(pos.x, pos.z, false, ground.pos.y)
         : undefined
@@ -1602,7 +1602,7 @@ export class World {
       const presentStart = this.perfEnabled ? performance.now() : 0
       this.gpuBegin('present')
       try {
-        this.fsr.present(this.renderer, this.camera)
+        this.fsr.present(this.renderer, this.camera, sun && !sheltered ? env : undefined)
       } finally {
         this.gpuEnd()
         this.recordPass('present')

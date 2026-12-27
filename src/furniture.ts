@@ -60,19 +60,32 @@ export function lamp(
 export function bench(b: Batch, x: number, y: number, z: number, heading: number) {
   const c = Math.cos(heading),
     s = Math.sin(heading)
+  const variant = Math.floor(Math.abs(x * .351 + z * .718)) % 4
+  const wood = [0xa67040, 0x8b5f40, 0x8e7255, 0x43685d][variant]
   for (const u of [-0.81, 0.81]) {
+    if (variant !== 2) {
+      b.box(x + u*c - s*.147, y + .596, z + u*s + c*.147, .044, .201, .044, 0x34413e, -heading, 3)
+      b.box(x + u*c + s*.017, y + .688, z + u*s - c*.017, .073, .045, .441, 0x364441, -heading, 3)
+    }
     b.box(x + u * c, y + 0.21, z + u * s, 0.12, 0.49, 0.57, 0x394742, -heading)
     b.box(x + u * c + s * 0.25, y + 0.57, z + u * s - c * 0.25, 0.085, 0.82, 0.069, 0x283536, -heading)
   }
   for (let j = 0; j < 5; j++) {
     const v = j * 0.113 - 0.23
-    b.box(x - s * v, y + 0.49, z + c * v, 2.08, 0.055, 0.1, 0xa67040, -heading)
+    b.box(x - s * v, y + 0.49, z + c * v, 2.08, 0.055, 0.1, wood, -heading)
   }
   for (let j = 0; j < 3; j++)
-    b.box(x + s * 0.23, y + 0.65 + j * 0.115, z - c * 0.23, 2.07, 0.083, 0.042, 0xb27b4a, -heading)
+    b.box(x + s * 0.23, y + 0.65 + j * 0.115, z - c * 0.23, 2.07, 0.083, 0.042, wood, -heading)
 }
 export function bin(b: Batch, x: number, y: number, z: number) {
-  b.bar([x, y - 0.23, z], [x, y + 0.91, z], 0.248, 0xe16d22)
+  const paint = Math.floor(x + z) % 5 ? 0xe16d22 : 0x2e6b57
+  b.bar([x, y - 0.23, z], [x, y + 0.91, z], 0.248, paint)
+  for (const lift of [.137, .746]) b.bar([x, y + lift, z], [x, y + lift + .033, z], .257, 0x484b44)
+  for (const dir of [-1, 1]) {
+    const v = z + dir*.251, u = dir*.144
+    b.box(x, y + .526, z + dir*.215, .316, .117, .064, paint)
+    b.quad([x-u, y+.476, v], [x+u, y+.476, v], [x+u, y+.576, v], [x-u, y+.576, v], paint, 89, 1, 1, 8)
+  }
   b.bar([x, y + 0.89, z], [x, y + 0.94, z], 0.264, 0x45423a)
   b.bar([x, y + 0.93, z], [x, y + 0.95, z], 0.2, 0x151811)
 }
@@ -122,6 +135,17 @@ export function kiosk(b: Batch, x: number, y: number, z: number, angle: number, 
       1,
       paint === 0x168188 ? 4 : 9,
     )
+    // Ice chest, menu board and a layered counter under the existing fascia.
+    const at = (u: number, h: number, v: number): XYZ =>
+      [x + dir * (c * u - s * v), y + h, z + dir * (s * u + c * v)]
+    b.box(...at(.534, 1.343, 1.65), .566, .292, .226, 0x265c82, -angle)
+    b.box(...at(.534, 1.502, 1.65), .59, .042, .238, 0xe3e4d3, -angle)
+    b.box(...at(-.54, 1.581, 1.564), .686, .736, .036, 0xbb8752, -angle)
+    b.quad(at(-.851, 1.704, 1.588), at(-.229, 1.704, 1.588), at(-.229, 1.916, 1.588),
+      at(-.851, 1.916, 1.588), 0x244036, 89, 1, 1, paint === 0x168188 ? 29 : 10)
+    b.quad(at(-.851, 1.253, 1.588), at(-.229, 1.253, 1.588), at(-.229, 1.704, 1.588),
+      at(-.851, 1.704, 1.588), 0x244036, 90)
+    b.box(...at(0, 2.311, 1.743), 2.29, .048, .11, 0xece6cc, -angle, 4)
     for (const u of [-1.05, 0, 1.05]) {
       const px = x + c * u - s * dir * 1.696,
         pz = z + s * u + c * dir * 1.696
@@ -182,6 +206,26 @@ export function shelter(b: Batch, x: number, y: number, z: number, a: number, si
   for (const v of [-0.94, 0.94]) box(0, v, 0.23, 0.158, 0.118, 0.512, 0x455358)
   box(0, -1.51, 1.46, 0.916, 0.119, 1.84, 0x166277)
   box(0, -1.51, 2.24, 0.84, 0.133, 0.17, 0xf6c659)
+  const pt = (u: number, v: number, h: number): XYZ =>
+    [x + u * c * side + v * s, y + h, z + u * s * side - v * c]
+  for (const dir of [-1, 1]) {
+    const w = -dir * side * .381
+    const v = -1.51 + dir * .069
+    b.quad(pt(-w, v, .728), pt(w, v, .728), pt(w, v, 2.112), pt(-w, v, 2.112), 0x275a76, 90)
+    b.quad(pt(-w, v, 2.163), pt(w, v, 2.163), pt(w, v, 2.317), pt(-w, v, 2.317), 0x155681, 89, 1, 1, 16)
+  }
+  const end = .501 * side
+  b.quad(pt(-.778, end, 2.455), pt(-.778, -end, 2.455), pt(-.778, -end, 2.649), pt(-.778, end, 2.649),
+    0x19658f, 89, 1, 1, 15)
+  for (const v of [-.41, .41]) {
+    box(.122, v, .589, .047, .046, .201, 0x51585d, 3)
+    box(0, v, .688, .361, .058, .057, 0x51585d, 3)
+  }
+  box(.124, 1.517, 1.214, .055, .056, 1.36, 0xeeb133, 3)
+  for (const h of [.564, 1.864]) box(.246, 1.517, h, .249, .057, .061, 0xeeb133, 3)
+  for (const h of [1.28, 1.36]) box(.38, 0, h, .061, 2.954, .032, 0xb3cecc)
+  box(-.26, 0, 2.571, .143, 1.847, .044, 0xe3eadf, 4)
+  box(.672, 0, 2.743, .085, 3.636, .063, 0x495356, 3)
 }
 
 // Beach concession cart. All parts fit inside the registered footprint.
@@ -198,6 +242,9 @@ export function carrinho(b: Batch, x: number, y: number, z: number, angle: numbe
       b.bar(pt(u, dir * 0.423, 0.195), pt(u, dir * 0.433, 0.195), 0.109, 0xd1ccbb, 3)
     }
     b.bar(pt(dir * 0.65, 0, 0.97), pt(dir * 0.65, 0, 2.13), 0.023, 0x989a93, 3)
+    const f = dir * .379
+    b.quad(pt(-dir * .455, f, .501), pt(dir * .455, f, .501), pt(dir * .455, f, .781),
+      pt(-dir * .455, f, .781), body, 89, 1, 1, coco ? 30 : 29)
     const v = dir * 0.61
     b.quad(
       pt(-dir * 0.905, v, 1.941),
@@ -216,6 +263,11 @@ export function carrinho(b: Batch, x: number, y: number, z: number, angle: numbe
     b.box(...pt((j - 4) * 0.204, 0, 2.239), 0.203, 0.021, 1.23, j % 2 ? body : 0xfff6d6, -angle)
   b.box(...pt(-0.32, 0, 1.186), 0.54, 0.383, 0.46, 0xf0efdc, -angle)
   b.box(...pt(-0.32, 0, 1.39), 0.56, 0.055, 0.47, body, -angle)
+  // Nest of paper cups, rolled rim and straws by the cooler.
+  b.bar(pt(.007, 0, .988), pt(.007, 0, 1.204), .058, 0xe6e4cf)
+  b.bar(pt(.007, 0, 1.199), pt(.007, 0, 1.218), .064, 0xfbf9e9)
+  for (let j = -1; j <= 1; j++)
+    b.bar(pt(.007 + .019 * j, 0, 1.217), pt(.007 + .044 * j, .027, 1.31), .006, 0xb64125, 3, false)
   for (let i = 0; i < 6; i++) {
     const p = pt(0.16 + 0.144 * (i % 3), i < 3 ? -0.124 : 0.115, 1.086)
     if (coco) b.sphere(...p, 0.085, 0.094, 0.084, i % 2 ? 0x95aa34 : 0x809738)

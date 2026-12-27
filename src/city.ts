@@ -3,10 +3,9 @@
 // blocks.worker.ts (buildings) and relief.worker.ts (terrain). Street
 // masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
-import { asset, elevation, fetchJson, file, readView } from './data'
+import { asset, elevation, fetchJson, file, readView, yieldFrame } from './data'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
-import { yieldFrame } from './trees'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 
 type Terrain = T.Mesh<T.BufferGeometry, T.ShaderMaterial>
@@ -22,6 +21,7 @@ interface Cell {
   bases?: Map<number, T.BufferGeometry>
   limits: T.Box3
   data?: Int16Array
+  bandRevision?: Map<number, symbol>
   threshold: number
   tolerance: number
   buildings?: T.Group
@@ -182,12 +182,17 @@ export class City {
   private integrateQueue: { cost: number; cell: Cell; queuedAt: number; seq: number; run: () => void }[] = []
   private integrating = false
   private integrateSeq = 0
+  private queuedBytes = 0
   private enqueueIntegrate(cost: number, cell: Cell, run: () => void) {
+    this.queuedBytes += cost
     this.integrateQueue.push({ cost, cell, queuedAt: performance.now(), seq: this.integrateSeq++, run })
     if (this.integrating) return
     this.integrating = true
     void (async () => {
       try {
+        // Batch the first job too. Otherwise each worker message drains
+        // synchronously and starts a fresh budget in the very same frame.
+        await yieldFrame()
         while (this.integrateQueue.length) {
           // Nearest first, recomputed at drain time: the priority a
           // job was enqueued with is stale within a second at speed
@@ -206,10 +211,15 @@ export class City {
             Math.min(3000, (now - job.queuedAt) * 0.2)
           this.integrateQueue.sort((a, b) => rank(a) - rank(b) || a.seq - b.seq)
           const start = performance.now()
-          let bytes = 0
+          const small = this.buildingCap === 2
+          const allowance = small ? 900_000 : 1_200_000
+          let bytes = 0, jobs = 0
           while (this.integrateQueue.length) {
             const job = this.integrateQueue[0]!
-            if (bytes && (bytes + job.cost > 1_200_000 || performance.now() - start > 2)) break
+            if (jobs && (bytes + job.cost > allowance || jobs >= 12 ||
+                performance.now() - start > (small ? 1.35 : 2))) break
+            jobs++
+            this.queuedBytes -= job.cost
             this.integrateQueue.shift()
             bytes += job.cost
             try {
@@ -222,6 +232,7 @@ export class City {
         }
       } finally {
         this.integrating = false
+        this.stream()
       }
     })()
   }
@@ -398,45 +409,51 @@ export class City {
       // buffers upload on its first render, and a whole cell landing
       // at once was a multi-MB upload in one frame. A chunk whose
       // band was evicted (threshold rose past it) or whose group was
-      // dropped before its turn is disposed instead of attached.
+      // dropped before its turn is discarded before allocating a mesh.
+      // A fast return can request the same band again on the SAME group
+      // before the earlier reply drains. Threshold alone misses that case.
+      const revisions = c.bandRevision ??= new Map<number, symbol>()
+      const revision = Symbol()
       let pending = chunks.length
       for (const { axis, p, u, ix, band, bounds, spans } of chunks) {
-        const g = new T.BufferGeometry()
-        g.setAttribute('position', new T.BufferAttribute(p, 3))
-        g.setAttribute('axis', new T.BufferAttribute(axis, 2))
-        g.setAttribute('metrics', new T.BufferAttribute(u, 3))
-        g.setIndex(new T.BufferAttribute(ix, 1))
-        g.boundingBox = new T.Box3(
-          new T.Vector3(bounds[0], bounds[1], bounds[2]),
-          new T.Vector3(bounds[3], bounds[4], bounds[5]),
-        )
-        g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
-        const chunk = new T.Mesh(g, this.surveyMat)
-        chunk.userData.band = band
-        if (spans.length) {
-          // World decimetres. No per-frame transforms or new GPU attributes.
-          for (let k = 0; k < spans.length; k += 7) {
-            spans[k + 1] += c.x * 10
-            spans[k + 3] += c.z * 10
-            spans[k + 4] += c.x * 10
-            spans[k + 6] += c.z * 10
-          }
-          chunk.userData.spans = spans
-        }
-        // World bounds = decimetre bounds scaled x0.1, translated to the
-        // cell origin; written directly instead of clone+Matrix4+Vector3
-        // temporaries per chunk on the reply frame.
-        chunk.userData.bounds = new T.Box3(
-          new T.Vector3(bounds[0] * 0.1 + c.x, bounds[1] * 0.1, bounds[2] * 0.1 + c.z),
-          new T.Vector3(bounds[3] * 0.1 + c.x, bounds[4] * 0.1, bounds[5] * 0.1 + c.z),
-        )
+        revisions.set(band, revision)
         const cost = p.byteLength + axis.byteLength + u.byteLength + ix.byteLength
         this.enqueueIntegrate(cost, c, () => {
-          if (c.buildings === m && band >= c.threshold) {
-            m.add(chunk)
-            this.changed = true
-          } else this.queueDispose(chunk.geometry)
           if (--pending === 0) queueMicrotask(() => this.stream())
+          // A teleport may have evicted the band while this reply waited.
+          // Delay even the JS object creation and span conversion until now.
+          if (c.buildings !== m || band < c.threshold || revisions.get(band) !== revision) return
+          const g = new T.BufferGeometry()
+          g.setAttribute('position', new T.BufferAttribute(p, 3))
+          g.setAttribute('axis', new T.BufferAttribute(axis, 2))
+          g.setAttribute('metrics', new T.BufferAttribute(u, 3))
+          g.setIndex(new T.BufferAttribute(ix, 1))
+          g.boundingBox = new T.Box3(
+            new T.Vector3(bounds[0], bounds[1], bounds[2]),
+            new T.Vector3(bounds[3], bounds[4], bounds[5]),
+          )
+          g.boundingSphere = g.boundingBox.getBoundingSphere(new T.Sphere())
+          const chunk = new T.Mesh(g, this.surveyMat)
+          chunk.userData.band = band
+          if (spans.length) {
+            // World decimetres. No per-frame transforms or new GPU attributes.
+            for (let k = 0; k < spans.length; k += 7) {
+              spans[k + 1] += c.x * 10
+              spans[k + 3] += c.z * 10
+              spans[k + 4] += c.x * 10
+              spans[k + 6] += c.z * 10
+            }
+            chunk.userData.spans = spans
+          }
+          // World bounds = decimetre bounds scaled x0.1, translated to the
+          // cell origin; written directly instead of clone+Matrix4+Vector3
+          // temporaries per chunk on the reply frame.
+          chunk.userData.bounds = new T.Box3(
+            new T.Vector3(bounds[0] * 0.1 + c.x, bounds[1] * 0.1, bounds[2] * 0.1 + c.z),
+            new T.Vector3(bounds[3] * 0.1 + c.x, bounds[4] * 0.1, bounds[5] * 0.1 + c.z),
+          )
+          m.add(chunk)
+          this.changed = true
         })
       }
       if (!pending) queueMicrotask(() => this.stream())
@@ -484,14 +501,14 @@ export class City {
       // does not re-post the cell while the swap waits its turn.
       c.tolerance = tolerance
       c.data = heights
-      const geo = geometry(e.data)
+      const data = e.data
       const cost =
         (e.data.p?.byteLength ?? 0) + (e.data.normal?.byteLength ?? 0) + (e.data.ix?.byteLength ?? 0)
       this.enqueueIntegrate(cost, c, () => {
-        if (!c.visible || c.data !== heights) {
-          this.queueDispose(geo)
-          return
-        }
+        // A turn can hide a still-resident tile. Keep its geometry paired
+        // with its committed tolerance until dropLand clears c.data.
+        if (c.data !== heights) return
+        const geo = geometry(data)
         if (c.surface.geometry !== c.base) this.queueDispose(c.surface.geometry)
         c.surface.geometry = geo
         this.changed = true
@@ -854,6 +871,7 @@ export class City {
       this.blocks.remove(c.buildings)
       for (const b of c.buildings.children) this.queueDispose((b as T.Mesh).geometry)
       c.buildings = undefined
+      c.bandRevision = undefined
       c.threshold = Infinity
     }
   }
@@ -1019,8 +1037,11 @@ export class City {
     // bunched. At most two new starts per call (loop order is
     // priority order); next frame starts the next pair, staggering
     // worker replies and uploads naturally.
+    // Let the GPU catch up before requesting distant detail. Reserve the
+    // two nearest cells for immediate work after a jump or fast turn.
+    const busy = this.queuedBytes > (this.buildingCap === 2 ? 3_600_000 : 7_200_000)
     let starts = 0
-    for (let i = 0; i < Math.min(42, this.active.length) && starts < 2; i++) {
+    for (let i = 0; i < Math.min(busy ? 2 : 42, this.active.length) && starts < 2; i++) {
       const c = this.active[i]
       if (
         starts < 2 &&

@@ -283,6 +283,13 @@ export function portaria(box: Box, panel: Panel, screen: Panel, width: number, d
       box(mid, .253, door + h / 2, .064, h, .069, frame, 3)
       for (const y of [.13, h - .14]) box(mid, .243, door + y, drive - .17, .09, .06, frame, 3)
     }
+    if (near) {
+      const plaque = mid + side * drive * .218
+      box(plaque, .28, door + 1.54, .662, .203, .036, 0xe0ded4, 3)
+      panel(plaque, .302, door + 1.54, .634, .175, seed & 16 ? 0x394653 : 0x98281f, 89, seed & 16 ? 19 : 20)
+      // Amber vehicle exit beacon, mounted on the gatepost.
+      box(side * (lobby + .12), .37, door + 2.296, .097, .078, .068, 0xfc9132, 4)
+    }
     pier(lobby + .12)
     box(side * (lobby + .12), .37, door + 2.21, .14, .095, .087, 0xca5427, 3)
   }
@@ -304,6 +311,16 @@ export function portaria(box: Box, panel: Panel, screen: Panel, width: number, d
     box(u, .362, door + 1.38, .164, .323, .065, dark, 3)
     panel(u, .397, door + 1.44, .112, .076, 0x939699, 3)
     panel(u, .398, door + 1.31, .051, .043, 0x92c785, 4)
+    // Letter slot below the number plate, parcel shelf and CCTV under the canopy.
+    box(center, .35, door + .436, .407, .109, .046, frame, 3)
+    panel(center, .377, door + .436, .34, .043, 0x191b1c, 3)
+    if (seed & 4) panel(center, .336, door + .298, .319, .089, dark, 89, 22)
+    if (modern || seed % 3 === 0) {
+      const cam = u + side * .126
+      box(cam, .603, door + h - .063, .078, .122, .072, frame, 3)
+      box(cam, .643, door + h - .155, .144, .113, .231, 0xdedcd1, 3)
+      panel(cam, .764, door + h - .164, .093, .078, 0x202426, 3)
+    }
     const sign = Math.min(.853, booth - .06)
     box(center, .348, door + 2.235, sign + .032, .211, .062, 0x9b8765, 3)
     panel(center, .383, door + 2.235, sign, .183, 0x2b302e, 88)

@@ -151,6 +151,8 @@ All `.bin` payloads are gzip streams the app inflates itself
 | `ruas.bin` | Gzip JSON `[nodes, paths, spans, walks, posts]`. Nodes are X/Z/type. Paths hold a type, width or gauge and point pairs. A span stores the cable count and two [X, Z, tower height, ground height] tuples. Walks hold source ID, width, surface code and flat coordinates. Beach posts store a label, floor count and outline. |
 | `frontages.bin` | Gzip JSON `[addresses, drives, sites]` in projected metres. Records are `[x,z,number]`, `[x,z,nextX,nextZ]` and `[OSM way ID,flat closed XZ ring]`. |
 | `parking.bin` | Gzip JSON of OSM surface lots and candidate rows. |
+| `destinations.bin` | Gzip JSON rows [name, x, z, category, bairro] for fast travel. |
+| `fixtures.bin` | Gzip JSON rows [x, z, kind] for the paving worker. |
 | `espacos.bin` | Gzip JSON facilities + sports courts (position/size/orientation/sport/surface). |
 | `lojas.bin` | Gzip JSON shop rows `[x, z, name, category]` (ODbL). |
 | `limites.bin` | Gzip JSON way-id → speed limit km/h. |
@@ -305,3 +307,15 @@ flag. Each row contains the start edge U, centre V, lane-facing side sign and
 bay count in the centroid frame. The local U axis follows the longest mapped
 aisle or lot axis. Bays measure 2.6 × 5.2 m. The paving worker removes spaces
 at obstructed or steep sites before painting and adding collision bodies.
+
+## Destinations and street fixtures
+
+Run `python scripts/destinations.py /path/to/extract` from the repository root
+with osmium, pyproj and Shapely 2. The input directory contains `rio.osm.pbf`
+and its parent holds the IPP `bairros.json` Esri feature set in EPSG:31983.
+The extractor selects named nodes and representative points inside closed
+ways, suppresses same-name duplicates within 75 m and assigns a district.
+The separate fixture index contains ten types of public nodes. At runtime
+the builder samples clearance and grade across the footprint and can move
+a point less than 3 m laterally out of a road. Signs and illustrated maps
+do not supply navigation or transit schedules.

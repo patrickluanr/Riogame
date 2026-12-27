@@ -10,7 +10,7 @@ import {
   squareSeats,
   trees as quayTrees,
 } from './landmarkSites'
-import { loadPracas, furnishPracas, inRing, curbDetail, groundCover, narrowCurb, shopTerrace, rosette, understory } from './pracas'
+import { loadFixtures, localFixtures, loadPracas, furnishPracas, inRing, curbDetail, groundCover, narrowCurb, shopTerrace, rosette, understory } from './pracas'
 import { Form, parcelStyle } from './typology'
 import earcut from 'earcut'
 import { transmission } from './transmission'
@@ -113,6 +113,7 @@ export class Streetscape extends StreetMap {
     return index
   })
   private frontages = retryable(loadFrontages)
+  private outdoorFixtures = retryable(loadFixtures)
   private pracas = retryable(loadPracas)
   private spaces = retryable(() => publicSpaces())
   private free(x: number, z: number, r: number, permit?: Strip, stairs = false) {
@@ -281,7 +282,7 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, buildings, shops, spaces, survey, pracas, parking, frontages] = await Promise.all([
+    const [canopy, buildings, shops, spaces, survey, pracas, parking, frontages, furniture] = await Promise.all([
       this.canopy(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
       // Singleton catalogues: retryable() reset-on-reject with a 10 s
@@ -292,10 +293,12 @@ export class Streetscape extends StreetMap {
       this.pracas().catch(() => undefined),
       this.parkingLots().catch(() => undefined),
       this.frontages().catch(() => undefined),
+      this.outdoorFixtures().catch(() => undefined),
     ])
     return {
       canopy,
       lots: parking?.near(x, z) ?? [],
+      furniture: furniture?.near(x, z) ?? [],
       frontages,
       pracas,
       survey,
@@ -317,7 +320,7 @@ export class Streetscape extends StreetMap {
     items: Fixture[],
     g: Grade,
     geo: Pick<ReturnType<typeof import('./paving').pave>, 'crossings' | 'markStop'>,
-    { canopy, obstacles, shops, spaces, survey, pracas, lots, frontages }: Awaited<ReturnType<Streetscape['prepare']>>,
+    { canopy, obstacles, shops, spaces, survey, pracas, lots, frontages, furniture = [] }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
     this.fields = new Bucket<Court>()
     this.tracks = new RightsOfWay()
@@ -772,6 +775,12 @@ export class Streetscape extends StreetMap {
       } else if (k === 'cabinet') {
         props.box(a, y + 0.59, b, 0.73, 1.18, 0.434, 0xa1a49e)
         props.box(a, y + 1.204, b, 0.77, 0.07, 0.47, 0x686e68, 0, 3)
+        for (const side of [-1, 1]) {
+          props.box(a + side * .29, y + .611, b + .221, .03, .123, .031, 0x383f3d, 0, 3)
+          for (const h of [.22, .284, .348, .995, 1.059])
+            props.box(a + side * .164, y + h, b + .223, .217, .021, .018, 0x545956, 0, 3)
+        }
+        props.box(a, y + .59, b + .22, .014, 1.16, .012, 0x595f5f, 0, 3)
         this.register(a, b, 0.423)
       } else if (k === 'bollard') {
         record('bollard', a, y, b, () => {
@@ -787,6 +796,10 @@ export class Streetscape extends StreetMap {
     }
     const steps = stairways(props, this, survey, x, z, (u, v, r) => this.free(u, v, r, undefined, true), fix)
     this.setSteps(steps)
+    localFixtures(props, furniture, x, z, this.index,
+      (u, v, r) => !inParking(u, v) && !crossing(u, v, r + 3) && this.free(u, v, r),
+      (u, v) => this.locate(u, v, false).ground,
+      hit => this.registerBody(hit), record)
     utilities(props, this, ways, survey, x, z, clear, fix, record)
     for (const s of segments) {
       const r = s.road,
@@ -1299,8 +1312,10 @@ export class Streetscape extends StreetMap {
               [left + 0.48, y + pole, z],
               [left, y + pole, z],
               [0xf3eddb, 0x537da1, 0xa74336, 0x35837e, 0xddd0bb][(seed + j * 3) % 5],
-              5,
+              66, 1, 1, (seed + j) % 3,
             )
+            for (const end of [.042, .437])
+              b.box(left + end, y + pole, z, .024, .084, .032, 0xd4a264)
           }
         }
       } else if ((choice < 4 || slab) && f.h < 32 && fits(f, 1.28)) {
@@ -1311,7 +1326,11 @@ export class Streetscape extends StreetMap {
         for (const lift of [0.37, 0.68, 0.95])
           b.bar([x, y + lift, z], [x, y + lift + 0.048, z], 0.702, 0x28486b)
         b.bar([x, y + 1.198, z], [x, y + 1.31, z], 0.747, 0x324551)
-        b.box(x - 0.71, y + 0.542, z, 0.064, 0.93, 0.065, 0xaaa99f)
+        // Float valve supply, inspection lid and painted shutoff handle.
+        b.box(x - .78, y + .538, z, .055, 1.08, .055, 0xc6c1b3)
+        b.box(x - .717, y + 1.056, z, .181, .061, .061, 0xc6c1b3)
+        b.box(x - .79, y + .585, z, .105, .052, .131, 0x994839)
+        b.bar([x, y + 1.3, z], [x, y + 1.359, z], .224, 0x253d49)
       } else if (choice < 8 && f.h >= 6 && fits(f, 2.67)) {
         // A slightly inclined, north-facing solar rack.
         b.box(x, y + 0.136, z, 3.81, 0.294, 1.27, 0x444c4d)
@@ -1333,6 +1352,11 @@ export class Streetscape extends StreetMap {
         for (const a of [-0.89, 0.89]) {
           b.box(x + a, y + 0.683, z, 1.53, 0.95, 2.036, 0xb6b8ac, 0, 24)
           b.box(x + a, y + 1.189, z, 1.27, 0.095, 1.48, 0x373f40)
+          for (const dir of [-1, 1]) {
+            const v = z + dir * 1.025, u = dir * .683
+            b.quad([x+a-u, y+.33, v], [x+a+u, y+.33, v], [x+a+u, y+1.11, v],
+              [x+a-u, y+1.11, v], 0xadaea5, 60)
+          }
           for (let k = -2; k <= 2; k++)
             b.quad(
               [x + a - 0.644, y + 1.25, z + k * 0.28],

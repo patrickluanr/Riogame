@@ -120,9 +120,92 @@ void main() {
 }
 `
 
+// The scene is already tone mapped. Isolate near-white highlights before
+// spreading them so a broad midtone sky cannot wash out the street.
+const scatterShader = /* glsl */ `
+varying highp vec2 vUv;
+uniform sampler2D source;
+uniform vec2 stepUV;
+#ifdef VOLUME
+uniform highp sampler2D viewDepth;
+uniform highp sampler2DShadow sunlight;
+uniform highp mat4 viewToShadow;
+uniform highp vec4 projection;
+uniform highp vec4 sunView;
+uniform int steps;
+float scattering(){
+  // Reconstruct the end of the ray in eye space. A single CPU-side matrix
+  // product keeps the 40 km world origin out of the per-sample arithmetic.
+  vec3 ray=vec3((vUv*2.-1.)*projection.xy,-1.);
+  float z=-projection.w/max(.0000001,1.-2.*texture2D(viewDepth,vUv).r-projection.z);
+  float distanceM=min(112.,z*length(ray));
+  if(distanceM<1.)return 0.;
+  ray=normalize(ray);
+  float mu=max(0.,dot(ray,sunView.xyz));
+  float phase=.12+.88*pow(mu,5.);
+  vec3 origin=viewToShadow[3].xyz*.5+.5;
+  vec3 delta=mat3(viewToShadow)*ray*(.5*distanceM/float(steps));
+  // Stable stratified sampling avoids temporal trails on mobile.
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+  vec3 p=origin+delta*(.15+.7*jitter);
+  float sum=0.;
+  for(int i=0;i<12;i++){
+    if(i>=steps)break;
+    vec2 edge=abs(p.xy-.5);
+    float valid=1.-smoothstep(.41,.495,max(edge.x,edge.y));
+    float lit=texture(sunlight,p);
+    sum+=valid*lit;
+    p+=delta;
+  }
+  float fog=1.-exp(-distanceM*sunView.w);
+  return phase*fog*sum/float(steps);
+}
+#endif
+vec3 tap(vec2 offset){
+  vec3 c=texture2D(source,vUv+offset*stepUV).rgb;
+#ifdef EXTRACT
+  float l=dot(c,vec3(.213,.715,.072));
+  float peak=max(c.r,max(c.g,c.b));
+  c*=smoothstep(.745,.98,mix(l,peak,.32));
+#endif
+  return c;
+}
+void main(){
+#ifdef EXTRACT
+  vec3 sum=tap(vec2(-1,-1))+tap(vec2(1,-1))+tap(vec2(-1,1))+tap(vec2(1,1));
+  float light=0.;
+#ifdef VOLUME
+  light=scattering();
+#endif
+  gl_FragColor=vec4(sum*.25,light);
+#else
+  vec3 sum=vec3(0.);
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
+    sum+=tap(vec2(i,j))*float((2-abs(i))*(2-abs(j)));
+  gl_FragColor=vec4(sum*.0625,1.);
+#endif
+}`
+
+const lensFinish = /* glsl */ `
+uniform sampler2D halo;
+uniform float lensAmount;
+vec4 finishLens(vec3 c,highp vec2 uv){
+  vec3 scatter=texture2D(halo,uv).rgb;
+  // Screen blend preserves detail in bright sources. Desaturate only the
+  // brightest reflections and keep optical falloff below 1.6% at corners.
+  float l=dot(c,vec3(.213,.715,.072));
+  vec3 lit=mix(c,vec3(l),.065*smoothstep(.78,1.,l));
+  lit+=scatter*(1.-lit)*.085;
+  vec2 q=uv-.5;
+  float r=dot(q,q);
+  lit*=1.-.064*r*r;
+  return vec4(mix(c,lit,lensAmount),1.);
+}`
+
 const rcasShader = /* glsl */ `
 precision mediump float;
 uniform sampler2D tScene;
+${lensFinish}
 uniform highp vec2 texelSize;   // 1 / input size
 uniform float sharpness;  // 0..1 scale on the maximum lobe
 varying highp vec2 vUv;
@@ -160,16 +243,17 @@ void main() {
   vec3 lobe = min(vec3(0.1875 * sharpness),
                   max(min(limitHi, limitLo), vec3(0.0)));
   vec3 result = (e - lobe * sum) / (1.0 - 4.0 * lobe);
-  gl_FragColor = vec4(clamp(result, 0.0, 1.0), 1.0);
+  gl_FragColor = finishLens(clamp(result, 0.0, 1.0), vUv);
 }
 `
 
 const blitShader = /* glsl */ `
 precision mediump float;
 uniform sampler2D tScene;
+${lensFinish}
 varying highp vec2 vUv;
 void main() {
-  gl_FragColor = vec4(texture2D(tScene, vUv).rgb, 1.0);
+  gl_FragColor = finishLens(texture2D(tScene, vUv).rgb, vUv);
 }
 `
 
@@ -178,7 +262,19 @@ void main() {
 const occlusionShader = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tScene;
+${lensFinish}
 uniform highp sampler2D zScene;
+uniform sampler2D airLight;
+uniform vec3 shaftColor;
+vec4 finishAir(vec3 color,vec2 coord,float rangeM){
+  // Limit the coarse field by the full-resolution surface distance. Dark
+  // foreground railings must not inherit a distant shaft behind them.
+  if(shaftColor.r>0.){
+    float light=min(texture2D(airLight,coord).a,rangeM*.019);
+    color+=shaftColor*light*(1.-color)*smoothstep(.7,4.,rangeM)*lensAmount;
+  }
+  return finishLens(color,coord);
+}
 uniform vec4 lens;
 uniform vec2 pixel;
 vec3 positionAt(vec2 uv){
@@ -190,7 +286,7 @@ void main(){
   vec3 color=texture2D(tScene,vUv).rgb;
   vec2 uv=(floor(vUv/pixel)+.5)*pixel;
   vec3 p=positionAt(uv);
-  if(p.z>=65.){gl_FragColor=vec4(color,1.);return;}
+  if(p.z>=65.){gl_FragColor=finishAir(color,vUv,length(p));return;}
   // Use the continuous side of each depth derivative at silhouettes.
   vec2 x=vec2(pixel.x,0.), y=vec2(0.,pixel.y);
   vec3 l=p-positionAt(uv-x), r=positionAt(uv+x)-p;
@@ -221,7 +317,7 @@ void main(){
   float ao=min(.37,sum*(1.36/float(AO_TAPS)))*(1.-smoothstep(26.,65.,p.z));
   // Keep luminous shop signs and the sun bright.
   color*=1.-ao*(1.-smoothstep(.66,.96,dot(color,vec3(.213,.715,.072))));
-  gl_FragColor=vec4(color,1.);
+  gl_FragColor=finishAir(color,vUv,length(p));
 }`
 
 function target(width: number, height: number, samples: number, depth: boolean, ao = false) {
@@ -241,6 +337,11 @@ function target(width: number, height: number, samples: number, depth: boolean, 
 }
 
 export class FsrPipeline {
+  private bright = target(1, 1, 0, false)
+  private glow = target(1, 1, 0, false)
+  private volume: T.ShaderMaterial
+  private extract: T.ShaderMaterial
+  private blur: T.ShaderMaterial
   private ao: 'off' | 'medium' | 'high' = 'off'
   private aoMat: T.ShaderMaterial
   private samples: number
@@ -284,18 +385,40 @@ export class FsrPipeline {
       inputSize: { value: new T.Vector2(2, 2) },
       texelSize: { value: new T.Vector2(0.5, 0.5) },
     })
+    const lens = { halo: { value: this.glow.texture }, lensAmount: { value: 1 } }
     this.rcasMat = make(rcasShader, {
+      ...lens,
       tScene: { value: null },
       texelSize: { value: new T.Vector2(0.5, 0.5) },
       sharpness: { value: 0.85 },
     })
-    this.blitMat = make(blitShader, { tScene: { value: null } })
+    this.blitMat = make(blitShader, { ...lens, tScene: { value: null } })
     this.aoMat = make(occlusionShader, {
+      ...lens,
       tScene: { value: null },
       zScene: { value: null },
+      airLight: { value: this.bright.texture },
+      shaftColor: { value: new T.Vector3() },
       lens: { value: new T.Vector4() },
       pixel: { value: new T.Vector2() },
     })
+    const scatter = () => make(scatterShader, {
+      source: { value: null },
+      stepUV: { value: new T.Vector2() },
+    })
+    this.extract = scatter()
+    this.extract.defines = { EXTRACT: 1 }
+    this.volume = make(scatterShader, {
+      ...this.extract.uniforms,
+      viewDepth: { value: null },
+      sunlight: { value: null },
+      viewToShadow: { value: new T.Matrix4() },
+      projection: this.aoMat.uniforms.lens,
+      sunView: { value: new T.Vector4() },
+      steps: { value: 8 },
+    })
+    this.volume.defines = { EXTRACT: 1, VOLUME: 1 }
+    this.blur = scatter()
     this.mesh = new T.Mesh(geometry, this.blitMat)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
@@ -306,6 +429,10 @@ export class FsrPipeline {
       this.renderWidth = renderWidth
       this.renderHeight = renderHeight
       this.sceneTarget.setSize(renderWidth, renderHeight)
+      this.bright.setSize(Math.ceil(renderWidth / 4), Math.ceil(renderHeight / 4))
+      this.glow.setSize(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8))
+      this.extract.uniforms.stepUV.value.set(1 / renderWidth, 1 / renderHeight)
+      this.blur.uniforms.stepUV.value.set(1.5 / this.bright.width, 1.5 / this.bright.height)
     }
     if (outputWidth !== this.outputWidth || outputHeight !== this.outputHeight) {
       this.outputWidth = outputWidth
@@ -340,6 +467,8 @@ export class FsrPipeline {
   // Context restore: drop GPU allocations; three re-creates on next use,
   // but explicit dispose avoids resurrecting stale MSAA buffers.
   invalidate() {
+    this.bright.dispose()
+    this.glow.dispose()
     this.sceneTarget.dispose()
     this.easuTarget?.dispose()
     this.easuTarget = undefined // re-created lazily if upscaling resumes
@@ -387,7 +516,42 @@ export class FsrPipeline {
   }
 
   // Present the retained scene target to the canvas (render target null).
-  present(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera) {
+  present(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, sun?: {
+    shadowMapRio: T.IUniform<T.Texture | null>
+    sunDir: T.IUniform<T.Vector3>
+    sunVP: T.IUniform<T.Matrix4>
+    weather: T.IUniform<T.Vector3>
+    warmth: T.IUniform<number>
+  }) {
+    // Read the resolved scene without changing its colour or depth history.
+    this.extract.uniforms.source.value = this.sceneTarget.texture
+    this.mesh.material = this.extract
+    const tint = this.aoMat.uniforms.shaftColor.value as T.Vector3
+    tint.setScalar(0)
+    const depth = this.sceneTarget.depthTexture
+    if (depth) {
+      const m = camera.projectionMatrix.elements
+      this.aoMat.uniforms.lens.value.set(1 / m[0], 1 / m[5], m[10], m[14])
+    }
+    if (depth && sun?.shadowMapRio.value && sun.sunDir.value.y > 0 && sun.weather.value.x < .95) {
+      const u = this.volume.uniforms
+      const cover = sun.weather.value.x, warm = sun.warmth.value
+      u.sunlight.value = sun.shadowMapRio.value
+      u.viewDepth.value = depth
+      u.viewToShadow.value.multiplyMatrices(sun.sunVP.value, camera.matrixWorld)
+      u.sunView.value.copy(sun.sunDir.value).setW(0).applyMatrix4(camera.matrixWorldInverse)
+      u.sunView.value.w = .012 + .02 * cover + .008 * sun.weather.value.y
+      u.steps.value = this.ao === 'high' ? 12 : 7
+      const amount = .156 * (1 - cover) * Math.min(1, sun.sunDir.value.y * 9)
+      tint.set(1, .967 - warm * .172, .91 - warm * .37).multiplyScalar(amount)
+      this.mesh.material = this.volume
+    }
+    renderer.setRenderTarget(this.bright)
+    renderer.render(this.scene, this.camera)
+    this.blur.uniforms.source.value = this.bright.texture
+    this.mesh.material = this.blur
+    renderer.setRenderTarget(this.glow)
+    renderer.render(this.scene, this.camera)
     // Require a real upscale factor: render size rounds (round) and
     // canvas size floors (setDrawingBufferSize), so a 1px difference at
     // nominal 1:1 must not trigger full EASU+RCAS, and a 1px downscale
@@ -398,8 +562,6 @@ export class FsrPipeline {
         this.outputHeight > this.renderHeight * 1.02)
     if (!upscaling && this.sceneTarget.depthTexture) {
       const u = this.aoMat.uniforms
-      const m = camera.projectionMatrix.elements
-      u.lens.value.set(1 / m[0], 1 / m[5], m[10], m[14])
       u.pixel.value.set(1 / this.sceneTarget.width, 1 / this.sceneTarget.height)
       u.tScene.value = this.sceneTarget.texture
       u.zScene.value = this.sceneTarget.depthTexture
@@ -409,7 +571,7 @@ export class FsrPipeline {
       return
     }
     if (!upscaling) {
-      // Disabled, 1:1, or downscaling: plain (bilinear) blit. RCAS is
+      // Disabled, 1:1, or downscaling: bilinear presentation with lens effects. RCAS is
       // part of the upscale pipeline, not a permanent sharpening pass
       // over an image that was never upscaled.
       if (this.blitMat.uniforms.tScene.value !== this.sceneTarget.texture)
