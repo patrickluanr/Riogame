@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RenderResolution } from '../src/resolution.ts'
+import { RenderResolution, displayScale } from '../src/resolution.ts'
 
 test('default resolution is fixed 1x regardless of DPR, touch, size, or cadence', () => {
   for (const [dpr, touch, software, w, h] of [
@@ -35,4 +35,13 @@ test('explicit resolution override sets render and output equally', () => {
     assert.equal(resolution.ratio, 1)
     assert.equal(resolution.output, 1)
   }
+})
+
+test('display scale follows high-density screens on Quality and respects manual choices', () => {
+  assert.equal(displayScale(1.75, true, 0), 1.75)
+  assert.equal(displayScale(3, true, 0), 2)
+  assert.equal(displayScale(3, false, 0), 1)
+  assert.equal(displayScale(.75, true, 0), 1)
+  assert.equal(displayScale(3, true, 1), 1)
+  assert.equal(displayScale(1, false, 1.5), 1.5)
 })

@@ -128,10 +128,11 @@ export function interfaceFor(w: World) {
   <div class="graphics-fields">
    <fieldset class="video-group"><legend>Rendering</legend><div class="video-render-grid">
     <label class="video-field"><span><b>Quality preset</b><small>Group anti-aliasing, shadows, and reflections.</small></span><select id="gfxPreset"><option value="low">Performance</option><option value="medium">Balanced</option><option value="high">Quality</option><option value="custom" disabled>Custom</option></select></label>
+    <label class="video-field"><span><b>Render scale</b><small>Auto follows your display up to 2× on Quality.</small></span><select id="gfxScale"><option value="0">Auto</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
     <label class="video-field"><span><b>Anti-aliasing</b><small>Smooth edges with multisample AA.</small></span><select id="gfxMsaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option></select></label>
-    <label class="video-field"><span><b>Shadows</b><small>Change the sun shadow map quality.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
-    <label class="video-field"><span><b>Reflections</b><small>Captured scenery on water and wet streets.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
-    <label class="video-field"><span><b>Ambient occlusion (SSAO)</b><small>Shade corners and contact points.</small></span><select id="gfxSsao">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Shadows</b><small>High adds moving sun shadows.</small></span><select id="gfxShadow">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Reflections</b><small>High with High SSAO adds reflections on paint, glass and wet roads.</small></span><select id="gfxReflection">${qualityOptions}</select></label>
+    <label class="video-field"><span><b>Ambient occlusion (SSAO)</b><small>High adds bounced light and surface detail.</small></span><select id="gfxSsao">${qualityOptions}</select></label>
    </div></fieldset>
   </div>
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
@@ -493,6 +494,8 @@ export function interfaceFor(w: World) {
   language.onchange = () => store.update({ language: language.value })
 
   const preset = el('gfxPreset') as HTMLSelectElement
+  const scale = el('gfxScale') as HTMLSelectElement
+  scale.onchange = () => store.update({ renderScale: Number(scale.value) })
   const graphicsSelects = [
     [el('gfxMsaa') as HTMLSelectElement, 'msaa'],
     [el('gfxShadow') as HTMLSelectElement, 'shadowQuality'],
@@ -501,6 +504,7 @@ export function interfaceFor(w: World) {
   ] as const
   const gfxPaint = () => {
     const gfx = store.settings.graphics
+    scale.value = String(store.settings.renderScale)
     preset.value = graphicsPreset(gfx)
     for (const [select, key] of graphicsSelects) select.value = String(gfx[key])
   }
@@ -510,7 +514,7 @@ export function interfaceFor(w: World) {
   }
   for (const [select, key] of graphicsSelects)
     select.onchange = () => store.update({ graphics: { [key]: key === 'msaa' ? Number(select.value) : select.value } })
-  el('gfxReset').onclick = () => store.update({ graphics: DEFAULT_GRAPHICS })
+  el('gfxReset').onclick = () => store.update({ graphics: DEFAULT_GRAPHICS, renderScale: 0 })
   gfxPaint()
   // Mute single source of truth: the M key routes into the store; the
   // store subscription (world applySettings + the sync below) applies it

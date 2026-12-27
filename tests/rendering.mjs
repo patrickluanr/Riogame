@@ -313,3 +313,50 @@ test('mobile tile integration batches replies, reprioritizes turns and defers th
     else delete globalThis.requestAnimationFrame
   }
 })
+
+test('High applies depth shading before upscale, runs the lens once and releases the extra target', () => {
+  const pipeline = new FsrPipeline(true, 4)
+  const camera = new T.PerspectiveCamera(56, 1.5, .1, 10000)
+  const passes = []
+  const renderer = { setRenderTarget() {}, render() { passes.push(pipeline.mesh.material) } }
+  pipeline.resize(600, 400, 900, 600)
+  pipeline.setMsaa(4, 'high')
+  pipeline.screenReflections = true
+  pipeline.present(renderer, camera)
+  assert.deepEqual(passes, [pipeline.extract, pipeline.blur, pipeline.aoMat, pipeline.easuMat, pipeline.rcasMat])
+  assert.equal(pipeline.easuMat.uniforms.tScene.value, pipeline.shadedTarget.texture)
+  assert.equal(pipeline.aoMat.uniforms.ssr.value, 1)
+  assert.equal(pipeline.aoMat.uniforms.lensAmount.value, 1)
+  assert.equal(pipeline.rcasMat.uniforms.lensAmount.value, 0)
+  assert.equal(pipeline.glow.texture.generateMipmaps, true)
+  assert.equal(pipeline.glow.texture.minFilter, T.LinearMipmapLinearFilter)
+  let released = false
+  pipeline.shadedTarget.addEventListener('dispose', () => { released = true })
+  pipeline.resize(900, 600, 900, 600)
+  pipeline.screenReflections = false
+  pipeline.present(renderer, camera)
+  assert(released)
+  assert.equal(pipeline.shadedTarget, undefined)
+  assert.equal(passes.at(-1), pipeline.aoMat)
+  assert.equal(pipeline.aoMat.uniforms.ssr.value, 0)
+  pipeline.resize(600, 400, 900, 600)
+  pipeline.setMsaa(0, 'off')
+  pipeline.present(renderer, camera)
+  assert.equal(pipeline.easuMat.uniforms.tScene.value, pipeline.sceneTarget.texture)
+  assert.equal(pipeline.rcasMat.uniforms.lensAmount.value, 1)
+})
+
+test('coupe panel normals stay finite and use shared uniforms without changing wheel materials', async () => {
+  const { coupe } = await import('../src/vehicle.ts')
+  const mat = new T.ShaderMaterial({ uniforms: { clock: { value: 1 } } })
+  const original = coupe(0xf38321, mat, false).group.children[0]
+  const [shell, ...wheels] = coupe(0xf38321, mat, true).group.children
+  assert.equal(original.material, mat)
+  assert.equal(original.geometry.attributes.normal, undefined)
+  assert.equal(shell.material.defines.COUPE, 1)
+  assert.equal(shell.material.uniforms, mat.uniforms)
+  assert(wheels.every(wheel => wheel.material === mat))
+  const normals = shell.geometry.attributes.normal
+  assert.equal(normals.count, shell.geometry.attributes.position.count)
+  assert(normals.array.every(Number.isFinite))
+})

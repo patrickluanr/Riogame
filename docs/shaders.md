@@ -154,7 +154,7 @@ tileColor/streets/atlas` in City).
 | `noiseTex`, `leaves` | sampler2D | Procedural noise fields / leaf micro-normal+occlusion. |
 | Material maps | sampler2D | From `surfaces()`: asphalt, paving, wall, tiles, brick, terracotta, rock, sand, grass, bark, shop signage. |
 | `surfaceAtlas` | sampler2D | Linear RG normal XY, B roughness and A occlusion. The 5 × 2 cells have 704² interiors and 32 px wrapped borders. |
-| `shadowMapRio`, `sunVP`, `bias` | sampler2DShadow/mat4/float | Linear LessEqual depth comparison. Zero bias disables the lookup. The R8 colour attachment has writes disabled. |
+| `shadowMapRio`, `sunVP`, `actorVP`, `bias` | sampler2DShadow/mat4/mat4/float | Linear LessEqual depth comparison. Zero bias disables the lookup. The R8 colour attachment has writes disabled. |
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
 | `reflecting` | float | 1 inside reflection passes (disables shadow lookup etc.). |
@@ -187,7 +187,7 @@ check both sides.
   (traffic/vehicle/marina) to match the authored palette — follow the local
   convention of the file you touch; do not bulk-convert.
 - Renderer: canvas `antialias: false`, `preserveDrawingBuffer: false`
-  (`src/world.ts`). The scene renders at fixed 1× into a retained MSAA
+  (`src/world.ts`). The scene renders at the chosen display scale into a retained MSAA
   target (`src/fsr.ts`) presented with a 1:1 composite (render/output ratios
   are always equal under the current policy, so FSR EASU+RCAS does not
   run); the retained target's colour+depth is what water-only frames
@@ -347,6 +347,19 @@ over 38–98 m. Static shadows refresh with the street tile. Sunlight and lamp e
 the shadow texel footprint and surface angle. The depth epsilon assumes
 the sun camera's 30 m to 18000 m range.
 
+High allocates a 4096 × 3072 comparison atlas when supported. The left
+3072² square holds the cached city. The lower right 1024² square covers
+80 metres around the camera and refreshes on full draws. A scissored
+clear protects the city. The second projection uses 1–601 m clipping.
+Pedestrian depth uses the same pose and clock as the colour pass.
+Four bilinear depth comparisons per projection soften the silhouettes.
+Volumetric light uses only the city projection. Smaller devices limited
+to 2048 textures use a single square. Medium keeps its 1024² square.
+
+The player's COUPE variant smooths normals across painted and glazed
+seams with a crease threshold. Local grain moves with the body. The
+clearcoat samples the sky's cloud field on High reflections.
+
 High uses the first 256 rows as a 256² roof field for short reflected rays within 72 m of the
 camera. Each ray takes at most six samples and stops at 58 m. The static
 roof field supplies the silhouette. Reflected colour and floor bands are
@@ -358,13 +371,24 @@ position before layer selection. Inactive layers skip the atlas sample.
 
 ## Screen-space ambient occlusion
 
-At fixed 1× the final triangle in `src/fsr.ts` reconstructs view-space
+At matched render and output scale the final triangle in `src/fsr.ts` reconstructs view-space
 positions from resolved depth with the live perspective projection. It
 samples opposing pairs at increasing radii and attenuates nearby contacts
 before the DOM HUD. Medium uses eight samples and High uses sixteen.
 Sky, distant geometry and bright highlights are protected. Off releases
 the depth texture and restores the colour-only resolve and lens composite.
 This screen-space estimate cannot see geometry outside the viewport.
+
+High gathers nearby colour with the same opposed sample pairs. It
+weights squared colour by orientation, distance and a midpoint visibility
+test, then adds the diffuse bounce to the receiver. Fine texture contrast
+is limited near sharp transitions. With High reflections, inverse
+reflectance in scene alpha selects wet roads, glass and enamel for
+screen-space rays. A ray travels up to 28 metres in at most 32 steps
+with five binary refinements. Unconfirmed or offscreen hits keep the
+existing sky, urban probe and planar reflection. The final output is opaque.
+If an upscale is requested, depth effects run before EASU, using a temporary
+colour buffer, and the RCAS pass skips the lens blend.
 
 ## Lens effects
 
@@ -388,7 +412,8 @@ scattering. At night, under shelter, in dense overcast or with shadows
 or SSAO disabled the pass only extracts highlights. There is no new
 shadow render or full-size texture.
 
-The lens blend uses a 0.094 highlight gain. Near the sun, nine additional
+The lens blends the eighth-resolution highlight field and two broader
+mip levels at weights 1, 0.32 and 0.16 with a 0.087 gain. Near the sun, nine additional
 quarter-resolution depth taps sample toward its projected disc. Open sky
 between occluders creates radial shafts. The field fades at the viewport
 boundary and shares the volumetric light colour and foreground depth limits.

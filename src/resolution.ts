@@ -1,15 +1,9 @@
-// Fixed 1x rendering: one scene pixel and one canvas pixel per CSS
-// pixel, regardless of devicePixelRatio, touch, window size, or frame
-// cadence. This is the user-selected quality/performance point; there
-// is deliberately no dynamic scaling and no megapixel cap quietly
-// changing the image. ?resolution= (or ?ratio=) remains an explicit
-// A/B override and sets render and output to the same ratio, so the
-// present pass stays a 1:1 blit at every setting.
-//
-// The class shape is retained for world.ts/perf telemetry. configure,
-// rebudget, reset, and sample are intentionally no-ops: DPR changes,
-// resizes, and slow frames must never reallocate buffers at a new
-// ratio or alter graphics mid-session.
+// Pick a fixed scene and canvas ratio at resize or graphics changes. Never
+// lower it in response to frame rate. Manual overrides also allow supersampling.
+export function displayScale(dpr: number, quality: boolean, manual: number) {
+  return manual || (quality && Number.isFinite(dpr) ? Math.min(2, Math.max(1, dpr)) : 1)
+}
+
 export const DEFAULT_RENDER_RATIO = 1
 // Retained exports for older imports/tests; no longer policy inputs.
 export const MAX_RENDER_PIXELS = 2_200_000

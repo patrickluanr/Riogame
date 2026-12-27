@@ -62,6 +62,7 @@ export interface Settings {
   /** Pedestrian density multiplier, 0 (none) to 2. Default 1 = current. */
   pedestrianDensity: number
   /** Traffic density multiplier, 0 (none) to 2. Default 1 = current. */
+  renderScale: 0 | 1 | 1.25 | 1.5 | 2
   trafficDensity: number
   /** Master volume 0..1, applied over the bus volumes below. */
   masterVolume: number
@@ -81,6 +82,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   pedestrianDensity: 1,
+  renderScale: 0,
   trafficDensity: 1,
   masterVolume: 1,
   ambienceVolume: 0.8,
@@ -248,6 +250,9 @@ export function mergeSettings(
 
   const density = clamped(pickNumber(fields, 'pedestrianDensity', 'pedDensity'), 0, 2)
   if (density !== undefined) next.pedestrianDensity = density
+  const scale = fields.renderScale
+  if (scale === 0 || scale === 1 || scale === 1.25 || scale === 1.5 || scale === 2)
+    next.renderScale = scale
   const traffic = clamped(pickNumber(fields, 'trafficDensity', 'traffic'), 0, 2)
   if (traffic !== undefined) next.trafficDensity = traffic
   const master = clamped(pickNumber(fields, 'masterVolume', 'volume'), 0, 1)

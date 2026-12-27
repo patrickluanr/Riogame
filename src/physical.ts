@@ -59,6 +59,10 @@ void main(){
     world.xyz+=side*(sign(uv.x)*width*inversesqrt(max(.000001,dot(side,side))));
   }
   #endif
+  #ifdef COUPE
+  N=mat3(modelMatrix)*normal;
+  dim=position;
+  #endif
   P=world.xyz;
   local=(viewMatrix*world).xyz;
   paint=tint;
@@ -116,6 +120,12 @@ float pow8(float x){x*=x;x*=x;return x*x;}
 void main(){
   vec3 norm=normalize(cross(dFdx(local),dFdy(local)))*mat3(viewMatrix);
   float k=abs(tag.x);
+  #ifdef COUPE
+  if(k>.5&&k<2.5&&abs(dot(norm,N))>.68){
+    vec3 panel=dot(norm,N)<0.?-N:N;
+    norm=normalize(mix(norm,panel,.92));
+  }
+  #endif
   vec3 col=paint;
   float d=length(local);
   float spec=0.;
@@ -991,13 +1001,23 @@ void main(){
   #else
   roughness+=mapping.w*(ra.x-.67);
   #endif
+  float sheen=0.;
   vec3 result=materialLight(col,norm,shadow,lux,roughness,metalness,max(mapping.w,spec*nearMaterial))*ao;
   #ifndef PAVEMENT
   if(enamel>0.){
     vec3 ref=reflect(dir,norm);
     float grazing=max(0.,1.-abs(dot(dir,norm)));grazing*=grazing;
+    sheen=enamel*(.22+.46*grazing);
     // Nearby paint and glass see less sky inside a city block.
     vec3 skyValue=skySample(ref)*(1.-lux.a*.35*(1.-smoothstep(.0,.73,ref.y)));
+    #ifdef COUPE
+    // Match the sunlit bank in the sky, including drift and sunset colour.
+    if(streetReflections>.5&&ref.y>.05&&k<2.5){
+      float transmission;
+      vec3 clouds=throughClouds(ref,27000.,skyValue,skyValue,6,transmission);
+      skyValue=mix(skyValue,clouds,smoothstep(.05,.24,ref.y));
+    }
+    #endif
     if(enamel>.3)skyValue=streetReflection(ref,norm,d,skyValue);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
@@ -1008,6 +1028,22 @@ void main(){
     }
     result=mix(result,mirror*mix(.35,1.,day),enamel*(.39+.56*grazing));
     if(k>1.5&&k<2.5)result*=.76;
+    #ifdef COUPE
+    if(k<2.5){
+      // Dielectric topcoat over metallic flakes and dark smoked glass.
+      // Keep the grain in panel space as the car moves.
+      float glazing=step(1.5,k);
+      vec2 panelUV=vec2(dim.x+.7*dim.y,dim.z+.75*dim.y);
+      float fleck=texture2D(noiseTex,panelUV*1.62).g-.5;
+      float glint=pow(max(0.,dot(ref,sunDir)),520.);
+      vec3 key=beamColor*shadow*(1.-weather.x);
+      float coat=.047+.53*grazing*grazing;
+      vec3 environment=mirror*(.25+.75*day);
+      result=sqrt(mix(result*result,environment*environment,coat*(1.-.34*glazing)));
+      result+=key*glint*(.85+grazing);
+      result*=1.+fleck*.14*(1.-glazing);
+    }
+    #endif
   }
   #else
   if(norm.y>.4){
@@ -1017,7 +1053,8 @@ void main(){
     if(wet>.01){
       vec2 puddle=texture2D(noiseTex,roadUV*vec2(.025,.054)).rg;
       float textureMask=texture2D(noiseTex,roadUV*.245).b;
-      float standing=smoothstep(.42,.642,puddle.x*.64+puddle.y*.2+.16*textureMask);
+      float standing=smoothstep(.45,.624,puddle.x*.52+puddle.y*.20+.28*textureMask);
+      float film=mix(.42,1.,standing)*mix(.73,1.,smoothstep(.18,.74,textureMask));
       float align=smoothstep(.002,.66,abs(dot(-dir,norm)));
       float fresnel=((1.-align)*.29+.082+standing*.29)*(.68+.32*standing);
       vec3 ref=reflect(dir,norm);
@@ -1027,7 +1064,8 @@ void main(){
         vec4 q=wetVP*vec4(P.x,wetPlane,P.z,1.);
         if(q.w>.01){
           vec2 proj=q.xy/q.w*.5+.5;
-          vec2 rough=norm.xz*(.168-.132*standing)+.012*(puddle-.5)*(1.-standing);
+          vec2 grit=texture2D(noiseTex,roadUV*.92).rg-.5;
+          vec2 rough=norm.xz*(.168-.132*standing)+(.018*(puddle-.5)+.016*grit)*(1.-standing);
           vec2 sides=max(abs(proj-.5),abs(proj+rough-.5));
           float fade=1.-smoothstep(.4,.49,max(sides.x,sides.y));
           if(fade>.001){
@@ -1037,7 +1075,8 @@ void main(){
         }
       }
       result*=1.-.42*wet;
-      result=mix(result,reflection,wet*fresnel*(k<12.5?.83:.48));
+      sheen=film*wet*fresnel*(k<12.5?.85:.52);
+      result=mix(result,reflection,mix(.63,1.,film)*wet*fresnel*(k<12.5?.83:.48));
       result+=wet*lampColor(lux.rgb)*(.08+standing*.21)*dusk;
       if(weather.z>.1&&d<21.&&standing>.01){
         vec2 u=P.xz*2.3;
@@ -1052,7 +1091,7 @@ void main(){
   }
   #endif
   result+=emit*col*(1.-.69*day);
-  gl_FragColor=vec4(aerial(result),1.);
+  gl_FragColor=vec4(aerial(result),1.-clamp(sheen,0.,.62));
 }`
 export function physical(uniforms: Record<string, T.IUniform>, pavement = false, landmark = false) {
   return new T.ShaderMaterial({
