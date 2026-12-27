@@ -319,3 +319,13 @@ The separate fixture index contains ten types of public nodes. At runtime
 the builder samples clearance and grade across the footprint and can move
 a point less than 3 m laterally out of a road. Signs and illustrated maps
 do not supply navigation or transit schedules.
+
+## GPS
+
+Run `python scripts/gps.py /path/to/bairros.json` after rebuilding routes or
+overlap exclusions. This uses the same Esri input as the destination directory.
+The gzip payload in `gps.bin` starts with two little-endian uint32 counts.
+Node pairs are signed decimetre coordinates. Each edge stores two uint32 node
+indices. The high byte of the second stores tier + 2 and one-way bit 16.
+UTF-8 street labels follow. District anchors in `bairros.json` are representative
+points within IPP polygons. The interface loads these datasets on first map use.

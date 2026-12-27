@@ -158,7 +158,22 @@ float scattering(){
     p+=delta;
   }
   float fog=1.-exp(-distanceM*sunView.w);
-  return phase*fog*sum/float(steps);
+  float volume=phase*fog*sum/float(steps);
+  // Radial sun shafts. Sample the sky mask toward the projected sun.
+  // Gaps between silhouettes light the haze, solid rooflines cut it off.
+  if(mu>.76&&sunView.z<-.15&&distanceM>3.){
+    vec2 disc=.5-.5*sunView.xy/(sunView.z*projection.xy);
+    vec2 towards=disc-vUv;
+    float gate=1.-smoothstep(.48,.62,max(abs(disc.x-.5),abs(disc.y-.5)));
+    float rays=0.;
+    for(int j=0;j<9;j++){
+      vec2 uv=vUv+towards*((float(j)+jitter)*.102);
+      float sky=texture2D(viewDepth,clamp(uv,0.,1.)).r;
+      rays+=smoothstep(.99982,.99997,sky)*(1.-float(j)*.087);
+    }
+    volume+=gate*smoothstep(.76,.985,mu)*rays*.116*sqrt(fog);
+  }
+  return volume;
 }
 #endif
 vec3 tap(vec2 offset){
@@ -195,7 +210,7 @@ vec4 finishLens(vec3 c,highp vec2 uv){
   // brightest reflections and keep optical falloff below 1.6% at corners.
   float l=dot(c,vec3(.213,.715,.072));
   vec3 lit=mix(c,vec3(l),.065*smoothstep(.78,1.,l));
-  lit+=scatter*(1.-lit)*.085;
+  lit+=scatter*(1.-lit)*.094;
   vec2 q=uv-.5;
   float r=dot(q,q);
   lit*=1.-.064*r*r;

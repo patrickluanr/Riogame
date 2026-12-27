@@ -1,3 +1,4 @@
+import { cityMap } from './cityMap'
 import { entries } from './landmarkSites'
 import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
@@ -77,7 +78,7 @@ export function interfaceFor(w: World) {
   const qualityOptions = '<option value="off">Off</option><option value="medium">Medium</option><option value="high">High</option>'
   hud.innerHTML = `
  <nav>${action('boat', 'Speedboat · B', Ship)}${action('flight', 'Fly Cessna 172 · P', Plane)}${action('walk', 'Get out · F', Footprints)}${action('drive', 'Enter car · F', CarFront)}${action('cameraView', 'Switch camera · C', Camera)}${action('pause', 'Pause · Esc', Pause)}</nav>
- <button id="mini" aria-label="Travel to a location"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="street"></span></button>
+ <button id="mini" aria-label="Open city map · N"><span class="radarFrame"><canvas width="372" height="246" aria-hidden="true"></canvas><span id="gpsDistance" hidden></span></span><span id="street"></span></button>
  <div id="bark" role="status" aria-live="polite" hidden></div>
  <div id="social" hidden><button id="greet" aria-label="Greet pedestrian">👋</button><button id="insult" aria-label="Insult pedestrian">👎</button></div>
  <button id="horn" aria-label="Horn" title="Horn · H" hidden>${icon(Megaphone)}</button>
@@ -115,7 +116,7 @@ export function interfaceFor(w: World) {
  </div></div><details><summary>Controls</summary>
  <p>Helicopter · J &nbsp; Launch here / return to road<br>Stick to move and turn · Hold ↑ to climb or ↓ to land · Release to hover<br>Keyboard · ↑ ↓ forward / back · A D turn · Q E slide · W S climb / descend · Space hover brake</p>
  <p>Cessna 172 · P &nbsp; Fly / return to road<br>W S &nbsp; Throttle · A D &nbsp; Bank · ↑ climb · ↓ dive · Q E &nbsp; Rudder · Space &nbsp; Wheel brake<br>Drag to look · Scroll to zoom · C camera (chase / nose / rear) · R recover · M mute<br>Land gently on roads, beaches or runways; stall, hard arrivals, buildings and the sea will crash you. Touch: push the stick to climb, pull to dive, arrows for throttle, P button brakes on the ground. Gamepad: left stick to fly (push to climb), LB/RB rudder, triggers for throttle, right stick to look.</p>
- <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
+ <p>W / ↑ &nbsp; Accelerate &nbsp; · &nbsp; S / ↓ &nbsp; Brake, then reverse<br>A D / ← → &nbsp; Steer &nbsp; · &nbsp; Space &nbsp; Handbrake<br>F &nbsp; Exit / enter or call car &nbsp; · &nbsp; Shift &nbsp; Run<br>Drag &nbsp; Look &nbsp; · &nbsp; Q &nbsp; Rear view &nbsp; · &nbsp; C &nbsp; Camera<br>R &nbsp; Recover &nbsp; · &nbsp; N &nbsp; City map · Esc &nbsp; Pause<br>G &nbsp; Greet pedestrian (on foot) &nbsp; · &nbsp; H &nbsp; Horn (driving) / insult (on foot)</p>
  <p>Speedboat &nbsp; B launch or return to land · W S throttle and reverse · A D steer · Space slow · C helm · R relaunch. Choose a launch point above.</p>
  <p>Gamepad &nbsp; RT / LT pedals, left stick to steer or walk, right stick to look, A handbrake, Y enter or exit, B camera, LB/RB rudder in flight, Start pause.</p>
  <p>Touch &nbsp; Hold the arrows to drive, P to slide and the eye to look back. Drag the street view to look around. Push the walking stick to the edge to run.</p>
@@ -313,6 +314,7 @@ export function interfaceFor(w: World) {
   graphicsOpen.onclick = () => showGraphics(true)
   graphicsBack.onclick = () => showGraphics(false)
   p.menu = () => {
+    if (atlas.active) return atlas.close()
     if (!g.mode) return
     p.cancel()
     p.paused = !p.paused
@@ -395,7 +397,24 @@ export function interfaceFor(w: World) {
   shade.onclick = (e) => {
     if (e.target === shade) p.menu()
   }
-  el('pause').onclick = el('resume').onclick = el('close').onclick = el('mini').onclick = el('gfxResume').onclick = p.menu
+  el('pause').onclick = el('resume').onclick = el('close').onclick = el('gfxResume').onclick = p.menu
+  const atlas = cityMap(g, () => {
+    p.paused = false
+    g.setPaused(false)
+    view.focus({ preventScroll: true })
+    w.dirty = true
+  })
+  function openMap() {
+    if (!g.mode || atlas.active || p.paused) return
+    p.cancel()
+    p.paused = true
+    g.setPaused(true)
+    atlas.open()
+  }
+  el('mini').onclick = openMap
+  document.addEventListener('keydown', e => {
+    if (e.code === 'KeyN' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) openMap()
+  })
   el('full').onclick = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.()
@@ -966,7 +985,9 @@ export function interfaceFor(w: World) {
     ctx.translate(186, 140)
     ctx.save()
     ctx.rotate(-g.yaw)
-    const zoom = g.boating ? .28 : g.driving ? 1.45 - Math.min(0.39, Math.abs(g.speed) * 0.012) : 2.05
+    const zoom = g.boating ? .28 : g.driving
+      ? (atlas.guiding ? 1.16 : 1.45) - Math.min(atlas.guiding ? .22 : .39, Math.abs(g.speed) * .012)
+      : atlas.guiding ? 1.58 : 2.05
     ctx.scale(zoom, zoom)
     ctx.translate(-g.pos.x, -g.pos.z)
     if (g.boating) drawChannel()
@@ -993,6 +1014,7 @@ export function interfaceFor(w: World) {
       ctx.fillStyle = 'white'
       ctx.fillRect(pos.x - 5, pos.z - 5, 10, 10)
     }
+    atlas.radar(ctx, zoom)
     ctx.restore()
     ctx.fillStyle = '#ffcb36'
     ctx.strokeStyle = '#111'
