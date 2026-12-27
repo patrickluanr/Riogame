@@ -829,16 +829,16 @@ export function interfaceFor(w: World) {
     c.clearRect(0, 0, 1024, 1024)
     const sc = 1024 / 800
     c.setTransform(sc, 0, 0, sc, 512 - a.center.x * sc, 512 - a.center.y * sc)
-    c.fillStyle = '#101113ed'
+    c.fillStyle = '#171d23'
     c.fillRect(a.center.x - 400, a.center.y - 400, 800, 800)
     // Reuse the resident 5 m elevation cells to trace water on the radar.
     const x0 = Math.floor(a.center.x / 5) * 5,
       z0 = Math.floor(a.center.y / 5) * 5
-    c.fillStyle = '#20434b'
-    for (let z = z0 - 245; z <= z0 + 245; z += 5) {
+    c.fillStyle = '#184763'
+    for (let z = z0 - 380; z <= z0 + 380; z += 5) {
       let start = Infinity
-      for (let x = x0 - 245; x <= x0 + 250; x += 5) {
-        if (x <= x0 + 245 && a.terrain(x, z) < 0.05) start = Math.min(start, x)
+      for (let x = x0 - 380; x <= x0 + 385; x += 5) {
+        if (x <= x0 + 380 && a.terrain(x, z) < 0.05) start = Math.min(start, x)
         else if (start < x) {
           c.fillRect(start - 2.5, z - 2.5, x - start, 5.25)
           start = Infinity
@@ -857,7 +857,7 @@ export function interfaceFor(w: World) {
       c.restore()
     }
     for (const f of a.obstacles) {
-      c.fillStyle = f.h > 25 ? '#48494b' : '#36373a'
+      c.fillStyle = f.h > 25 ? '#535b62' : '#3b4249'
       c.beginPath()
       c.moveTo(f.v[0], f.v[1])
       for (let j = 2; j < f.v.length; j += 2) c.lineTo(f.v[j], f.v[j + 1])
@@ -887,12 +887,12 @@ export function interfaceFor(w: World) {
             : tier >= 3
               ? '#f4f1e6'
               : tier > 0
-                ? '#a7a8a6'
+                ? '#c3cacb'
                 : tier === -1
                   ? '#78797c'
                   : '#656669'
           if (level < 0 && !edge) c.strokeStyle = '#7e8184'
-          c.lineWidth = Math.max(level < 0 ? 3 : s.road.width, 2.7) + (edge ? (level > 0 ? 4 : 2) : 0)
+          c.lineWidth = Math.max(level < 0 ? 3 : s.road.width, tier >= 1 ? 5.4 : 2.7) + (edge ? (level > 0 ? 4 : 2) : 0)
           c.beginPath()
           c.moveTo(s.a, s.b)
           c.lineTo(s.a + s.dx * s.length, s.b + s.dz * s.length)
@@ -903,6 +903,7 @@ export function interfaceFor(w: World) {
   }
   const ctx = document.querySelector<HTMLCanvasElement>('#mini canvas')!.getContext('2d')!
   ctx.textAlign = 'center'
+  let radarSpeed = 0
   let previous = '',
     stamp = 0,
     lastLoad = -1,
@@ -977,16 +978,23 @@ export function interfaceFor(w: World) {
       return
     }
     if ((!g.boating && !a.ready) || now - stamp < 65) return
+    // Smooth in real time so shifts and brief impacts do not pump the map.
+    const dt = Math.min(.25, (now - stamp) / 1000)
+    const target = g.driving ? Math.min(1, Math.abs(g.speed) / 39) : 0
+    radarSpeed += (target - radarSpeed) * (1 - Math.exp(-dt * (target > radarSpeed ? 4 : 2)))
+    const range = g.driving ? radarSpeed * radarSpeed * (3 - 2 * radarSpeed) : 0
     stamp = now
     setLoad(Math.min(100, 6 + g.engine * 22 + (Math.abs(g.speed) * 7) / Math.max(1, g.gear)))
     if (!g.boating) paintBlocks()
     ctx.resetTransform()
     ctx.clearRect(0, 0, 372, 246)
-    ctx.translate(186, 140)
+    const lead = atlas.guiding ? 14 : 32
+    const anchor = 140 + (g.speed >= 0 ? lead : -35) * range
+    ctx.translate(186, anchor)
     ctx.save()
     ctx.rotate(-g.yaw)
     const zoom = g.boating ? .28 : g.driving
-      ? (atlas.guiding ? 1.16 : 1.45) - Math.min(atlas.guiding ? .22 : .39, Math.abs(g.speed) * .012)
+      ? (atlas.guiding ? 1.16 - .49 * range : 1.45 - .75 * range)
       : atlas.guiding ? 1.58 : 2.05
     ctx.scale(zoom, zoom)
     ctx.translate(-g.pos.x, -g.pos.z)
@@ -1022,7 +1030,7 @@ export function interfaceFor(w: World) {
     ctx.stroke(marker)
     ctx.fill(marker)
     const northX = -Math.sin(g.yaw) * 92,
-      northY = -Math.cos(g.yaw) * 82 - 12
+      northY = -Math.cos(g.yaw) * 82 + 123 - anchor
     ctx.fillStyle = '#101010'
     ctx.beginPath()
     ctx.arc(northX, northY, 14, 0, 7)
