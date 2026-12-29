@@ -120,7 +120,7 @@ void main() {
 }
 `
 
-// The scene is already tone mapped. Isolate near-white highlights before
+// Isolate bright highlights before the final shoulder. Soft extraction before
 // spreading them so a broad midtone sky cannot wash out the street.
 const scatterShader = /* glsl */ `
 varying highp vec2 vUv;
@@ -182,7 +182,9 @@ vec3 tap(vec2 offset){
 #ifdef EXTRACT
   float l=dot(c,vec3(.213,.715,.072));
   float peak=max(c.r,max(c.g,c.b));
-  c*=smoothstep(.745,.98,mix(l,peak,.32));
+  float key=mix(l,peak,.32);
+  c*=smoothstep(.76,1.02,key);
+  c/=1.+.37*max(0.,peak-1.);
 #endif
   return c;
 }
@@ -205,15 +207,35 @@ void main(){
 const lensFinish = /* glsl */ `
 uniform sampler2D halo;
 uniform float lensAmount;
+// Albedos and light in Rio are gamma-2 authored. Fit a smooth toe and
+// shoulder in squared energy, retaining hue with a common gain on RGB.
+// A soft gamut knee handles saturated paints and emissive signage.
+vec3 filmic(vec3 source){
+  vec3 rgb=clamp(source,0.,8.);
+  float lum=dot(rgb,vec3(.213,.715,.072));
+  float key=mix(lum,max(rgb.r,max(rgb.g,rgb.b)),.32);
+  float e=key*key;
+  float toe=.27+.187*(1.-smoothstep(.02,.29,e));
+  float gain=sqrt((3.*e+toe)/(e*(3.*e+.62)+.55));
+  vec3 color=rgb*gain;
+  float y=lum*gain;
+  color=mix(vec3(y),color,1.026-.14*smoothstep(.64,.97,y));
+  float peak=max(color.r,max(color.g,color.b));
+  if(peak>.9){
+    float knee=.9+.1*(peak-.9)/(peak-.8);
+    color=mix(vec3(y),color,clamp((max(knee,y)-y)/max(.0001,peak-y),0.,1.));
+  }
+  return max(vec3(0.),color);
+}
 vec4 finishLens(vec3 c,highp vec2 uv){
   // Lens scatter has a bright core and a much broader low-energy skirt.
   vec3 scatter=textureLod(halo,uv,0.).rgb+.32*textureLod(halo,uv,1.6).rgb
                                       +.16*textureLod(halo,uv,3.1).rgb;
-  // Screen blend preserves detail in bright sources. Desaturate only the
-  // brightest reflections and keep optical falloff below 1.6% at corners.
-  float l=dot(c,vec3(.213,.715,.072));
-  vec3 lit=mix(c,vec3(l),.065*smoothstep(.78,1.,l));
-  lit+=scatter*(1.-lit)*.087;
+  vec3 lit=filmic(c);
+  lit+=scatter*(1.-lit)*.101;
+  // Sub-code-value triangular dither suppresses banding on evening skies.
+  highp vec2 seed=fract(gl_FragCoord.xy*vec2(.75487766,.56984029));
+  lit+=(seed.x+seed.y-1.)/255.;
   vec2 q=uv-.5;
   float r=dot(q,q);
   lit*=1.-.064*r*r;
@@ -403,7 +425,7 @@ void main(){
   float fade=1.-smoothstep(28.,65.,p.z);
   color=max(vec3(0.),mix(color,textureDetail(color,uv,x,y),fade));
   bounce*=fade*(1.45/float(AO_TAPS));
-  color=sqrt(color*color+bounce*color*(1.-color));
+  color=sqrt(color*color+bounce*color*max(vec3(0.),1.-color));
   // Inverse reflectance travels in unused opaque alpha, so MSAA naturally
   // reduces the contribution at the edges of windows and vehicle panels.
   float weight=ssr*(1.-surface.a)*fade;
@@ -414,9 +436,10 @@ void main(){
   gl_FragColor=finishAir(color,vUv,length(p));
 }`
 
-function target(width: number, height: number, samples: number, depth: boolean, ao = false) {
+function target(width: number, height: number, samples: number, depth: boolean, ao = false, wide = false) {
   const rt = new T.WebGLRenderTarget(width, height, {
     samples,
+    type: wide ? T.HalfFloatType : T.UnsignedByteType,
     depthBuffer: depth,
     // Keep multisample depth for water-only draws. Only SSAO needs a resolved copy.
     resolveDepthBuffer: ao,
@@ -430,7 +453,201 @@ function target(width: number, height: number, samples: number, depth: boolean, 
   return rt
 }
 
+// Store just the dynamic exceptions. Static velocity comes from the resolved
+// depth and the previous camera, including rotation of the sky at infinity.
+const actorVertex = /* glsl */ `
+uniform mat4 previousClip;
+varying vec4 oldClip;
+void main(){
+  oldClip=previousClip*vec4(position,1.);
+  // Match the world-space path in physical.ts at large map coordinates.
+  vec4 world=modelMatrix*vec4(position,1.);
+  gl_Position=projectionMatrix*vec4((viewMatrix*world).xyz,1.);
+}`
+const actorFragment = /* glsl */ `
+uniform highp sampler2D sceneDepth;
+uniform vec2 size;
+uniform float exposure;
+varying vec4 oldClip;
+void main(){
+  float z=texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r;
+  // MSAA can resolve depth from a sample off pixel centre. Allow a
+  // pixel of depth slope plus a centimetre of world-space roundoff.
+  float margin=.000001+.012*gl_FragCoord.w*gl_FragCoord.w+fwidth(gl_FragCoord.z);
+  if(abs(z-gl_FragCoord.z)>margin)discard;
+  vec2 before=(oldClip.xy/max(.001,oldClip.w)*.5+.5)*size;
+  vec2 travel=(gl_FragCoord.xy-before)*exposure;
+  travel*=min(1.,31./max(.001,length(travel)));
+  gl_FragColor=vec4((128.+travel*4.)/255.,1.,1.);
+}`
+const motionFragment = /* glsl */ `
+uniform sampler2D source;
+uniform highp sampler2D sceneDepth;
+uniform sampler2D actors;
+uniform mat4 previousFromClip;
+uniform vec2 size;
+uniform vec2 depthParams;
+uniform float exposure;
+varying vec2 vUv;
+float eyeZ(float z){return -depthParams.y/max(.0000001,1.-z*2.-depthParams.x);}
+void main(){
+  float depth=texture2D(sceneDepth,vUv).r;
+  vec4 prior=previousFromClip*vec4(vUv*2.-1.,depth*2.-1.,1.);
+  vec2 travel=(vUv-.5-.5*prior.xy/max(.001,prior.w))*size*exposure;
+  vec3 moving=texture2D(actors,vUv).rgb;
+  if(moving.b>.5)travel=(moving.rg*255.-128.)*.25;
+  float len=length(travel);
+  vec3 center=texture2D(source,vUv).rgb;
+  if(len<.8){gl_FragColor=vec4(center,1.);return;}
+  // A symmetric shutter avoids delayed response to steering. Reject taps
+  // across occluders and across the tracked subject's silhouette.
+  float extent=min(len,min(30.,size.y*.033));
+  vec2 stride=travel*(extent/len)/size;
+  int taps=int(clamp(ceil(extent*.34),2.,10.));
+  vec3 sum=center*center;
+  float total=1.;
+  float z=eyeZ(depth);
+  for(int i=1;i<=10;i++){
+    if(i>taps)break;
+    float t=float(i)/(float(taps)+.5);
+    for(int side=-1;side<=1;side+=2){
+      vec2 uv=vUv+stride*(float(side)*t*.5);
+      float other=eyeZ(texture2D(sceneDepth,uv).r);
+      float matchDepth=1.-smoothstep(.04,.22,abs(other-z)/max(.1,z));
+      float same=1.-abs(texture2D(actors,uv).b-moving.b);
+      float w=matchDepth*same*(1.-.52*t*t);
+      vec3 c=texture2D(source,uv).rgb;
+      sum+=w*c*c;
+      total+=w;
+    }
+  }
+  gl_FragColor=vec4(mix(center,sqrt(sum/total),smoothstep(.8,3.,extent)),1.);
+}`
+
+// Exposure is measured in seconds, independent of frame cadence. Keep two
+// consecutive transforms per subject, keyed by identity rather than draw slot.
+export class Shutter {
+  private last = -Infinity
+  private sequence = 0
+  private view = new T.Matrix4()
+  private projection = new T.Matrix4()
+  private previousVP = new T.Matrix4()
+  private previousRotation = new T.Quaternion()
+  private previousPosition = new T.Vector3()
+  private history = new WeakMap<object, { pose: T.Matrix4; frame: number }>()
+  private proxies: T.Mesh<T.BufferGeometry, T.ShaderMaterial>[] = []
+  private count = 0
+  private scene = new T.Scene()
+  private velocity?: T.WebGLRenderTarget
+  private exposure = { value: 0 }
+  private size = { value: new T.Vector2() }
+  private sceneDepth: T.IUniform<T.Texture | null> = { value: null }
+  private pending = false
+  private valid = false
+  readonly composite = new T.ShaderMaterial({
+    vertexShader, fragmentShader: motionFragment, depthTest: false, depthWrite: false,
+    uniforms: {
+      exposure: this.exposure, size: this.size, sceneDepth: this.sceneDepth,
+      source: { value: null }, actors: { value: null },
+      depthParams: { value: new T.Vector2() },
+      previousFromClip: { value: new T.Matrix4() },
+    },
+  })
+
+  reset() {
+    this.last = -Infinity
+    this.pending = this.valid = false
+  }
+
+  get allocated() { return !!this.velocity }
+
+  release() {
+    this.reset()
+    this.velocity?.dispose()
+    this.velocity = undefined
+    this.composite.uniforms.source.value = this.composite.uniforms.actors.value = this.sceneDepth.value = null
+  }
+
+  begin(camera: T.PerspectiveCamera, now: number, strength = 1) {
+    const dt = (now - this.last) * .001
+    this.sequence++
+    this.count = 0
+    this.valid = dt > 0 && dt < .125 && camera.position.distanceToSquared(this.previousPosition) < 225 &&
+      Math.abs(camera.quaternion.dot(this.previousRotation)) > .976 && camera.projectionMatrix.equals(this.projection)
+    this.pending = this.valid && !camera.matrixWorld.equals(this.view)
+    this.exposure.value = this.valid ? Math.min(1.25, .0105 * strength / dt) : 0
+    if (this.valid) {
+      this.previousVP.copy(this.view).invert().premultiply(this.projection)
+      this.composite.uniforms.previousFromClip.value.copy(this.previousVP)
+        .multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
+    }
+    this.last = now
+    this.view.copy(camera.matrixWorld)
+    this.projection.copy(camera.projectionMatrix)
+    this.previousRotation.copy(camera.quaternion)
+    this.previousPosition.copy(camera.position)
+  }
+
+  track(key: object, geometry: T.BufferGeometry, pose: T.Matrix4) {
+    let state = this.history.get(key)
+    if (!state) {
+      state = { pose: new T.Matrix4(), frame: -1 }
+      this.history.set(key, state)
+    }
+    if (this.valid) {
+      const known = state.frame === this.sequence - 1
+      if (known && !pose.equals(state.pose)) this.pending = true
+      let proxy = this.proxies[this.count++]
+      if (!proxy) {
+        const material = new T.ShaderMaterial({
+          vertexShader: actorVertex, fragmentShader: actorFragment,
+          side: T.DoubleSide, depthTest: true, depthWrite: true,
+          uniforms: { previousClip: { value: new T.Matrix4() }, exposure: this.exposure,
+            size: this.size, sceneDepth: this.sceneDepth },
+        })
+        proxy = new T.Mesh(geometry, material)
+        proxy.matrixAutoUpdate = false
+        this.proxies.push(proxy)
+        this.scene.add(proxy)
+      }
+      proxy.geometry = geometry
+      proxy.matrix.copy(pose)
+      proxy.matrixWorldNeedsUpdate = true
+      proxy.visible = true
+      proxy.material.uniforms.previousClip.value.multiplyMatrices(this.previousVP, known ? state.pose : pose)
+    }
+    state.frame = this.sequence
+    state.pose.copy(pose)
+  }
+
+  trackGroup(root?: T.Object3D) {
+    root?.traverseVisible(node => {
+      if (node instanceof T.Mesh && !(node instanceof T.InstancedMesh) && !node.material.transparent)
+        this.track(node, node.geometry, node.matrixWorld)
+    })
+  }
+
+  capture(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, source: T.WebGLRenderTarget) {
+    if (!this.pending || !source.depthTexture) return false
+    this.pending = false
+    this.velocity ??= target(source.width, source.height, 0, true)
+    this.velocity.setSize(source.width, source.height)
+    this.velocity.texture.minFilter = this.velocity.texture.magFilter = T.NearestFilter
+    this.size.value.set(source.width, source.height)
+    this.sceneDepth.value = source.depthTexture
+    this.composite.uniforms.actors.value = this.velocity.texture
+    const m = camera.projectionMatrix.elements
+    this.composite.uniforms.depthParams.value.set(m[10], m[14])
+    for (let i = this.count; i < this.proxies.length; i++) this.proxies[i].visible = false
+    renderer.setRenderTarget(this.velocity)
+    renderer.render(this.scene, camera)
+    return true
+  }
+}
+
 export class FsrPipeline {
+  readonly shutter = new Shutter()
+  private motionTarget?: T.WebGLRenderTarget
   private bright = target(1, 1, 0, false)
   private glow = target(1, 1, 0, false)
   private volume: T.ShaderMaterial
@@ -441,6 +658,7 @@ export class FsrPipeline {
   private aoMat: T.ShaderMaterial
   private shadedTarget?: T.WebGLRenderTarget
   private samples: number
+  private wide = false
   // Scene renders here (MSAA, depth retained for water-only frames).
   sceneTarget: T.WebGLRenderTarget
   // Allocated lazily on the first actual upscale; at 1:1 / ?fsr=0 it
@@ -526,6 +744,7 @@ export class FsrPipeline {
 
   resize(renderWidth: number, renderHeight: number, outputWidth: number, outputHeight: number) {
     if (renderWidth !== this.renderWidth || renderHeight !== this.renderHeight) {
+      this.shutter.reset()
       this.renderWidth = renderWidth
       this.renderHeight = renderHeight
       this.sceneTarget.setSize(renderWidth, renderHeight)
@@ -551,22 +770,31 @@ export class FsrPipeline {
     }
   }
 
-  setMsaa(samples: number, ao = this.ao) {
-    if (samples === this.samples && ao === this.ao) return
-    const rebuild = samples !== this.samples || (ao === 'off') !== (this.ao === 'off')
+  setMsaa(samples: number, ao = this.ao, wide = this.wide) {
+    if (samples === this.samples && ao === this.ao && wide === this.wide) return
+    const rebuild = wide !== this.wide || samples !== this.samples || (ao === 'off') !== (this.ao === 'off')
+    this.releaseMotion()
+    this.wide = wide
     this.ao = ao
     this.aoMat.defines = { AO_TAPS: ao === 'high' ? 16 : 8 }
     this.aoMat.needsUpdate = true
     if (!rebuild) return
     this.samples = samples
     const old = this.sceneTarget
-    this.sceneTarget = target(old.width, old.height, samples, true, ao !== 'off')
+    this.sceneTarget = target(old.width, old.height, samples, true, ao !== 'off', wide)
     old.dispose()
   }
 
   // Context restore: drop GPU allocations; three re-creates on next use,
   // but explicit dispose avoids resurrecting stale MSAA buffers.
+  releaseMotion() {
+    this.shutter.release()
+    this.motionTarget?.dispose()
+    this.motionTarget = undefined
+  }
+
   invalidate() {
+    this.releaseMotion()
     this.bright.dispose()
     this.glow.dispose()
     this.shadedTarget?.dispose()
@@ -580,6 +808,7 @@ export class FsrPipeline {
       this.samples,
       true,
       this.ao !== 'off',
+      this.wide,
     )
   }
 
@@ -662,8 +891,9 @@ export class FsrPipeline {
       this.enabled &&
       (this.outputWidth > this.renderWidth * 1.02 ||
         this.outputHeight > this.renderHeight * 1.02)
+    const moving = this.shutter.capture(renderer, camera, this.sceneTarget)
     let input = this.sceneTarget.texture
-    if ((!upscaling || !depth) && this.shadedTarget) {
+    if (!moving && (!upscaling || !depth) && this.shadedTarget && !this.shutter.allocated) {
       this.shadedTarget.dispose()
       this.shadedTarget = undefined
     }
@@ -674,13 +904,24 @@ export class FsrPipeline {
       u.tScene.value = this.sceneTarget.texture
       u.zScene.value = this.sceneTarget.depthTexture
       this.mesh.material = this.aoMat
-      if (upscaling) {
+      if (upscaling || moving) {
         this.shadedTarget ??= target(this.renderWidth, this.renderHeight, 0, false)
         this.shadedTarget.setSize(this.renderWidth, this.renderHeight)
         input = this.shadedTarget.texture
       }
-      renderer.setRenderTarget(this.shadedTarget ?? null)
+      renderer.setRenderTarget(upscaling || moving ? this.shadedTarget! : null)
       renderer.render(this.scene, this.camera)
+      if (moving) {
+        this.shutter.composite.uniforms.source.value = input
+        this.mesh.material = this.shutter.composite
+        if (upscaling) {
+          this.motionTarget ??= target(this.renderWidth, this.renderHeight, 0, false)
+          this.motionTarget.setSize(this.renderWidth, this.renderHeight)
+          input = this.motionTarget.texture
+        }
+        renderer.setRenderTarget(upscaling ? this.motionTarget! : null)
+        renderer.render(this.scene, this.camera)
+      }
       if (!upscaling) return
     }
     if (!upscaling) {

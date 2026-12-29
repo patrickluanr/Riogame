@@ -27,7 +27,7 @@ import { physical, surfaces } from './physical'
 import { asset, read } from './data'
 import { sharedAudio, stepInterval, type FootSurface } from './audio'
 import {
-  SettingsStore, createSave, graphicsPreset, loadSave, writeSave,
+  SettingsStore, reducedMotionActive, createSave, graphicsPreset, loadSave, writeSave,
   type GraphicsQuality, type GraphicsSettings, type MsaaSamples, type Settings,
 } from './settings'
 import { AttractorRegistry, buildAttractors, type ShopRow, type FacilityRow, type CourtRow } from './attractors'
@@ -95,6 +95,7 @@ export class World {
     // Tone grade switch: 1 on the main pass, 0 inside planar reflection
     // passes so reflected geometry is graded once by its receiving surface.
     grading: { value: 1 },
+    wideRange: { value: 0 },
   }
   lighting = new StreetLight(this.uniforms)
   drops = rain(this.uniforms)
@@ -332,6 +333,7 @@ export class World {
       msaa: this.fsr.sceneTarget.samples,
       msaaOverride: this.msaaOverride,
       ssao: this.graphics?.ssao,
+      halfFloat: !!this.uniforms.wideRange.value,
       trimmedBuildingTriangles: this.trimmedTriangles,
       distantBuildingPackets: this.distantPackets,
       shadowQuality: this.shadowQuality,
@@ -395,6 +397,7 @@ export class World {
     this.perf = {}
     this.perfCounts = {}
   }
+  private readonly motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
   private deviceRatio = 0
   // Scene renders into this pipeline's MSAA target and is presented to
   // the canvas with a 1:1 blit. The retained target replaces
@@ -736,7 +739,13 @@ export class World {
     this.configureResolution()
     this.fsr.screenReflections = g.reflectionQuality === 'high'
     this.uniforms.streetReflections.value = g.reflectionQuality === 'high' ? 1 : 0
-    this.fsr.setMsaa(Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa), g.ssao)
+    const samples = Math.min(this.renderer.capabilities.maxSamples, this.msaaOverride ?? g.msaa)
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    const wide = !!gl.getExtension('EXT_color_buffer_float') &&
+      (!samples || Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)
+        .some(count => count >= samples))
+    this.uniforms.wideRange.value = Number(wide)
+    this.fsr.setMsaa(samples, g.ssao, wide)
     if (g.shadowQuality !== this.shadowQuality) {
       this.shadowQuality = g.shadowQuality
       this.resizeShadow()
@@ -1376,6 +1385,7 @@ export class World {
       this.pilot.ground.setHorn(false)
       this.stimuli.length = 0
       this.resolution.reset()
+      this.fsr.shutter.reset()
       // Drop partial perf accumulators so the first post-pause average
       // is not skewed by pilot marks gathered while paused.
       this.perf = {}
@@ -1660,6 +1670,15 @@ export class World {
       const presentStart = this.perfEnabled ? performance.now() : 0
       this.gpuBegin('present')
       try {
+        const prefs = this.settings.settings
+        if (this.fsr.sceneTarget.depthTexture && prefs.motionBlur > 0 && !reducedMotionActive(prefs, this.motionPreference.matches)) {
+          const shutter = this.fsr.shutter
+          shutter.begin(this.camera, now, prefs.motionBlur)
+          shutter.trackGroup(ground.car.group)
+          shutter.trackGroup(ground.flight.model?.plane)
+          shutter.trackGroup(ground.boat.mesh)
+          ground.avenue.traffic.trackMotion(shutter)
+        } else this.fsr.releaseMotion()
         this.fsr.present(this.renderer, this.camera, sun && !sheltered ? env : undefined)
       } finally {
         this.gpuEnd()

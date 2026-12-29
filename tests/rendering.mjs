@@ -391,3 +391,85 @@ test('Brazilian fleet uses the Blender dimensions, axles, profiles and parking t
     assert.equal(parking.parked[i][0].matrix.determinant(), 1)
   }
 })
+
+test('Shutter separates camera and actor transforms and rejects discontinuities', () => {
+  const f = new FsrPipeline(true, 4)
+  f.resize(450, 256, 450, 256)
+  f.setMsaa(4, 'high', true)
+  const s = f.shutter, camera = new T.PerspectiveCamera(49, 1, 1, 145000)
+  const subject = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial())
+  const road = new T.Vector4(4, 0, -10, 1)
+  const origin = new T.Vector4(0, 0, 0, 1)
+  const draws = []
+  const renderer = { setRenderTarget(t) { draws.push(t) }, render() {} }
+  const frame = (ms, z, carZ = z - 6) => {
+    draws.length = 0
+    camera.position.z = z
+    camera.updateMatrixWorld()
+    subject.position.z = carZ
+    subject.updateMatrixWorld()
+    s.begin(camera, ms)
+    s.trackGroup(subject)
+    f.present(renderer, camera)
+    assert.equal(draws.at(-1), null)
+  }
+  frame(100, 0)
+  assert.equal(s.velocity, undefined)
+  const first = road.clone().applyMatrix4(camera.projectionMatrix)
+  frame(116, -1)
+  assert.equal(f.mesh.material, s.composite)
+  assert.equal(s.composite.uniforms.sceneDepth.value, f.sceneTarget.depthTexture)
+  const reprojected = road.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
+    .applyMatrix4(s.composite.uniforms.previousFromClip.value)
+  assert(reprojected.sub(first).length() < 1e-7)
+  // The chase car stays on the same pixel while the road moves.
+  const oldCar = origin.clone().applyMatrix4(s.proxies[0].material.uniforms.previousClip.value)
+  const newCar = origin.clone().applyMatrix4(subject.matrixWorld)
+    .applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
+  assert(oldCar.sub(newCar).length() < 1e-7)
+  const exposure = s.composite.uniforms.exposure.value
+  frame(148, -1, -8)
+  assert.equal(f.mesh.material, s.composite)
+  assert.equal(s.composite.uniforms.exposure.value, exposure / 2)
+  frame(164, -1, -8)
+  assert.equal(f.mesh.material, f.aoMat)
+  frame(180, -200)
+  assert.equal(f.mesh.material, f.aoMat)
+  frame(550, -201)
+  assert.equal(f.mesh.material, f.aoMat)
+  camera.rotateY(Math.PI)
+  frame(566, -201)
+  assert.equal(f.mesh.material, f.aoMat)
+  f.resize(600, 300, 600, 300)
+  frame(582, -202)
+  assert.equal(f.mesh.material, f.aoMat)
+  f.invalidate()
+  assert.equal(s.velocity, undefined)
+  assert.equal(f.sceneTarget.texture.type, T.HalfFloatType)
+  f.setMsaa(4, 'medium', false)
+  assert.equal(f.sceneTarget.texture.type, T.UnsignedByteType)
+  frame(600, -203)
+  assert.equal(f.mesh.material, f.aoMat)
+})
+
+test('periodic 3D cloud cells survive sun and weather LUT updates', async () => {
+  const { scatterSunlight, scatteringTexture } = await import('../src/shaders.ts')
+  const atlas = scatteringTexture()
+  const { data, width, height } = atlas.image
+  assert.deepEqual([width, height], [512, 656])
+  const volume = data.slice(144 * width * 4)
+  const rgb = (z, x, y) => {
+    const start = 4 * (((z >> 3) * 64 + y) * 512 + (z & 7) * 64 + x)
+    return volume.slice(start, start + 3)
+  }
+  for (let slice = 0; slice < 64; slice++) {
+    assert.deepEqual(rgb(slice, 0, 32), rgb(slice, 63, 32))
+    assert.deepEqual(rgb(slice, 21, 0), rgb(slice, 21, 63))
+  }
+  assert.notDeepEqual(rgb(4, 32, 32), rgb(5, 32, 32))
+  scatterSunlight(atlas, .82, 0)
+  const noon = data.slice(0, 144 * width * 4)
+  scatterSunlight(atlas, .06, .49)
+  assert.notDeepEqual(data.slice(0, noon.length), noon)
+  assert.deepEqual(data.slice(noon.length), volume)
+})

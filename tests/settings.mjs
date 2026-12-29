@@ -384,3 +384,13 @@ test('manual render scale survives save, load and invalid changes', () => {
   assert.equal(mergeSettings(settings, { renderScale: 9 }).renderScale, 1.5)
   assert.equal(mergeSettings(settings, { renderScale: 0 }).renderScale, 0)
 })
+
+test('motion blur intensity persists, clamps and can be completely disabled', () => {
+  assert.equal(parseSettings({}).motionBlur, 1)
+  assert.equal(parseSettings({ motionBlur: 50 }).motionBlur, 1.5)
+  assert.equal(parseSettings({ motionBlur: -1 }).motionBlur, 0)
+  for (const motionBlur of [0, .5, 1, 1.5]) {
+    const saved = serializeSettings(mergeSettings(DEFAULT_SETTINGS, { motionBlur }))
+    assert.equal(parseSettings(saved).motionBlur, motionBlur)
+  }
+})

@@ -235,8 +235,8 @@ uses wall occlusion and instance packing.
 | Moving shadows | 1024² in the same atlas | Each full sunlit High draw on GPUs supporting 4096 textures | 80 m camera neighbourhood with posed pedestrians, vehicles and aircraft. |
 | Water reflection | Up to 1600×1024 | After scene or view changes, 160 ms in flight, 650 ms coastal, 5.5 s inland | Planar mirror at Y=0 with the street layer hidden. High includes the 32 m skyline band with distant shading. Uses base terrain beyond 1.9 km and disables grading. |
 | Wet-road reflection | ≤1280 px long edge | Rain/clearing on exposed streets, ~85 ms while moving | Mirrored about local road plane; receiving pavement/terrain hidden; projective lookup in street shader. |
-| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Depth is resolved when SSAO is enabled. |
-| Present | Canvas | Every presented frame | Optional SSAO, diffuse bounce and screen-space reflections share the lens composite before the DOM HUD. |
+| Main | Retained MSAA scene target (`src/fsr.ts`) | On change/redraw | Frustum and wall culling trim hidden building ranges. Ranges are restored immediately. Instances stay packed until a pass needs the full set. Depth is resolved when SSAO is enabled. RGBA16F retains highlights where supported at the chosen MSAA setting. |
+| Present | Canvas | Every presented frame | SSAO, diffuse bounce and reflections share the filmic lens composite. Velocity blur runs on moving frames before the DOM HUD. |
 
 Signal clock advances continuously (36 s cycle) but only forces redraws at
 phase boundaries. The sky updates on full redraws with a minimum idle cadence of 8 Hz on hardware renderers.

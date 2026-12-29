@@ -106,6 +106,7 @@ export function interfaceFor(w: World) {
  <label>Master volume <input id="setMaster" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
  <label>Ambience <input id="setAmbience" type="range" min="0" max="1" step="0.05" aria-label="Ambience volume"></label>
  <label>Effects <input id="setSfx" type="range" min="0" max="1" step="0.05" aria-label="Effects volume"></label>
+ <label>Motion blur <input id="setBlur" type="range" min="0" max="1.5" step="0.1" aria-label="Motion blur" title="Requires ambient occlusion. Reduced motion turns blur off."></label>
  <label>Camera shake <input id="setShake" type="range" min="0" max="1" step="0.1" aria-label="Camera shake"></label>
  <label class="check"><input id="setMute" type="checkbox"> Mute</label>
  <label class="check"><input id="setSubtitles" type="checkbox"> Subtitles (barks)</label>
@@ -471,6 +472,7 @@ export function interfaceFor(w: World) {
     setMaster: 'masterVolume',
     setAmbience: 'ambienceVolume',
     setSfx: 'sfxVolume',
+    setBlur: 'motionBlur',
     setShake: 'cameraShake',
   } as const
   const rangeInputs = Object.entries(ranges).map(([id, key]) => {

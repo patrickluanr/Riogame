@@ -52,82 +52,52 @@ and provides:
   opaque fragment ends in `gl_FragColor = vec4(aerial(color), 1.)`
   (sky dome: grades itself, see below).
 
-### Tone grade design (current state)
+### Filmic presentation
 
-Today `grade()` is the **single display-referred tone grade** for every
-opaque path. Inside `aerial()`, the surface blends into atmospheric haze
-before grading. The sky dome and distant haze use the same horizon colour
-and share the twilight and harbour glow added after the grade.
+The existing palette and light rig use gamma-2 authored values. The main
+pass applies weather, aerial haze and the time-of-day colour balance in
+`grade()`. Reflection captures use `grading = 0` so a receiving surface
+applies this balance once. The sky dome grades the cloud composite before
+adding the sun disc, stars and moon.
 
-- `grading = 1` on the main pass; `grading = 0` while rendering planar
-  reflections (water mirror, wet-road mirror). The receiving surface grades
-  the reflected composite once — mirrors must not grade, or reflections
-  would be double-graded. World toggles the uniform around reflection
-  passes, alongside the existing `reflecting` flag.
-- The sky dome does not call `aerial()`; it calls `grade()` itself on the
-  dome/cloud colour. Twilight glow, stars, sun disc/glow added afterwards
-  stay ungraded emissives, matching lamp sprites and rain.
-- `skySample()`/`horizon()` stay ungraded: they feed reflections and
-  glazing, which are graded once by the receiving surface.
-- Grade terms scale with `day` (and weather), so it is ~identity at night
-  except the soft shoulder — the night-rain mood is preserved. Components:
-  slight exposure lift, faint split tone (cool shadows/warm highlights),
-  toe lift, gentle S-curve, luminance-dependent desaturation, soft shoulder
-  above 0.80 preserving cloud/whitewash/specular detail.
-- Do not *casually* enable renderer tone mapping (ACES etc.) or sRGB
-  output on top of this: raw `ShaderMaterial`s ignore renderer tone
-  mapping, and the whole palette (albedos, light colours, textures) is
-  currently authored display-referred. Turning those switches on without
-  the migration below double-grades some paths and leaves others
-  ungraded. Done as the migration below, they are welcome.
+The retained target uses RGBA16F where EXT_color_buffer_float and the
+selected multisample count permit it. This preserves values above white,
+including bright clouds, specular glints and the solar disc, through the
+highlight extraction. Other GPUs keep RGBA8 and use a soft highlight knee
+in the scene shaders. Both paths use the final filmic operator in
+`src/fsr.ts`. The operator fits a toe and shoulder in squared energy and
+uses a shared RGB gain, with a separate soft gamut limit on saturated
+highlights. The final output is SDR. The HUD stays outside this pipeline.
+Water-only redraws retain the same colour format and depth between frames.
 
-Wiring: `grading: {value: 1}` is registered in `World.uniforms`; World sets
-it to 0 before each reflection render (water and wet-road) and back to 1
-after. Until the migration below lands, do not add a second grade
-elsewhere; after it lands, the final pass is the only grade.
+### Volumetric clouds
 
-### Post FX / HDR migration path (allowed, not yet built)
+The 512 × 656 sky texture holds a scattering lookup in the upper 144 rows
+and 64 tiled slices of three periodic Worley noise octaves below it. The
+last row and column in each tile repeat the first for bilinear filtering.
+Interpolation across slices completes the trilinear lookup. Only the
+scattering region changes with sun angle and weather.
 
-Post-processing is explicitly allowed: an `EffectComposer`-style chain
-(or a hand-rolled equivalent in `src/fsr.ts`), HDR scene targets, ACES or
-another filmic curve, bloom, SSAO, depth of field, vignette/grain and a
-proper linear workflow are all fair game. The one hard rule is
-**grade exactly once**, end to end. The intended migration:
+Ray integration clips against the cloud base, top and nearest surface.
+Wind shear, local coverage and erosion shape cumulus beneath the higher
+cirrus. Sky rays take 32–64 steps, with up to five light probes per
+occupied sample for direct extinction and softer scattered fill. Long
+slant paths filter fine detail by step length. The same volume shades
+high-altitude terrain and reflections. Street shadows use a sample
+through the drifting layer at 37% height.
 
-1. **Scene renders ungraded into an HDR target** (half-float; keep MSAA
-   where the device/quality tier affords it). `aerial()` keeps fog/aerial
-   perspective but stops calling `grade()` — fog colour mixes in scene
-   space, so distant geometry still converges to the horizon with no seam.
-   The sky dome likewise stops self-grading; sun disc/glow, lamps and
-   other emissives may exceed 1.0 so bloom has something to work with.
-2. **Reflections stay ungraded**, as today (`grading = 0`): water/wet
-   mirrors sample the ungraded scene and are graded once, with everything
-   else, by the final pass. Never grade a reflection target separately.
-3. **One final pass** applies exposure + tone curve + output colour-space
-   conversion (and any bloom/SSAO/DoF before it, in scene space). Raw
-   `ShaderMaterial`s ignore renderer `toneMapping`/`outputColorSpace`, so
-   the final pass must do this explicitly in GLSL — flipping renderer
-   flags alone does nothing for our materials.
-4. **Re-author, don't just convert.** Albedos, light colours and textures
-   are currently display-referred and sampled raw. Audit them: colour
-   textures that should be sRGB-decoded, light intensities that were
-   tuned to land under the soft shoulder, and the `setHex(...,
-   LinearSRGBColorSpace)` instance colours. Expect a tuning pass per
-   weather/time preset; screenshot-compare day/dusk/night/rain before and
-   after, because "same numbers, new curve" will not look the same.
-5. **Quality tiers gate the chain** (see architecture.md): top tier gets
-   the full chain; lower tiers may drop bloom/SSAO/DoF, halve effect
-   resolution, or fall back to today's display-referred `grade()` path.
-   The fallback must remain a supported, tested configuration, not a
-   bit-rotted branch — weak devices are exactly where post FX is
-   unaffordable.
-6. **Water-only frames** redraw over the retained target's colour+depth;
-   if the retained target becomes HDR, that contract (and its memory
-   cost at fixed 1×) must be re-verified, including context restore.
+### Velocity blur
 
-Until a change actually implements this, docs and code should keep
-describing the current display-referred pipeline as current — allowed
-future is not shipped present.
+When depth is resolved, the shutter reprojects each point into the last
+presented camera. A velocity pass overrides the static field on visible
+vehicle, aircraft and boat surfaces using previous model transforms.
+Traffic history follows driver identity across instance slot changes.
+The velocity target uses RG for signed travel in quarter pixels and B for
+coverage. Depth slope accounts for MSAA sample positions. The final blur
+uses a centred 10.5 ms exposure at default strength, with up to 21 taps,
+depth and silhouette rejection, and no history colour. Camera cuts,
+resizes, pauses and long gaps reset the history. The motion blur slider
+runs from zero to 1.5×. Reduced motion and disabled SSAO skip this effect.
 
 ## Shared uniforms registry
 
@@ -141,7 +111,7 @@ tileColor/streets/atlas` in City).
 | Uniform | Type | Meaning / writer |
 | --- | --- | --- |
 | `moonDir` | vec3 | Approximate lunar direction. Its dot product with the sun direction gives the phase. |
-| `skyTex` | sampler2D | Rayleigh and Mie single scattering integrated at three observer heights when sunlight or weather changes. The sky shader traces eight samples through the moving cloud layer, probes density toward the sun and composites high cirrus behind it. Long paths inside clouds concentrate samples near the eye. |
+| `skyTex` | sampler2D | Rayleigh and Mie single scattering integrated at three observer heights when sunlight or weather changes. Also stores tiled 3D cloud noise. |
 | `skyFill`, `groundFill`, `beamColor` | vec3 | Hemispheric fill and direct light computed on weather or time changes. |
 | `sunDir` | vec3 | Unit sun direction (east, up, south); `setTime` via `rioSun`. |
 | `day`, `warmth` | float | Daylight factor / low-sun warmth; `setTime`. |
@@ -158,6 +128,7 @@ tileColor/streets/atlas` in City).
 | `mirror`, `mirrorVP`, `shore` | sampler/mat4 | Water reflection target + shoreline texture. |
 | `wetMirror`, `wetVP`, `wetPlane` | sampler/mat4/float | Wet-road reflection; plane −1000 = disabled. |
 | `reflecting` | float | 1 inside reflection passes (disables shadow lookup etc.). |
+| `wideRange` | float | World enables extended highlight range on the half-float target. |
 | `grading` | float | 1 main pass, 0 in reflection passes (see grade design). |
 | `urbanProbe`, `streetReflections` | sampler2D/float | World-aligned roof and diffuse transfer atlas and High-quality reflection switch. Uses the same frame as cityLight. |
 | `streetUV`, `cityLight`, `lantern`, `nightDrive` | vec3/sampler/vec4/float | Local light-pool texture frame, car light frame, driving flag. |
@@ -177,12 +148,8 @@ check both sides.
 
 ## Colour pipeline
 
-- Display-referred end to end *today*: authored albedos × `lit()` →
-  emissives → `aerial()` (grade + fog) → framebuffer. No linear workflow,
-  no output colour-space conversion and no composer are wired yet;
-  textures are sampled raw. Post FX/HDR are allowed future work via the
-  grade-once migration path above — when they land, update this section
-  in the same change so it never describes the old pipeline as current.
+- Textures use the authored palette. The scene grade, highlight extraction
+  and filmic presentation are documented above.
 - A few CPU-side instance colours use `setHex(..., LinearSRGBColorSpace)`
   (traffic/vehicle/marina) to match the authored palette — follow the local
   convention of the file you touch; do not bulk-convert.
@@ -199,7 +166,7 @@ check both sides.
   samples, post-FX chain length — as long as the top tier keeps the
   authored look and the trade is stated, not smuggled in as an
   "optimisation". No `toneMapping`/`outputColorSpace` overrides are in
-  effect today; the post-FX migration above is how that changes.
+  effect. The custom presentation shader handles tone mapping.
 
 ## Mask channel packing
 
@@ -413,7 +380,7 @@ or SSAO disabled the pass only extracts highlights. There is no new
 shadow render or full-size texture.
 
 The lens blends the eighth-resolution highlight field and two broader
-mip levels at weights 1, 0.32 and 0.16 with a 0.087 gain. Near the sun, nine additional
+mip levels at weights 1, 0.32 and 0.16 with a 0.101 gain. Near the sun, nine additional
 quarter-resolution depth taps sample toward its projected disc. Open sky
 between occluders creates radial shafts. The field fades at the viewport
 boundary and shares the volumetric light colour and foreground depth limits.
