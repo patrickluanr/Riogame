@@ -6,8 +6,42 @@ import * as T from 'three'
 // Rows concentrate near the horizon, columns near the solar aureole.
 // Three observer heights cover street, mountain and aircraft views.
 const skyWidth = 32, skyRows = 48
+// The sky LUT and 64 slices of a periodic 3D cellular field share a sampler.
+// Each 64² tile repeats the first column and row at the far edge. Hardware
+// bilinear filtering stays inside that tile even when a cloud wraps.
+const skyStride = 512, skyOffset = skyRows * 3
+function cloudCells(data: Uint8Array) {
+  let state = 28471
+  const random = () => (state = state * 16807 % 2147483647) / 2147483647
+  for (let channel = 0; channel < 3; channel++) {
+    const n = 4 << channel
+    const cells = Float32Array.from({ length: n ** 3 * 3 }, () => .08 + .84 * random())
+    for (let k = 0; k < 64; k++) {
+      const tile = (skyOffset + (k >> 3) * 64) * skyStride + (k & 7) * 64
+      const z = k * n / 64
+      for (let j = 0; j < 64; j++) {
+        const y = (j % 63) * n / 63
+        for (let i = 0; i < 64; i++) {
+          const x = (i % 63) * n / 63
+          let closest = 1
+          for (let c = Math.floor(z) - 1; c <= Math.floor(z) + 1; c++)
+            for (let b = Math.floor(y) - 1; b <= Math.floor(y) + 1; b++)
+              for (let a = Math.floor(x) - 1; a <= Math.floor(x) + 1; a++) {
+                const index = 3 * (((c & (n - 1)) * n + (b & (n - 1))) * n + (a & (n - 1)))
+                const dx = x - a - cells[index], dy = y - b - cells[index + 1], dz = z - c - cells[index + 2]
+                closest = Math.min(closest, dx * dx + dy * dy + dz * dz)
+              }
+          data[(tile + j * skyStride + i) * 4 + channel] = Math.round(255 * (1 - Math.sqrt(closest)))
+        }
+      }
+    }
+  }
+}
+
 export function scatteringTexture() {
-  const texture = new T.DataTexture(new Uint8Array(skyWidth * skyRows * 3 * 4), skyWidth, skyRows * 3)
+  const pixels = new Uint8Array(skyStride * (skyOffset + 512) * 4)
+  cloudCells(pixels)
+  const texture = new T.DataTexture(pixels, skyStride, skyOffset + 512)
   texture.minFilter = texture.magFilter = T.LinearFilter
   return texture
 }
@@ -70,6 +104,7 @@ export function scatterSunlight(texture: T.DataTexture, sunY: number, moisture: 
           pixels[offset++] = Math.round(255 * Math.sqrt(1 - Math.exp(-energy[band] * 23)))
         pixels[offset++] = 255
       }
+      offset += 4 * (skyStride - skyWidth)
     }
   }
   texture.needsUpdate = true
@@ -205,9 +240,9 @@ mediump vec3 skySample(highp vec3 dir){
   highp float az=dot(dir.xz,sunDir.xz)*inversesqrt(max(1.e-10,dot(dir.xz,dir.xz)*dot(sunDir.xz,sunDir.xz)));
   highp float height=clamp(cameraPosition.y/1600.,0.,2.);
   highp float slice=min(1.,floor(height));
-  highp vec2 uv=(vec2(31.*sqrt(clamp(.5-.5*az,0.,1.)),47.*sqrt(elev)+48.*slice)+.5)/vec2(32.,144.);
+  highp vec2 uv=(vec2(31.*sqrt(clamp(.5-.5*az,0.,1.)),47.*sqrt(elev)+48.*slice)+.5)/vec2(512.,656.);
   vec3 air=textureLod(skyTex,uv,0.).rgb;
-  if(height>slice)air=mix(air,textureLod(skyTex,uv+vec2(0.,1./3.),0.).rgb,height-slice);
+  if(height>slice)air=mix(air,textureLod(skyTex,uv+vec2(0.,48./656.),0.).rgb,height-slice);
   vec3 night=mix(vec3(.013,.023,.063),vec3(.089,.137,.212),exp(-elev*5.));
   air*=mix(vec3(1.),vec3(1.,.83,.94),warmth);
   air+=night*(1.-day);
@@ -216,6 +251,7 @@ mediump vec3 skySample(highp vec3 dir){
 }
 // The receiving surface grades the reflected composite only once.
 uniform mediump float grading;
+uniform mediump float wideRange;
 uniform mediump float streetReflections;
 uniform highp sampler2D urbanProbe;
 // Trace a short, rough reflected ray through the local survey. The grid
@@ -290,6 +326,7 @@ mediump vec3 grade(mediump vec3 c){
            +.04*warmth*day;
   c=mix(vec3(lum),c,sat);
   // Soft shoulder preserves cloud, whitewash and specular highlight detail.
+  if(wideRange>.5)return max(c,vec3(0.));
   mediump vec3 hot=max(c-.80,vec3(0.));
   return min(c,vec3(.80))+.20*hot/(hot+.20);
 }
@@ -298,10 +335,36 @@ mediump vec3 grade(mediump vec3 c){
 highp vec2 cloudWind(){
   return skySeconds*vec2(-.00074,.00031);
 }
-float cloudShape(vec2 uv,float h,float lod){
-  vec2 field=textureLod(noiseTex,uv+vec2(.018,-.009)*h,lod).rg;
-  return .81*field.r+.19*field.g-.48+.235*weather.x
-         -.13*h*h-.17*(1.-smoothstep(0.,.17,h));
+vec3 cloudSlice(vec2 pos,float layer){
+  vec2 tile=vec2(mod(layer,8.),floor(mod(layer,64.)*.125));
+  return textureLod(skyTex,(tile*64.+pos+vec2(.5,144.5))/vec2(512.,656.),0.).rgb;
+}
+vec3 cellular(vec3 p){
+  vec3 q=fract(p)*vec3(63.,63.,64.);
+  return mix(cloudSlice(q.xy,floor(q.z)),cloudSlice(q.xy,floor(q.z)+1.),fract(q.z));
+}
+// 7.7 km weather pattern, 400 m billows, wind shear and fine erosion.
+float cloudDensity(vec2 uv,float h,float lod,bool detail){
+  if(h<=0.||h>=1.)return 0.;
+  uv+=vec2(.021,-.009)*h;
+  vec2 field=textureLod(noiseTex,uv,lod+1.).rg;
+  float cover=.79*field.r+.21*field.g-.493+.257*weather.x;
+  float crown=smoothstep(.25,.99,h);
+  float shape=cover-.176*crown-.105*(1.-smoothstep(.0,.18,h));
+  if(shape<-.15)return 0.;
+  vec3 cell=vec3(uv*4.6,h*(.38+.24*weather.x)+skySeconds*.00049);
+  // Filter out individual octaves when the distance between integration
+  // points exceeds their diameter. Otherwise the tops form concentric bands.
+  if(lod<4.3){
+    vec3 billows=cellular(cell);
+    vec3 footprint=1.-smoothstep(vec3(2.2,1.2,.2),vec3(4.3,3.3,2.3),vec3(lod));
+    shape+=dot(billows-.46,vec3(.29,.104,.044)*footprint)*(1.-.58*weather.x);
+  }
+  if(detail&&lod<2.9&&shape>-.084&&shape<.24){
+    vec3 erosion=cellular(cell*3.47+vec3(.7,-.24,.11)*skySeconds*.003);
+    shape+=dot(erosion-.49,vec3(.085,.04,.025))*(1.-smoothstep(.85,2.9,lod));
+  }
+  return smoothstep(-.014,.18,shape)*smoothstep(.0,.12,h)*(1.-smoothstep(.73,1.,h));
 }
 // Clip the cloud segment at the first visible surface on high-altitude
 // views so the same bank can be flown under, through and over.
@@ -311,7 +374,7 @@ highp vec3 throughClouds(highp vec3 ray,highp float maxRange,highp vec3 backgrou
   float toward=max(0.,dot(ray,sunDir));
   vec3 sunColor=mix(vec3(1.,.969,.905),vec3(1.,.486,.195),warmth);
   float base=1550.-650.*moisture;
-  float depth=630.+410.*moisture;
+  float depth=820.+520.*moisture;
   float invY=1./max(.00001,abs(ray.y));
   float direction=ray.y>=0.?1.:-1.;
   float edge=(ray.y>=0.?base:base+depth)-cameraPosition.y;
@@ -338,10 +401,14 @@ highp vec3 throughClouds(highp vec3 ray,highp float maxRange,highp vec3 backgrou
     // break up at grazing angles without screen-space noise or flicker.
     vec2 anchor=(cameraPosition.xz+ray.xz*(entry+.4*span))*.00013+wind;
     float jitter=(textureLod(noiseTex,anchor*1.7,1.3).g-.5)*(.68-.52*nearLayer);
-    float distant=smoothstep(3800.,12500.,entry);
+    float distant=smoothstep(6900.,18000.,entry);
+    // Long grazing paths require a finer partition than vertical crossings.
+    int count=samples+int(float(samples)*smoothstep(1900.,7500.,span));
+    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+    jitter+=grain*.24*smoothstep(3100.,9600.,span);
     float start=entry;
-    for(int i=0;i<samples;i++){
-      float u=float(i+1)/float(samples);
+    for(int i=0;i<count;i++){
+      float u=float(i+1)/float(count);
       float end=entry+span*mix(u,u*u*u,biasNear);
       float stride=end-start;
       float t=start+stride*(.5+jitter);
@@ -351,28 +418,37 @@ highp vec3 throughClouds(highp vec3 ray,highp float maxRange,highp vec3 backgrou
       // Collapse distant slices toward a common layer before their spacing
       // exceeds the width of individual clouds.
       vec2 uv=mix(p.xz*.00013+wind,anchor,distant);
-      float lod=.3+4.1*smoothstep(2000.,16000.,t);
+      float lod=.3+4.1*smoothstep(1600.,14500.,t);
       // Match the filtered footprint to the horizontal distance covered by
       // one step. Undersampling grazing paths creates parallel stripes.
       lod=max(lod,log2(max(1.,stride*.025*length(ray.xz)*(1.-distant))));
-      float shape=cloudShape(uv,h,lod);
-      // Upper and lower lobes drift across the prevailing wind.
-      if(nearLayer>0.)shape+=.065*nearLayer*sin(13.*h+uv.x*42.+uv.y*31.);
-      if(shape<=-.1)continue;
-      vec2 detail=textureLod(noiseTex,uv*3.65+vec2(.19,.13)*h+skySeconds*.000075,lod+.36).gb;
-      float density=smoothstep(0.,.21,shape+.18*(detail.x-.5)+.08*(detail.y-.5));
-      density*=smoothstep(0.,.13,h)*(1.-smoothstep(.68,1.,h));
+      float density=cloudDensity(uv,h,lod,samples>=12);
       if(density<.001)continue;
-      float opacity=1.-exp(-density*stride*.009);
-      // Probe toward the actual sun, shortening the path near the top.
-      float path=min(480.,depth*(1.-h)/max(.08,sunDir.y));
-      float nextHeight=h+.42*path*max(0.,sunDir.y)/depth;
-      float blocker=cloudShape(uv+sunDir.xz*(.00013*.42*path),nextHeight,lod+.85);
-      float opticalDepth=path*(.003*density+.007*smoothstep(-.035,.22,blocker));
+      float opacity=1.-exp(-density*stride*.008);
+      // Integrate extinction along the light ray, sampling more closely at
+      // the current surface. The second, softer lobe models in-cloud fill.
+      float path=min(1350.,depth*(1.-h)/max(.055,sunDir.y));
+      float opticalDepth=0.;
+      if(direct>.002){
+        int probes=samples>=12?5:2;
+        float last=0.;
+        for(int j=1;j<=5;j++){
+          if(j>probes)break;
+          float f=float(j)/float(probes);
+          float endLight=path*f*f;
+          float ds=mix(last,endLight,.44);
+          float blocker=cloudDensity(uv+sunDir.xz*(.00013*ds),h+ds*sunDir.y/depth,lod+.55,false);
+          opticalDepth+=blocker*(endLight-last)*.008;
+          last=endLight;
+        }
+      }
       float light=exp(-opticalDepth);
-      vec3 fill=mix(vec3(.465,.54,.65),vec3(.84,.895,.96),h)*(1.-.46*moisture);
-      float rim=aureole*(1.-density)*transmittance;
-      vec3 litCloud=fill*(1.-.55*warmth)+sunColor*direct*(.105+.56*light+.88*rim);
+      float diffuse=exp(-.24*opticalDepth);
+      vec3 fill=mix(vec3(.343,.417,.536),vec3(.815,.878,.98),smoothstep(.02,.93,h))*(1.-.49*moisture);
+      float rim=aureole*transmittance*(1.-density*.74)*(.28+.72*diffuse);
+      float powder=1.-exp(-density*3.);
+      vec3 litCloud=fill*(1.-.52*warmth)+sunColor*direct*
+        (.465*light+.235*diffuse*(.48+.52*powder)+1.38*rim);
       vec3 nightCloud=vec3(.049,.069,.111)+.1*(1.-h)*vec3(1.,.55,.27);
       nightCloud+=moonlight*vec3(.16,.21,.3)*(.25+.75*h);
       litCloud=mix(nightCloud,litCloud,day);
@@ -405,7 +481,7 @@ mediump vec3 aerial(mediump vec3 color){
     depth*=mix(.68,1.43,layer);
   }
   mediump float fog=1.-exp(-pow(float(depth),1.37)*moisture*(.73+.34*altitude));
-  bool cloudView=cameraPosition.y>1550.-650.*weather.x && P.y<2180.-240.*weather.x;
+  bool cloudView=cameraPosition.y>1550.-650.*weather.x && P.y<2370.-130.*weather.x;
   if(!cloudView&&fog<.002)return grading>.5?grade(color):color;
   mediump vec3 dir=vec3(delta/max(.01,dist));
   mediump vec3 atm=horizon(dir);
@@ -413,7 +489,7 @@ mediump vec3 aerial(mediump vec3 color){
   mediump vec3 composite=mix(color,atm,fog);
   if(cloudView){
     float transmission;
-    composite=throughClouds(delta/dist,min(dist,27000.),composite,atm,5,transmission);
+    composite=throughClouds(delta/dist,min(dist,27000.),composite,atm,28,transmission);
   }
   if(grading>.5)composite=grade(composite);
   mediump vec3 glow=horizonGlow(max(0.,dir.y));
@@ -452,14 +528,14 @@ mediump float occult(highp vec3 pos,mediump vec3 normal){
   return mix(texture(shadowMapRio,q),1.,smoothstep(.42,.5,edge));
 }
 mediump float cloudShadow(){
-  highp float layer=1550.-650.*weather.x+.37*(630.+410.*weather.x);
+  highp float layer=1550.-650.*weather.x+.37*(820.+520.*weather.x);
   if(sunDir.y<=.06||weather.x>.85||P.y>=layer)return 1.;
   highp vec3 offset=P-cameraPosition;
   highp float d2=dot(offset,offset);
   if(d2>=3240000.)return 1.;
   mediump float fade=(1.-smoothstep(810000.,3240000.,d2))*smoothstep(.06,.28,sunDir.y);
   highp vec2 uv=(P.xz+sunDir.xz*((layer-P.y)/sunDir.y))*.00013+cloudWind();
-  mediump float cover=smoothstep(.01,.21,cloudShape(uv,.37,1.4));
+  mediump float cover=cloudDensity(uv,.37,1.4,false);
   return 1.-.46*cover*fade;
 }
 mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux,out highp float sun){
@@ -601,7 +677,7 @@ void main(){
     vec3 iceLight=mix(vec3(.15,.19,.28),sunColor*(.89+.25*toward),smoothstep(-.105,.04,sunDir.y));
     upper=mix(air,iceLight,ice);
   }
-  vec3 color=throughClouds(ray,27000.,upper,air,8,transmittance);
+  vec3 color=throughClouds(ray,27000.,upper,air,reflecting>.5?12:32,transmittance);
   transmittance*=1.-ice;
   float coverage=1.-transmittance;
   // Grade the dome like the scene; twilight, stars and the sun disc added
@@ -635,7 +711,7 @@ void main(){
   float veil=(1.-moisture)*transmittance*smoothstep(-.013,.033,sunDir.y);
   float glow=.042*exp(-120.*separation*separation)+.22*exp(-850.*separation*separation);
   color+=veil*sunColor*glow;
-  color=mix(color,vec3(1.,.993,.913),veil*disk);
+  color=mix(color,vec3(1.,.993,.913)*(1.+2.8*wideRange),veil*disk);
   gl_FragColor=vec4(color,1.);
 }`
 export const earth =

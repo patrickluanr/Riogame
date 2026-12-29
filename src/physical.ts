@@ -1048,7 +1048,7 @@ void main(){
     // Match the sunlit bank in the sky, including drift and sunset colour.
     if(streetReflections>.5&&ref.y>.05&&k<2.5){
       float transmission;
-      vec3 clouds=throughClouds(ref,27000.,skyValue,skyValue,6,transmission);
+      vec3 clouds=throughClouds(ref,27000.,skyValue,skyValue,12,transmission);
       skyValue=mix(skyValue,clouds,smoothstep(.05,.24,ref.y));
     }
     #endif

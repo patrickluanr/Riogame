@@ -76,6 +76,7 @@ export interface Settings {
   language: Language
   reducedMotion: ReducedMotion
   /** Camera shake strength 0..1; 0 disables shake entirely. */
+  motionBlur: number
   cameraShake: number
   graphics: Readonly<GraphicsSettings>
 }
@@ -91,6 +92,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   subtitles: true,
   language: 'pt',
   reducedMotion: 'system',
+  motionBlur: 1,
   cameraShake: 1,
   graphics: DEFAULT_GRAPHICS,
 })
@@ -272,6 +274,8 @@ export function mergeSettings(
     next.reducedMotion = motion
   else if (typeof motion === 'boolean')
     next.reducedMotion = motion ? 'on' : 'off'
+  const blur = clamped(fields.motionBlur, 0, 1.5)
+  if (blur !== undefined) next.motionBlur = blur
   const shake = clamped(fields.cameraShake, 0, 1)
   if (shake !== undefined) next.cameraShake = shake
   if (isRecord(fields.graphics)) next.graphics = mergeGraphics(next.graphics, fields.graphics)

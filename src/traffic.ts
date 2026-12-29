@@ -169,6 +169,22 @@ export class Traffic {
   private colorPendingCount: number[] = []
   private paths = new Map<number, Strip[]>()
   private meshes: T.InstancedMesh[] = []
+  private motionSlots = new Uint8Array(fleet.length)
+  private motionPose = new T.Matrix4()
+
+  // Draw slots are repacked as cars despawn. Keep motion history on drivers.
+  trackMotion(shutter: import('./fsr').Shutter) {
+    if (!this.root.visible) return
+    this.motionSlots.fill(0)
+    for (const driver of this.agents) {
+      const type = fleetIndex(driver.style), mesh = this.meshes[type]
+      const slot = this.motionSlots[type]++
+      if (!mesh.visible || slot >= mesh.count) continue
+      mesh.getMatrixAt(slot, this.motionPose)
+      shutter.track(driver, mesh.geometry, this.motionPose.premultiply(mesh.matrixWorld))
+    }
+  }
+
   get sunCasters(): readonly T.InstancedMesh[] {
     return this.meshes
   }
