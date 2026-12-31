@@ -17,6 +17,7 @@ export interface Road {
   walks?: number
   noPark?: number
   footway?: boolean
+  tactile?: boolean
   controls?: [x: number, z: number, kind: number, dir: number][]
   portals?: [start: number, end: number]
   joinStart?: boolean
@@ -151,6 +152,7 @@ export interface Segment {
   start: number
   end: number
   phase?: number
+  walkSpan?: [left: number, right: number]
 }
 export type Closest = { dist: number; t: number; x: number; z: number; lateral: number }
 // Scratch-filling variant for per-candidate loops (locate, nearest, site):

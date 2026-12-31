@@ -1140,7 +1140,8 @@ export class Pedestrians {
     if (surface.nearest?.road.tier && surface.nearest.road.tier > 0 && surface.off < 0.31) return
     if (surface.ground < 0.25) return
     if (path === this.quay ? !onPier(x, z) : surface.nearest?.road.id !== s.road.id) return
-    if (s.road.tier >= 0 && (surface.off < 0.4 || surface.off > walkWidth(s) - 0.2)) return
+    if (s.road.tier >= 0 && (surface.off < 0.4 || surface.off > walkWidth(s, side) - 0.2 ||
+        (side < 0 && waterfront(s)))) return
     return { x, z, y: surface.ground, heading: along(s), seg: s }
   }
   // Walkable lateral interval [lo,hi] for a walker on this path/side.
@@ -1148,7 +1149,10 @@ export class Pedestrians {
     const s = w.seg ?? w.path[0]
     if (!s) return [w.side - 0.4, w.side + 0.4]
     if (promenade(s)) return [-1.75, 1.75]
-    if (s.road.tier === -2) return [-0.55, 0.95]
+    if (s.road.tier === -2) {
+      const half = Math.max(.12, s.road.width * .5 - .34)
+      return [-half, half]
+    }
     const half = s.road.width / 2
     const width = Math.max(0.9, walkWidth(s, Math.sign(w.side) || 1))
     const inner = half + 0.42
@@ -1287,7 +1291,7 @@ export class Pedestrians {
   ) {
     const s = path[0],
       r = s.road,
-      wide = promenade(s),
+      wide = promenade(s) || (r.footway && r.width >= 5.4),
       foot = r.tier === -2
     const end = path[path.length - 1]
     const weight = this.activity(s)
@@ -1305,12 +1309,20 @@ export class Pedestrians {
           Math.imul(id, 85977) ^ Math.imul(slot + 410, 5678941) ^ Math.imul(k + 32, 32489021),
         )
         const seed = random()
-        const side = lanes[k] + (random() - 0.5) * (wide ? 0.7 : 0.3)
+        const jitter = random() - .5
+        let side = lanes[k] + jitter * (wide ? .7 : .3)
         const station = pitch * (slot + 0.09 + 0.82 * random())
         // Cheap annulus check before the expensive site() resolution, so a
         // long path slice is not unbounded work on out-of-range slots.
         const seg = path.find((v) => station >= v.offset && station <= v.offset + v.length)
         if (!seg) continue
+        if (foot && !wide) side = jitter * Math.min(.72, Math.max(.12, r.width - .72))
+        if (!foot && seg.walkSpan) {
+          // Keep the kerb-side planting and utility strip free on wide
+          // frontages. Choose once at spawn so walkers never snap sideways.
+          const width = walkWidth(seg, side)
+          if (width >= 2.5) side = Math.sign(side) * (r.width * .5 + 1.54 + (jitter + .5) * (width - 2.1))
+        }
         const [ax, az] = lanePoint(seg, station - seg.offset, side)
         const approx = Math.hypot(ax - x, az - z)
         if (approx < (rolling ? 40 : 5) || approx > 128) continue

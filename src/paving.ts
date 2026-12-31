@@ -1,5 +1,5 @@
 import { buildCorners, pointOn } from './junctions'
-import { lanePoint, at, bound, closest, cap, chainage, type Fixture } from './roads'
+import { lanePoint, nodeKey, at, bound, closest, cap, chainage, type Fixture } from './roads'
 import {
   type Strip,
   type Grade,
@@ -8,6 +8,9 @@ import {
   nearestCrossing,
   cornerDistance,
   curbBevel,
+  crossingInfo,
+  parkingWidth,
+  parkingLip,
   curbHeight,
   walkWidth,
   promenade,
@@ -122,12 +125,125 @@ function partition(poly: Polygon, f: (p: Polygon) => void) {
   }
   rows(poly)
 }
+// Estimate the public walking strip from repeated street-facing building edges.
+// One isolated wall, an alley, a vacant lot or a steep cut cannot widen a street.
+// Store the result on the strip so walk/drive contacts and props use the same edge.
+type Outline = { x: number; z: number; radius: number; v: number[] }
+export function fitSidewalks(segments: Strip[], buildings: Outline[], grid: Grade, raw: Grade) {
+  const walls = new Bucket<Outline>(32)
+  for (const f of buildings) {
+    const r = f.radius + 8.2
+    walls.add(f, f.x - r, f.z - r, f.x + r, f.z + r)
+  }
+  for (const s of segments) {
+    const r = s.road
+    if (!r.name || r.kind || r.tier < 1 || r.tier > 4 || s.length < 6 || waterfront(s)) continue
+    const count = Math.max(3, Math.ceil(s.length / 5))
+    const spans: [number, number] = [walkWidth(s, -1), walkWidth(s, 1)]
+    const limit = r.tier >= 3 ? 5.1 : 4.35
+    let changed = false
+    for (const side of [-1, 1]) {
+      const slot = side < 0 ? 0 : 1
+      const initial = spans[slot]
+      if (!initial) continue
+      const widths: number[] = []
+      for (let j = 0; j < count; j++) {
+        const [x, z] = lanePoint(s, (j + .5) * s.length / count, side * r.width * .5)
+        let stop = Infinity
+        for (const f of walls.near(x, z)) {
+          if ((f.x - x) ** 2 + (f.z - z) ** 2 > (f.radius + 8.2) ** 2) continue
+          const p = f.v
+          for (let i = 0, k = p.length - 2; i < p.length; k = i, i += 2) {
+            const dx = p[i] - p[k], dz = p[i + 1] - p[k + 1]
+            const along = dx * s.dx + dz * s.dz
+            if (along * along < .56 * (dx * dx + dz * dz) || Math.abs(along) < .12) continue
+            const t = ((x - p[k]) * s.dx + (z - p[k + 1]) * s.dz) / along
+            if (t < 0 || t > 1) continue
+            const reach = ((p[k + 1] + t * dz - z) * s.dx - (p[k] + t * dx - x) * s.dz) * side
+            if (reach > 0 && reach < stop) stop = reach
+          }
+        }
+        if (stop > 8.2) continue
+        // A deep setback generally includes a private entry court. Only
+        // claim the kerb-side portion for pedestrians.
+        stop = Math.min(stop, limit, 1.48 + stop * .45)
+        const u = x - s.dz * side * stop, v = z + s.dx * side * stop
+        if (Math.abs(gradeAt(grid, u, v) - gradeAt(raw, u, v)) < .32) widths.push(stop)
+      }
+      if (widths.length < count * .54) continue
+      widths.sort((a, b) => a - b)
+      // Lower quartile resists recessed gates and driveways. Quantise to
+      // decimetres to avoid sawtooth edges along a nearly parallel facade.
+      const width = Math.min(limit, Math.ceil(widths[Math.floor(widths.length * .25)] * 10) / 10)
+      if (width > initial + .28) {
+        spans[slot] = width
+        changed = true
+      }
+    }
+    if (changed) s.walkSpan = spans
+  }
+  // Short junction stubs often have no wall directly opposite them. Carry
+  // the fitted edge up to the intersection, once, without spreading it
+  // down an unbuilt block or across a change of road or sidewalk tags.
+  const ends = new Map<number, Strip[]>()
+  for (const s of segments) {
+    if (!s.walkSpan) continue
+    for (const end of [0, s.length]) {
+      const key = nodeKey(...at(s, end, 0))
+      const list = ends.get(key)
+      if (list) list.push(s)
+      else ends.set(key, [s])
+    }
+  }
+  for (const s of segments) {
+    if (s.length > 16 || s.walkSpan || !s.road.name || s.road.kind || s.road.tier < 1) continue
+    for (const end of [0, s.length]) {
+      const match = ends.get(nodeKey(...at(s, end, 0)))?.find(q =>
+        q.road.id === s.road.id && s.dx * q.dx + s.dz * q.dz > .97)
+      if (!match?.walkSpan) continue
+      const widths: [number, number] = [walkWidth(s, -1), walkWidth(s, 1)]
+      for (const side of [-1, 1]) {
+        const slot = side < 0 ? 0 : 1
+        if (!widths[slot] || match.walkSpan[slot] <= widths[slot]) continue
+        const [x, z] = lanePoint(s, s.length * .5, side * (s.road.width * .5 + match.walkSpan[slot]))
+        if (Math.abs(gradeAt(grid, x, z) - gradeAt(raw, x, z)) < .32) widths[slot] = match.walkSpan[slot]
+      }
+      s.walkSpan = widths
+      break
+    }
+  }
+}
+
+// 0–5 are the OSM material classes in ruas.py. Additional motifs use the
+// same 1/16 material slot, so there is no new texture or per-vertex stream.
+export function sidewalkFinish(s: Strip, side: number) {
+  const { road: r } = s
+  if (r.tier === -2 && r.surface) return r.surface
+  if (promenade(s) || r.name === 'Avenida Atlântica') return 11
+  if (r.id === 962063464 || r.id === 962063447 || /^Avenida (Vieira Souto|Delfim Moreira)$/.test(r.name)) return 10
+  if (r.name === 'Boulevard 28 de Setembro') return 9
+  if (r.name === 'Avenida Ataulfo de Paiva') return 7
+  if (r.name === 'Rua Lopes Quintas') return 6
+  if (r.name === 'Rua Vinícius de Moraes' || r.name === 'Rua Visconde de Pirajá') return 8
+  // Use a street name rather than an OSM way id, so the finish survives
+  // intersection splits. Different sides can have different owners.
+  if (!r.name && !r.footway) return 0
+  let hash = r.name ? 5381 : r.id
+  for (let i = 0; i < r.name.length; i++) hash = Math.imul(hash, 33) ^ r.name.charCodeAt(i)
+  const seed = (Math.imul(hash, 2654435761) >>> 16) + (side < 0 ? 5 : 0)
+  const x = r.points[0] ?? s.a, z = r.points[1] ?? s.b
+  const south = x > 20500 && x < 28600 && z > 2450 && z < 7600
+  const centro = x > 25200 && x < 27800 && z > -3100 && z < 650
+  if (centro && r.tier === -2) return 3
+  if (south || centro) return [6, 7, 1, 6, 8, 7, 2, 6, 12, 8][seed % 10]
+  return [0, 1, 2, 0, 12, 1, 6, 0, 1, 2, 0, 8][seed % 12]
+}
+
 function patches(segments: Strip[]) {
   const patches: Patch[] = []
   for (const s of segments) {
     const w = s.road.width / 2,
-      sidewalk = walkWidth(s),
-      half = w + sidewalk
+      sidewalk = walkWidth(s)
     for (const c of s.corners ?? []) {
       const count = Math.ceil(c.sweep / 0.235)
       const add = (shape: Polygon, material: number, top: number, order: number) =>
@@ -141,13 +257,8 @@ function patches(segments: Strip[]) {
         add([p, pointOn(c, a, 0.18), pointOn(c, b, 0.18), q], 15, 0.135, 17)
       }
     }
-    function patch(l: number, r: number, material: number, top: number, order: number) {
-      const shape = [
-        at(s, cap(s, true, l), l),
-        at(s, cap(s, false, l), l),
-        at(s, cap(s, false, r), r),
-        at(s, cap(s, true, r), r),
-      ]
+    function patch(l: number, r: number, material: number, top: number, order: number, a = 0, b = s.length) {
+      const shape = [lanePoint(s, a, l), lanePoint(s, b, l), lanePoint(s, b, r), lanePoint(s, a, r)]
       patches.push({ s, shape, material, top, order, limit: bounds(shape) })
     }
     const type = s.road.tier
@@ -160,25 +271,44 @@ function patches(segments: Strip[]) {
     )
     if (sidewalk) {
       for (const side of [-1, 1]) {
-        if (!walkWidth(s, side)) continue
-        function strip(start: number, end: number, mat: number) {
-          patch(side < 0 ? -end : start, side < 0 ? -start : end, mat, 0.135, 25 - type)
-        }
+        const width = walkWidth(s, side)
+        if (!width) continue
         if (side === -1 && waterfront(s)) {
-          patch(-w - 2.61, -w, 11, 0, 18)
-          patch(-w - 2.83, -w - 2.61, 15, 0.135, 19)
+          patch(-w - parkingWidth, -w, 11, 0, 18)
+          patch(-w - parkingWidth - parkingLip, -w - parkingWidth, 15, 0.135, 19)
         } else {
-          strip(w, w + 0.18, 15)
-          strip(w + 0.18, half, waterfront(s) ? 14 : 13)
+          // A side street's wide walk can overlap the end of a zebra.
+          // Give the exact ramp interval first claim on the common area
+          // before clipping ordinary sidewalks in road-class order.
+          const ramps: [number, number][] = []
+          if (s.crossings) for (const d of s.crossings) ramps.push([d - 1.94, d + 1.94])
+          if (s.drives) for (const [d, k] of s.drives) if (k * side > 0) ramps.push([d - 2.32, d + 2.32])
+          const span = (a: number, b: number, order: number) => {
+            if (b - a < 1e-6) return
+            const l = side * w, lip = side * (w + .18), edge = side * (w + width)
+            patch(Math.min(l, lip), Math.max(l, lip), 15, .135, order, a, b)
+            patch(Math.min(lip, edge), Math.max(lip, edge), waterfront(s) ? 14 : 13, .135, order, a, b)
+          }
+          let cursor = 0
+          for (const [start, end] of ramps.sort((a, b) => a[0] - b[0])) {
+            if (end <= cursor || start >= s.length) continue
+            span(cursor, start, 25 - type)
+            span(Math.max(start, cursor), Math.min(end, s.length), 19.5)
+            cursor = Math.min(end, s.length)
+          }
+          span(cursor, s.length, 25 - type)
         }
       }
     }
   }
   return patches.sort((a, b) => a.order - b.order || a.s.road.id - b.s.road.id || a.s.offset - b.s.offset)
 }
-export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Grade) {
+export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Grade, overrides?: Map<number, number>) {
   buildCorners(segments)
-  for (const s of segments) delete s.crossings
+  for (const s of segments) {
+    delete s.crossings
+    delete s.crossingFlags
+  }
   const batch = new Batch(),
     used = new Bucket<Patch>(40),
     index = roadIndex(segments.filter((s) => s.road.tier >= 0))
@@ -200,12 +330,14 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
   }
   for (const [x, z, kind] of items) {
     if (kind !== 1 || alreadyRecorded(x, z)) continue
+    const flags = overrides?.get(nodeKey(x, z)) ?? 0
+    if (flags & 8) continue
     let dist = 4,
       hit: Strip | undefined,
       station = 0
     for (const s of index.near(x, z)) {
       const p = closest(s, x, z)
-      if (s.road.tier > 0 && p.dist < dist) {
+      if (!s.road.kind && s.road.tier > 0 && p.dist < dist) {
         dist = p.dist
         hit = s
         station = p.t * s.length
@@ -218,12 +350,26 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     if (bucket) bucket.push([x, z])
     else recordedGrid.set(cell, [[x, z]])
     for (const s of index.near(x, z)) {
-      if (s.road.id !== hit.road.id || closest(s, x, z).dist > 7) continue
-      if (!s.crossings) s.crossings = []
-      s.crossings.push(station + hit.offset - s.offset)
+      if (s.road.kind || !s.road.tier || closest(s, x, z).dist > 7) continue
+      let d = station + hit.offset - s.offset
+      if (s.road.id !== hit.road.id) {
+        // A fixture right at a way split must cut both halves of the ramp.
+        // Never propagate through an unrelated parallel or crossing road.
+        const dot = hit.dx * s.dx + hit.dz * s.dz
+        if (Math.abs(dot) < .92 || Math.abs(s.road.width - hit.road.width) > .25) continue
+        const first = station < hit.length * .5
+        const otherFirst = dot < 0 ? first : !first
+        const gap = first ? station : hit.length - station
+        if (gap > 4 || nodeKey(...at(s, otherFirst ? 0 : s.length, 0)) !==
+            nodeKey(...at(hit, first ? 0 : hit.length, 0))) continue
+        d = otherFirst ? -gap : s.length + gap
+      }
+      ;(s.crossings ??= []).push(d)
+      if (flags) (s.crossingFlags ??= new Map()).set(d, flags)
     }
   }
   const cuts: number[] = []
+  const edgeCuts: number[] = []
   let patchStamp = 0
   function level(s: Strip, x: number, z: number) {
     return roadHeight(grid, s, x, z, closest(s, x, z).t)
@@ -277,7 +423,9 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           }
     }
     const lines = !patch.corner ? s.crossings : undefined
-    const drives = top && !patch.corner ? s.drives : undefined
+    const side = Math.sign((shape[0][1] - s.b) * s.dx - (shape[0][0] - s.a) * s.dz)
+    const drives = top && !patch.corner ? s.drives?.filter(([, k]) => side * k > 0) : undefined
+    const parking = side < 0 && waterfront(s) && (material === 11 || material === 15) && !patch.corner
     const lane = Math.round(r.lanes * 25.5) << 16
     const value = r.one ? r.width : -r.width
     const station = (x: number, z: number) => (x - s.a) * s.dx + (z - s.b) * s.dz
@@ -292,7 +440,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     }
     // Split exactly at both ramp shoulders and wherever the nearest crossing
     // changes. A signed distance must never interpolate across that jump.
-    if ((lines || drives) && r.tier > 0) {
+    if ((lines || drives?.length) && r.tier >= 0) {
       lines?.sort((a, b) => a - b)
       const cuts: number[] = []
       for (let j = 0; lines && j < lines.length; j++) {
@@ -300,9 +448,13 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         if (j) cuts.push((lines[j - 1] + k) * 0.5)
         if (top) cuts.push(k - 1.94, k - 1.12, k + 1.12, k + 1.94)
       }
+      let last: number | undefined
       if (drives)
-        for (const [d, side] of drives)
-          if (side * across(...patch.shape[0]) > 0) cuts.push(d - 2.32, d - 1.52, d + 1.52, d + 2.32)
+        for (const [d] of drives.sort((a, b) => a[0] - b[0])) {
+          if (last !== undefined) cuts.push((last + d) * .5)
+          cuts.push(d - 2.32, d - 1.52, d + 1.52, d + 2.32)
+          last = d
+        }
       for (const d of cuts)
         if (d > 0.01 && d < s.length - 0.01) {
           // Follow the mitred cross-section, as chainage() does in the
@@ -319,7 +471,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         }
     }
     const zebra = (d: number, center: number) => Math.round(bound(0.5 + (d - center) / 20, 0, 1) * 255)
-    const paint = (d: number, center: number) => {
+    const paint = (d: number, center: number, flags: number) => {
       if (patch.corner) return lane
       let coverage = 1
       for (const other of nearby) {
@@ -331,7 +483,7 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         )
         if (!coverage) break
       }
-      const cross = lines ? zebra(d, center) : 0
+      const cross = lines && !(flags & 1) ? zebra(d, center) : 0
       return lane + (Math.round(coverage * 255) << 8) + cross
     }
     // The integer part still orders the patch. The remaining bits select
@@ -339,15 +491,8 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
     const finish =
       material === 10
         ? (r.surface ?? 0)
-        : material === 13 && r.footway
-          ? (r.surface ?? 0)
-          : material === 13 && r.name
-            ? r.surface === 3
-              ? 3
-              : r.surface === 2
-                ? 2
-                : Math.abs(Math.imul(r.id, 15973) >>> 8) % 4
-            : 0
+        : material === 13 || material === 14 ? sidewalkFinish(s, side) : 0
+    const walk = top ? Math.round(walkWidth(s, side) * 32) : r.tactile ? 255 : 0
     const approach =
       !patch.corner && material === 10 && !r.kind && r.tier > 0 && r.surface !== 4
         ? ([] as number[])
@@ -357,11 +502,15 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
       const base = batch.p.length / 3
       approach?.push(base, p.length)
       let mid = 0
-      if (lines) {
+      if (lines || drives) {
         for (const [x, z] of p) mid += chainage(s, station(x, z), across(x, z))
         mid /= p.length
       }
       const center = lines ? mid - nearestCrossing(s, mid) : 0
+      const flags = lines ? crossingInfo(s, center) : 0
+      let drive = Infinity
+      if (drives) for (const [d] of drives)
+        if (Math.abs(mid - d) < Math.abs(mid - drive)) drive = d
       for (const [x, z] of p) {
         const l = (z - s.b) * s.dx - (x - s.a) * s.dz,
           d = patch.corner ? station(x, z) : chainage(s, station(x, z), l)
@@ -370,9 +519,10 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
           y(x, z),
           z,
           material === 10
-            ? paint(d, center)
-            : lines && material === 13
-              ? 0xffff00 + zebra(d, center)
+            ? paint(d, center, flags)
+            : material >= 11 && material < 15
+              ? (walk << 16) + (Number.isFinite(drive) ? zebra(d, drive) << 8 : 0) +
+                (lines && !(flags & (material === 11 ? 1 : 2)) ? zebra(d, center) : 0)
               : 0xffffff,
           // Reserve the material sign for covered road surfaces. A tunnel
           // and the street above it can occupy the exact same XZ.
@@ -402,16 +552,43 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         if (rest.length >= 3) face(rest)
       } else if (material === 15 && !patch.corner) {
         // Split after clipping so adjacent roads still see one continuous curb.
-        const side = Math.sign(across(...p[0]))
         const axisX = -side * s.dz, axisZ = side * s.dx
-        for (const part of split(p, axisX, axisZ, s.a * axisX + s.b * axisZ + r.width * 0.5 + curbBevel))
+        const lip = s.a * axisX + s.b * axisZ + r.width * .5 + (parking ? parkingWidth : 0)
+        for (const part of split(p, axisX, axisZ, lip + curbBevel))
           if (part.length >= 3) partition(part, face)
-      } else if (material === 13 && top && (lines || drives)) {
-        // End the apron exactly where the walking surface levels out.
-        const side = Math.sign(across(...p[0]))
+      } else if ((material === 13 || material === 14) && top && (lines || drives?.length)) {
+        // The ramp and each side flare are distinct planes. Cut their
+        // diagonal crease before the terrain grid so triangle fans don't
+        // bridge the low edge, especially on the mirrored side.
         const nx = -side * s.dz, nz = side * s.dx
-        for (const part of split(p, nx, nz, s.a * nx + s.b * nz + r.width * .5 + 1.53))
-          if (part.length >= 3) partition(part, face)
+        const [back, apron] = split(p, nx, nz, s.a * nx + s.b * nz + r.width * .5 + 1.53)
+        if (back.length >= 3) partition(back, face)
+        if (apron.length >= 3) {
+          let panels = [apron]
+          const flare = (d: number, half: number, span: number) => {
+            for (const sign of [-1, 1]) {
+              const start = d + sign * half, end = start + sign * span
+              if (Math.min(start, end) >= s.length || Math.max(start, end) <= 0) continue
+              // Extrapolate over a strip boundary if only part of the
+              // flare lies on this segment (lanePoint clamps to the cap).
+              const point = (station: number, inset: number) => {
+                const l = side * (r.width * .5 + inset)
+                const a = cap(s, true, l), b = cap(s, false, l)
+                return at(s, a + (b - a) * station / s.length, l)
+              }
+              const a = point(start, .18), b = point(end, 1.53)
+              const u = b[1] - a[1], v = a[0] - b[0], c = dot(a, u, v)
+              panels = panels.flatMap(poly => {
+                if (poly.every(q => dot(q, u, v) >= c - 1e-6) ||
+                    poly.every(q => dot(q, u, v) <= c + 1e-6)) return [poly]
+                return split(poly, u, v, c).filter(q => q.length >= 3)
+              })
+            }
+          }
+          if (lines) for (const d of lines) if (!(crossingInfo(s, d) & 4)) flare(d, 1.12, .82)
+          if (drives) for (const [d] of drives) flare(d, 1.52, .8)
+          for (const panel of panels) partition(panel, face)
+        }
       } else partition(p, face)
       // Only exposed boundaries receive a retaining face. Skip longitudinal
       // seams and clipped edges shared with pavement at exactly this height.
@@ -428,23 +605,53 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
         for (const q of index.near(px, pz)) {
           if (q.road.kind !== r.kind || (r.kind && Math.abs(level(s, px, pz) - level(q, px, pz)) > 1.8))
             continue
-          const near = closest(q, px, pz),
-            off = near.dist - q.road.width * 0.5
+          const near = closest(q, px, pz)
+          // closest() clamps to a circular endpoint. A neighbouring cap
+          // only masks this retaining face inside its actual mitred ends.
+          const rawD = (px - q.a) * q.dx + (pz - q.b) * q.dz
+          if (rawD < cap(q, true, near.lateral) || rawD > cap(q, false, near.lateral)) continue
+          const off = Math.abs(near.lateral) - q.road.width * .5
           if (off < 0) {
             out = 0
             break
           }
-          if (off < walkWidth(q, near.lateral)) out = 0.135
+          const width = walkWidth(q, near.lateral)
+          if (!width) continue
+          const edge = near.lateral < 0 && waterfront(q) ? parkingWidth + parkingLip : width
+          if (off < edge)
+            out = Math.max(out, curbHeight(q, chainage(q, rawD, near.lateral), off, near.lateral))
         }
         if (!r.kind && cornerDistance(index, px, pz) <= 0) out = 0
-        const diff = out - (top + (r.tier < 0 ? 0.115 : 0))
+        const surface = top ? y((x + c) * .5, (z + d) * .5) - level(s, (x + c) * .5, (z + d) * .5) : 0
+        const diff = out - (surface + (r.tier < 0 ? 0.115 : 0))
         if (diff >= -0.005) continue
-        const n = Math.ceil(len / 2)
-        for (let j = 0; j < n; j++) {
-          const x0 = x + (dx * j) / n,
-            z0 = z + (dz * j) / n,
-            x1 = x + (dx * (j + 1)) / n,
-            z1 = z + (dz * (j + 1)) / n,
+        // Split retaining faces on the SAME x, z and diagonal grade planes
+        // as their caps. An arbitrary 2 m sampling step left daylight slits
+        // between the kerb and the street on slopes.
+        edgeCuts.length = 0
+        const breaks = (a: number, b: number) => {
+          for (let k = (Math.floor(Math.min(a, b) / 5) + 1) * 5; k < Math.max(a, b); k += 5)
+            edgeCuts.push((k - a) / (b - a))
+        }
+        if (!r.kind) {
+          breaks(x, c)
+          breaks(z, d)
+          breaks(x + z, c + d)
+        } else {
+          const n = Math.ceil(len / 2)
+          for (let j = 1; j < n; j++) edgeCuts.push(j / n)
+        }
+        edgeCuts.push(1)
+        edgeCuts.sort((a, b) => a - b)
+        let start = 0
+        const run = (u: number, v: number) =>
+          (patch.corner ? station(u, v) : chainage(s, station(u, v), across(u, v))) + s.offset + (s.phase ?? 0)
+        for (const end of edgeCuts) {
+          if (len * (end - start) < .0001) continue
+          const x0 = x + dx * start,
+            z0 = z + dz * start,
+            x1 = x + dx * end,
+            z1 = z + dz * end,
             h0 = y(x0, z0),
             h1 = y(x1, z1)
           const bottom = (x: number, z: number, h: number) =>
@@ -452,17 +659,18 @@ export function pave(segments: Strip[], items: Fixture[], grid: Grade, raw?: Gra
               ? gradeAt(raw, x, z) > h + 0.4
                 ? gradeAt(raw, x, z) + 0.8
                 : Math.min(h + diff, gradeAt(raw, x, z) - 1.2)
-              : out === 0 && top && (lines || drives)
-                ? roadHeight(grid, s, x, z, station(x, z) / s.length)
+              : out >= 0 && top
+                ? roadHeight(grid, s, x, z, station(x, z) / s.length) + out
                 : h + diff
-          batch.quad(
-            [x0, h0, z0],
-            [x1, h1, z1],
-            [x1, bottom(x1, z1, h1), z1],
-            [x0, bottom(x0, z0, h0), z0],
-            0xc0bdb1,
-            15,
-          )
+          const u0 = run(x0, z0), u1 = run(x1, z1)
+          const b0 = bottom(x0, z0, h0), b1 = bottom(x1, z1, h1)
+          const base = batch.p.length / 3
+          batch.point(x0, h0, z0, 0xc0bdb1, 15, u0, 0)
+          batch.point(x1, h1, z1, 0xc0bdb1, 15, u1, 0)
+          batch.point(x1, b1, z1, 0xc0bdb1, 15, u1, h1 - b1)
+          batch.point(x0, b0, z0, 0xc0bdb1, 15, u0, h0 - b0)
+          batch.ix.push(base, base + 1, base + 2, base, base + 2, base + 3)
+          start = end
         }
       }
     }

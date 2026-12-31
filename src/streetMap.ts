@@ -11,6 +11,8 @@ import {
   locate,
   walkWidth,
   waterfront,
+  parkingWidth,
+  parkingLip,
 } from './surface'
 import type { XYZ } from './mesh'
 export type Footprint = {
@@ -140,7 +142,7 @@ export abstract class StreetMap {
     }
     const side = p.nearest ? (z - p.nearest.b) * p.nearest.dx - (x - p.nearest.a) * p.nearest.dz : 0
     const width = p.nearest ? walkWidth(p.nearest, side) : 0
-    const edge = width && side < 0 && p.nearest && waterfront(p.nearest) ? 2.83 : width
+    const edge = width && side < 0 && p.nearest && waterfront(p.nearest) ? parkingWidth + parkingLip : width
     if (!p.nearest || p.off > edge + 0.01) p.ground = this.terrain(x, z)
     if (!car && !p.nearest?.road.kind)
       for (const [u, v, h, dx, dz, l, w] of this.steps.near(x, z)) {

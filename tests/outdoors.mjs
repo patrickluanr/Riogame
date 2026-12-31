@@ -72,6 +72,21 @@ test('Ipanema volleyball equipment leaves the walk start open', async () => {
 })
 test('Copacabana has mapped cycle docks, gym equipment and signed speed limits', async () => {
   const scene = await stream(26352.1, 5360.49)
+  // Rua Barata Ribeiro at Siqueira Campos: the last few metres before
+  // the corner used to lose the entire back of the fitted sidewalk.
+  const g = tile.geo
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(g.p, 3))
+  geo.setIndex(new T.BufferAttribute(g.ix, 1))
+  const mesh = new T.Mesh(geo, new T.MeshBasicMaterial({ side: T.DoubleSide }))
+  for (const [x, z] of [[26044.23, 5152.20], [26043.83, 5150.89], [26044.61, 5152.04]]) {
+    const ray = new T.Raycaster(new T.Vector3(x, 6, z), new T.Vector3(0, -1, 0))
+    const hits = ray.intersectObject(mesh)
+    assert.equal(hits.length, 1, [x, z])
+    assert.equal(Math.floor(g.fx[hits[0].face.a * 2]), 13)
+  }
+  geo.dispose()
+  mesh.material.dispose()
   for (const key of ['rack', 'bike', 'gym'])
     assert(
       scene.amenities.some((t) => t[2] === key),

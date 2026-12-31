@@ -384,3 +384,16 @@ mip levels at weights 1, 0.32 and 0.16 with a 0.101 gain. Near the sun, nine add
 quarter-resolution depth taps sample toward its projected disc. Open sky
 between occluders creates radial shafts. The field fades at the viewport
 boundary and shares the volumetric light colour and foreground depth limits.
+
+## Street surface attributes
+
+The pavement worker encodes the finish in sixteenths of the material ID.
+For materials 13 and 14 the red tint byte stores the width of an attached
+sidewalk in 1/32 m units. Values 0 and 255 identify independent paths without
+and with a mapped tactile guide respectively. Green and blue store signed
+distances to the driveway and tactile crossing centres over a 20 m range.
+Zero is also the inactive value, outside the effect. Faces split between
+successive features so the distance never interpolates through a false zero.
+The shader uses metres along the kerb for stone courses, covers and channels.
+Material 15 uses the street station and vertical depth on retaining faces,
+identified by a zero width tag. Its top uses ordinary street coordinates.
