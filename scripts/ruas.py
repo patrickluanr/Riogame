@@ -59,6 +59,7 @@ towers = {}
 spans = []
 walks = []
 posts = []
+crossings = []
 known = {
     (x, z)
     for row in json.load(gzip.open(out / "streetscape.bin")).values()
@@ -72,6 +73,25 @@ class Streets(osmium.SimpleHandler):
         if not len(n.tags):
             return
         t = n.tags
+        # Match route crossing fixtures by their same decimetre grid position.
+        # 1: no zebra, 2: no tactile paving, 4: no dropped kerb, 8: no crossing.
+        # Missing tags deliberately keep the game's existing estimates.
+        if t.get("highway") == "crossing":
+            markings = t.get("crossing:markings")
+            crossing = t.get("crossing")
+            flags = int(markings == "no" or (
+                not markings and crossing in ("unmarked", "informal")
+            ))
+            if t.get("tactile_paving") == "no":
+                flags |= 2
+            if t.get("kerb") in ("raised", "normal"):
+                flags |= 4
+            if crossing == "no":
+                flags |= 8
+            if flags:
+                x, z = point(n)
+                if inside(x, z):
+                    crossings.append([x, z, flags])
         if t.get("power") == "tower":
             x, z = point(n)
             if inside(x, z):
@@ -159,7 +179,7 @@ class Streets(osmium.SimpleHandler):
             ):
                 return
             try:
-                width = max(0.91, min(5, float(t.get("width", "1.68"))))
+                width = max(0.91, min(5, float(t.get("width", "1.68").replace(",", ".").removesuffix(" m"))))
             except ValueError:
                 width = 1.68
             pts = [point(n) for n in w.nodes]
@@ -169,6 +189,13 @@ class Streets(osmium.SimpleHandler):
                 return
             finish = {
                 "concrete": 1,
+                "concrete:plates": 1,
+                "asphalt": 5,
+                "unhewn_cobblestone": 3,
+                "cobblestone:flattened": 3,
+                "compacted": 4,
+                "gravel": 4,
+                "fine_gravel": 4,
                 "paving_stones": 2,
                 "cobblestone": 3,
                 "sett": 3,
@@ -176,7 +203,10 @@ class Streets(osmium.SimpleHandler):
                 "ground": 4,
                 "dirt": 4,
             }.get(t.get("surface"), 0)
-            walks.append([w.id, width, finish, [v for p in pts for v in p]])
+            row = [w.id, width, finish, [v for p in pts for v in p]]
+            if t.get("tactile_paving") == "yes":
+                row.append(1)
+            walks.append(row)
             return
         if t.get("power") == "line":
             large = t.get("voltage") in ["345000", "500000"]
@@ -294,7 +324,7 @@ for label, levels, ring in posts:
         nodes.append([x, z, label])
 (out / "ruas.bin").write_bytes(
     gzip.compress(
-        json.dumps([nodes, lines, spans, walks, posts], separators=(",", ":")).encode(),
+        json.dumps([nodes, lines, spans, walks, posts, crossings], separators=(",", ":")).encode(),
         mtime=0,
     )
 )

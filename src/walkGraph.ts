@@ -39,6 +39,7 @@ export interface WalkStripInput {
   length: number
   offset: number
   road: WalkRoadInput
+  walkSpan?: readonly [left: number, right: number]
   /** Local stations of mapped crossings (Strip.crossings). */
   crossings?: readonly number[]
   /** Signal fixtures, d = global station (Strip.signals). */
@@ -151,6 +152,7 @@ const at = (s: WalkStripInput, d: number, side: number): [number, number] => [
 // Replica of surface.walkWidth (kept import-free); callers with the real
 // function should inject it via options so the two can never drift.
 function defaultWalkWidth(s: WalkStripInput, side = 0): number {
+  if (s.walkSpan) return side ? s.walkSpan[side > 0 ? 1 : 0] : Math.max(...s.walkSpan)
   const r = s.road
   const bits = r.walks ?? 0
   if (r.kind || r.tier < 0 || r.tier === 6 || bits === 4 || (!bits && !r.tier)) return 0

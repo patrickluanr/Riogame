@@ -303,3 +303,122 @@ test('the sloping apron follows the road cross section through a mitred bend', a
     assert(p.some((v, k) => k % 3 === 0 && Math.hypot(v - x, p[k + 1] - y, p[k + 2] - z) < 1e-5))
   }
 })
+
+test('continuous street walls widen only the served side and the fitted width survives posting the tile', async () => {
+  const { fitSidewalks } = await import('../src/paving.ts')
+  const { walkWidth } = await import('../src/surface.ts')
+  const front = { x: 0, z: 10, radius: 22, v: [-20, 8, 20, 8, 20, 12, -20, 12] }
+  const shed = { x: 0, z: -10, radius: 3, v: [-2, -8, 2, -8, 2, -12, -2, -12] }
+  const block = () => {
+    const s = line(7, -20, 0, 1, 0)
+    s.road.name = 'Rua de Teste'
+    return s
+  }
+  const s = block()
+  fitSidewalks([s], [front, shed], flat, flat)
+  const copy = structuredClone(s)
+  assert.equal(walkWidth(copy, -1), 1.69)
+  const width = walkWidth(copy, 1)
+  assert(width > 3 && width <= 4)
+  const { p, fx } = pave([copy], [], flat)
+  assert(p.some((z, i) => i % 3 === 2 && Math.abs(z - 4 - width) < 1e-5 &&
+    Math.floor(fx[(i-2)/3*2]) === 13))
+  const index = roadIndex([copy])
+  assert(Math.abs(locate(flat, index, 3, 7, false).ground - 4.635) < .0001)
+  assert.equal(locate(flat, index, 3, -7, false).ground, 4.5)
+  const absent = block(), steep = block()
+  absent.road.walks = 2
+  fitSidewalks([absent], [front], flat, flat)
+  fitSidewalks([steep], [front], flat, { ...flat, values: flat.values.map(h => h + .5) })
+  assert.equal(walkWidth(absent, 1), 0)
+  assert.equal(walkWidth(steep, 1), 1.69)
+})
+
+test('paint, tactile warning, kerb and crossing exclusions stay independent across split ways', () => {
+  const a = line(12, -20, 0, 1, 0), b = line(13, 0, 0, 1, 0)
+  a.length = b.length = 20
+  const runs = [a, b]
+  const make = (flags) => pave(runs, [[0, 0, 1]], flat, undefined, new Map([[nodeKey(0, 0), flags]]))
+  const hasMark = ({ rgb, fx }, kind) =>
+    fx.some((value, i) => !(i % 2) && Math.floor(value) === kind && rgb[3 * i / 2 + 2] > 50 && rgb[3 * i / 2 + 2] < 195)
+  const unmarked = make(1)
+  assert.deepEqual(a.crossings, [20])
+  assert.equal(Math.abs(b.crossings[0]), 0)
+  assert(!hasMark(unmarked, 10) && hasMark(unmarked, 13))
+  const index = roadIndex(runs)
+  for (const x of [-.65, .65]) assert.equal(locate(flat, index, x, 4.1, true).ground, 4.5)
+  const raised = make(2 | 4)
+  assert(hasMark(raised, 10) && !hasMark(raised, 13))
+  for (const x of [-.65, .65]) assert(Math.abs(locate(flat, index, x, 4.1, true).ground - 4.635) < 1e-6)
+  assert.equal(make(8).crossings.length, 0)
+  assert.equal(b.crossings, undefined)
+  assert.equal(a.crossingFlags, undefined)
+})
+
+test('both flared shoulders of crossing and driveway ramps follow collision height inside triangles', () => {
+  const s = line(17, -20, 0, 1, 0)
+  s.drives = [[26, 1], [26, -1]]
+  const grid = { ...flat, values: flat.values.map((v, i) => v + Math.sin(i * 2.6) * .32) }
+  const { p, ix, fx } = pave([s], [[-5, 0, 1]], grid)
+  const index = roadIndex([s])
+  const samples = new Set()
+  for (let i = 0; i < ix.length; i += 3) {
+    if (fx[ix[i] * 2] !== 13) continue
+    const [x, y, z] = [0, 1, 2].map(axis =>
+      (p[ix[i]*3+axis] + p[ix[i+1]*3+axis] + p[ix[i+2]*3+axis]) / 3)
+    const h = locate(grid, index, x, z, false).ground
+    assert(Math.abs(h - y) < .00001, [x, z, h, y])
+    if (Math.abs(z) < 5.53 && Math.abs(x < 0 ? x + 5 : x - 6) < 2)
+      samples.add(Math.sign(x) + '/' + Math.sign(z))
+  }
+  assert.equal(samples.size, 4)
+})
+
+test('waterfront parking remains level to its own bevel and meets the opposite ramp', () => {
+  const s = line(7, -20, 0, 1, 0)
+  s.road.name = 'Avenida Vieira Souto'
+  const { p, fx } = pave([s], [[0, 0, 1]], flat)
+  const index = roadIndex([s])
+  const height = (z, x = 5) => locate(flat, index, x, z, false).ground
+  assert.equal(height(-6.55), 4.5)
+  assert(height(-6.612) < height(-6.649))
+  assert(Math.abs(height(-6.72) - 4.635) < 1e-5)
+  assert.equal(height(-6.72, 0), 4.5)
+  assert.equal(height(4.14, 0), 4.5)
+  assert(p.some((z, i) => i % 3 === 2 && Math.abs(z + 6.649) < 1e-5 && fx[(i-2)/3*2] === 15))
+})
+
+test('street mosaics follow named locations and mapped path materials win over inferred finishes', async () => {
+  const { sidewalkFinish } = await import('../src/paving.ts')
+  const s = line(7, -20, 0, 1, 0)
+  const styles = new Set()
+  for (const name of ['Avenida Vieira Souto', 'Avenida Atlântica', 'Boulevard 28 de Setembro',
+    'Rua Lopes Quintas', 'Rua Vinícius de Moraes', 'Avenida Ataulfo de Paiva']) {
+    s.road = { ...s.road, name }
+    styles.add(sidewalkFinish(s, 1))
+  }
+  assert.equal(styles.size, 6)
+  s.road = { ...s.road, tier: -2, footway: true, surface: 5, tactile: true }
+  const geo = pave([s], [], flat)
+  assert.equal(sidewalkFinish(s, 1), 5)
+  assert(geo.fx.some((k, i) => i % 2 === 0 && k === 13 + 5/16 && geo.rgb[i/2*3] === 255))
+})
+
+test('a wide intersecting sidewalk cannot clip the warning pad or raise the end of a crossing', () => {
+  const a = line(8, -20, 0, 1, 0, 1)
+  const b = line(1, 0, -20, 0, 1, 4)
+  b.walkSpan = [4.9, 4.9]
+  const { p, fx, rgb, ix } = pave([a, b], [[7.35, 0, 1]], flat)
+  const probes = new Set()
+  for (let i = 0; i < ix.length; i += 3) {
+    if (Math.floor(fx[ix[i] * 2]) !== 13) continue
+    for (let j = 0; j < 3; j++) {
+      const k = ix[i+j] * 3
+      if (Math.abs(p[k] - 7.35) > 1.13 || Math.abs(Math.abs(p[k + 2]) - 4.18) > .001) continue
+      assert.equal(p[k + 1], 4.5)
+      assert(Math.abs(rgb[k + 2] - 127.5) < 16)
+      probes.add(Math.sign(p[k + 2]))
+    }
+  }
+  assert.equal(probes.size, 2)
+})

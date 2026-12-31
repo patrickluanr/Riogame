@@ -1,7 +1,7 @@
 // Paints the 798 m cut mask sampled as cutMap by the terrain and facade
 // shaders (avenue sets cut.z = 798 and flipY = false to match; canvas
 // +y is world +z). Channel packing:
-// R = 255 road-cut polygons; terrain discards where R > 0.5.
+// R = 255 road-cut polygons; terrain discards where R > 0.76, leaving a small underlap.
 // G = gravel 7, courts 12..55, asphalt 60, bay rows 62..81, overwritten
 //     by 255 bridge footprints (kind 1), which suppress aerial decks.
 // B = tunnel roof elevation in metres; terrain discards only below it.

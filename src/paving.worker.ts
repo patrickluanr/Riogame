@@ -7,7 +7,7 @@ import { roadbed } from './roadbed'
 import { fetchJson, file, elevation } from './data'
 import { type Segment, type Road, Roads, zone, bound } from './roads'
 import { type Grade, type Strip, gradeAt } from './surface'
-import { pave } from './paving'
+import { fitSidewalks, pave } from './paving'
 import { Streetscape, type CellRef } from './streetscape'
 import { packets, buffers } from './packets'
 
@@ -185,8 +185,9 @@ async function build(x: number, z: number, cells: CellRef[]) {
   const segments: Strip[] = local.segments
     .filter((s) => s.road.kind >= 0 || s.road.tier > 0)
     .map((s) => deck(s, bridges.get(s.road.id)))
+  fitSidewalks(segments, map.obstacles, g, raw)
   if (map.frontages) drivewayCuts(segments, map.frontages.drive.near(x, z))
-  const pavement = pave(segments, local.items, g, raw)
+  const pavement = pave(segments, local.items, g, raw, map.survey.crossings)
   const geo = packets(pavement, 104)
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)
   // A full area of raised DTM posts cannot contain near sea-level water.

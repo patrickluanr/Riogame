@@ -24,6 +24,7 @@ export function promenade(s: Segment) {
 // signs per strip (strips are rebuilt per neighbourhood, hence WeakMap).
 const walkWidths = new WeakMap<Segment, [negative: number, centre: number, positive: number]>()
 export function walkWidth(s: Segment, side = 0) {
+  if (s.walkSpan) return side ? s.walkSpan[side > 0 ? 1 : 0] : Math.max(...s.walkSpan)
   const slot = side > 0 ? 2 : side < 0 ? 0 : 1
   let widths = walkWidths.get(s)
   if (!widths) walkWidths.set(s, (widths = [NaN, NaN, NaN]))
@@ -51,6 +52,7 @@ export type Strip = Segment & {
   signals?: { d: number; axis: number }[]
   corners?: Corner[]
   crossings?: number[]
+  crossingFlags?: Map<number, number>
   drives?: [station: number, side: number][]
 }
 const key = (x: number, z: number) => x + 10000 * z
@@ -105,12 +107,25 @@ export function nearestCrossing(s: Strip, station: number) {
 }
 // A 13.5 cm sidewalk descends over the outer 1.35 m at a mapped crossing.
 export const curbBevel = 0.039
+export const parkingWidth = 2.61
+export const parkingLip = 0.22
+export function crossingInfo(s: Strip, station: number) {
+  if (!s.crossingFlags) return 0
+  // Subtracting the interpolated distance can change a station's low bits.
+  for (const [d, flags] of s.crossingFlags) if (Math.abs(d - station) < .001) return flags
+  return 0
+}
 export function curbHeight(s: Strip, d: number, off: number, side = 0) {
+  if (side < 0 && waterfront(s)) {
+    off -= parkingWidth
+    if (off < -1e-6) return 0
+  }
   const bevel = bound(curbBevel - off, 0, curbBevel) * 0.64
   let ramp = 1
   if (s.crossings) {
-    const distance = Math.abs(nearestCrossing(s, d))
-    ramp = bound(Math.max((distance - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
+    const delta = nearestCrossing(s, d)
+    if (!(crossingInfo(s, d - delta) & 4))
+      ramp = bound(Math.max((Math.abs(delta) - 1.12) / 0.82, (off - 0.18) / 1.35), 0, 1)
   }
   if (s.drives)
     for (const [station, k] of s.drives)
@@ -181,12 +196,12 @@ export function locate(g: Grade, index: Bucket<Strip>, x: number, z: number, car
     nearest = s
     name = s.road.name
     const width = walkWidth(s, p.lateral)
-    const parking = p.lateral < 0 && off <= 2.61 && waterfront(s) && width > 0
-    ground =
-      h +
-      (!parking && off > 0 && off <= width
-        ? curbHeight(s, chainage(s, p.t * s.length, p.lateral), off, p.lateral)
-        : 0)
+    const extent = width && p.lateral < 0 && waterfront(s) ? parkingWidth + parkingLip : width
+    ground = h
+    if (off > 0 && off <= extent) {
+      const along = (x - s.a) * s.dx + (z - s.b) * s.dz
+      ground += curbHeight(s, chainage(s, along, p.lateral), off, p.lateral)
+    }
   }
   let off = d - (nearest?.road.width ?? 0) * 0.5
   if (off > 0 && nearest && !nearest.road.kind && nearest.road.tier > 0) {

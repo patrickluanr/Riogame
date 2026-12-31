@@ -832,7 +832,10 @@ void main(){
       if(field>=48 && field<70)lotMask=smoothstep(.092,.222,mask.g);
       if(field==-5)lotMask=smoothstep(.012,.027,mask.g);
     }
-    if(mask.r>.5 || (mask.b>.001 && P.y<mask.b*255.))discard;
+    // Keep a narrow overlap beneath the raised walk. The bilinear
+    // transition otherwise cuts through the outside of convex corners
+    // and exposes the sea plane behind the retaining face.
+    if(mask.r>.76 || (mask.b>.001 && P.y<mask.b*255.))discard;
   }
   vec2 uv=(P.xz-corner)/2000.;
   vec2 region=P.xz/vec2(80000.,48000.)+.5;

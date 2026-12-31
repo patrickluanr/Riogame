@@ -36,3 +36,15 @@ remains under its own licence; keep the attribution below with any reuse.
 
 Files are named `NN-region.jpg` in gradient order, e.g.
 `01-complexo-do-alemao.jpg` … `20-leblon.jpg`.
+
+## Street surfaces
+
+The sidewalk pass uses these photographs for scale, materials and layout. The game generates its own surfaces. The photos are not projected onto the meshes.
+
+- The [Copacabana promenade](https://commons.wikimedia.org/wiki/File:Cal%C3%A7ad%C3%A3o_de_Copacabana.JPG) and [overhead view](https://commons.wikimedia.org/wiki/File:Top_Down_View_of_Copacabana_Mosaic_and_Palm_Trees_3.jpg) show parallel waves running along the avenue, pale joints, a separate bicycle path and shade beneath the palms.
+- [Boulevard 28 de Setembro](https://commons.wikimedia.org/wiki/File:Boulevard_28_de_Setembro.JPG) and a [close view of the musical pavement](https://commons.wikimedia.org/wiki/File:Cal%C3%A7ada_musical.JPG) informed the thin dark stone inlays and the spacing of the staff on Vila Isabel's sidewalks.
+- [Nossa Senhora de Copacabana](https://commons.wikimedia.org/wiki/File:Av._Nossa_Senhora_de_Copacabana_em_2018.jpg) and [Vieira Souto](https://commons.wikimedia.org/wiki/File:Ipanema_Beach.jpg) show differences between the shopfront edge, the gutter and the roadway at a crossing.
+- [Rua do Ouvidor](https://commons.wikimedia.org/wiki/File:Rio-Ouvidor1.jpg) and [Rua Joaquim Murtinho](https://commons.wikimedia.org/wiki/File:Head-on_view,_Rio_de_Janeiro_tram_10_on_Rua_Murtinho.jpg) informed the contrast between pedestrian shopping streets and rough stone paving on hills.
+- Compare photos 08–12 above for driveway repairs and cast concrete, 18 for narrow borders and planting beds, and 19–20 for irregular Portuguese stone, tree openings, iron covers and broad retail sidewalks.
+
+Widths, individual mosaics and weathering are estimates where the survey lacks those details. The inlays in Vila Isabel are decorative.

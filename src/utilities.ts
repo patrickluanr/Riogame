@@ -1,7 +1,7 @@
 import type { RecordProp } from './packets'
 import { read } from './data'
 import { Bucket, walkWidth, waterfront, type Strip } from './surface'
-import { appendSegments, type Segment, along, lanePoint, bound } from './roads'
+import { appendSegments, nodeKey, type Segment, along, lanePoint, bound } from './roads'
 import type { Batch, XYZ } from './mesh'
 import type { StreetMap } from './streetMap'
 
@@ -10,10 +10,12 @@ type Site = [number, number, string]
 type Path = ['wire' | 'steps' | 'vlt' | 'bonde' | 'corcovado' | 'electric' | 'track', number, XY[]]
 export type Tower = [x: number, z: number, h: number, ground: number]
 type Post = [name: string, levels: number, outline: number[]]
-type Walk = [id: number, width: number, surface: number, points: number[]]
+type Walk = [id: number, width: number, surface: number, points: number[], tactile?: number]
 type Span = [conductors: number, a: Tower, b: Tower]
 export async function streetsurvey() {
-  const [points, paths, grid, walkways, posts]: [Site[], Path[], Span[], Walk[], Post[]] = JSON.parse(
+  const [points, paths, grid, walkways, posts, overrides = []]: [
+    Site[], Path[], Span[], Walk[], Post[], [number, number, number][]?,
+  ] = JSON.parse(
     new TextDecoder().decode(await read('data/ruas.bin')),
   )
   const nodes = new Bucket<Site>(256),
@@ -50,16 +52,25 @@ export async function streetsurvey() {
     }
     walks.add(row, x - 222, z - 222, r + 222, t + 222)
   }
-  return { nodes, lines, spans, walks, posts }
+  const crossings = new Map<number, number>()
+  for (const [x, z, flags] of overrides) crossings.set(nodeKey(x, z), flags)
+  return { nodes, lines, spans, walks, posts, crossings }
 }
 export type Survey = Awaited<ReturnType<typeof streetsurvey>>
 // Add only paths excluded by the driving graph. Keep their lane width,
 // grade and clipping in the same pipeline as the rest of the street mesh.
 export function footways(segments: Segment[], survey: Survey, x: number, z: number) {
-  for (const [id, width, surface, points] of survey.walks.near(x, z)) {
+  for (const [id, width, surface, points, tactile] of survey.walks.near(x, z)) {
+    // These are the separately mapped beach walks along Vieira Souto
+    // and Delfim Moreira. Their centre lines are surveyed, widths inferred.
+    const beach = id === 962063464 || id === 962063447
     appendSegments(
       segments,
-      { id, width, surface, points, footway: true, name: '', tier: -2, lanes: 1, one: false, kind: 0 },
+      {
+        id, width: beach && width === 1.68 ? 5.4 : width,
+        surface, points, footway: true, tactile: !!tactile,
+        name: '', tier: -2, lanes: 1, one: false, kind: 0,
+      },
       x,
       z,
       222,

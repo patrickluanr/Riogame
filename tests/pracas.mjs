@@ -80,3 +80,19 @@ test('mapped public spaces carry valid site ids and basin outlines', () => {
   }
   assert.deepEqual(seen, new Set(['pool', 'fountain', 'table', 'square', 'play', 'garden', 'park', 'banca']))
 })
+
+test('planting bed fits the street grade and rejects a kerb step', async () => {
+  const { treeBed } = await import('../src/pracas.ts')
+  const s = { dx: .6, dz: .8 }
+  const b = new Batch()
+  assert(!treeBed(b, 0, 4, 0, s, 1, 11, x => x > 0 ? 4.135 : 4))
+  assert.equal(b.p.length, 0)
+  const slope = (x, z) => 4 + x * .058 - z * .028
+  assert(treeBed(b, 0, 4, 0, s, 1, 11, slope))
+  for (let i = 0; i < b.p.length; i += 3) {
+    const [x, y, z] = b.p.slice(i, i + 3)
+    assert(Math.abs(y - slope(x, z)) < .16)
+    assert(Math.abs(x * s.dz - z * s.dx) <= .54)
+  }
+  assert(b.ix.every(i => i * 3 < b.p.length))
+})

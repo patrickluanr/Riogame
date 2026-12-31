@@ -72,6 +72,48 @@ export function rosette(b: Batch, x: number, y: number, z: number, size: number,
   }
 }
 
+// Street-aligned planting beds. Conform each corner to the pavement and
+// avoid spanning a ramp or the raised end of a walk. The rim is flush
+// enough to step over; only the living trunk is a collision obstacle.
+export function treeBed(
+  b: Batch, x: number, y: number, z: number, s: Strip, size: number, seed: number, height: Height,
+) {
+  const width = Math.min(.605, .535 * size)
+  const length = Math.min(.94, width * (1.37 + .09 * (seed % 4)))
+  const point = (u: number, v: number, h: number): XYZ => {
+    const a = x + u * s.dx - v * s.dz
+    const c = z + u * s.dz + v * s.dx
+    return [a, height(a, c) + h, c]
+  }
+  const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]]
+  const loop = (inset: number, h: number) =>
+    corners.map(([u, v]) => point(u * (length - inset), v * (width - inset), h))
+  const h = seed % 3 === 0 ? .067 : .044
+  const top = loop(0, h)
+  if (top.some(p => Math.abs(p[1] - h - y) > .091)) return false
+  const soil = loop(.079, .019), lip = loop(.079, h), base = loop(0, -.027)
+  const ring = seed % 5 === 0 ? 0x978272 : 0xb5b1a5
+  const center = b.p.length / 3
+  b.point(x, y + .022, z, 0x594637, 5)
+  for (const p of soil) b.point(...p, 0x594637, 5)
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4
+    b.quad(top[i], top[j], lip[j], lip[i], ring, 24)
+    b.quad(base[i], base[j], top[j], top[i], ring, 24)
+    b.quad(lip[i], lip[j], soil[j], soil[i], 0x87796a, 24)
+    b.ix.push(center, center + i + 1, center + j + 1)
+  }
+  // Root flares just above the soil, entirely inside the rim.
+  for (let i = 0; i < 4; i++) {
+    const a = seed % 121 + i * 1.571
+    const u = Math.cos(a), v = Math.sin(a)
+    const tip = point(u * (length - .12), v * (width - .12), .019)
+    b.quad(point(u * .17 - v * .06, v * .17 + u * .06, .026),
+      point(u * .14, v * .14, .148), tip, point(u * .17 + v * .06, v * .17 - u * .06, .026), 0x514032, 5)
+  }
+  return true
+}
+
 // Narrow cast-concrete troughs like the planted sidewalks at Jardim Botânico.
 // The long axis points along the kerb.
 export function trough(b: Batch, x: number, y: number, z: number, a: number, seed: number) {

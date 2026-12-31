@@ -10,7 +10,7 @@ import {
   squareSeats,
   trees as quayTrees,
 } from './landmarkSites'
-import { loadFixtures, localFixtures, loadPracas, furnishPracas, inRing, curbDetail, groundCover, narrowCurb, shopTerrace, rosette, understory } from './pracas'
+import { loadFixtures, localFixtures, loadPracas, furnishPracas, inRing, curbDetail, groundCover, narrowCurb, shopTerrace, rosette, treeBed, understory } from './pracas'
 import { Form, parcelStyle } from './typology'
 import earcut from 'earcut'
 import { transmission } from './transmission'
@@ -435,7 +435,7 @@ export class Streetscape extends StreetMap {
       }
       return false
     }
-    const streetTree = (a: number, b: number, h: number, size: number, palm: boolean) => {
+    const streetTree = (a: number, b: number, h: number, size: number, palm: boolean, strip?: Strip, narrow = false) => {
       if (inParking(a, b)) return
       const key = Math.abs(Math.imul(Math.round(a * 10), 173827) ^ Math.imul(Math.round(b * 10), 518427))
       const species = !palm ? [14, 15, 16, 4, 7, 8, 0, 11, 10, 2, 6, 3][key % 12] : undefined
@@ -443,8 +443,11 @@ export class Streetscape extends StreetMap {
       this.register(a, b, (species === 14 ? 0.415 : 0.235) * size)
       if (Math.hypot(a - x, b - z) < 126) {
         const tone = palm ? 0x665540 : 0x57452d
-        props.bar([a, h - 0.045, b], [a, h + 0.022, b], 0.56 * size, tone, 5)
-        props.bar([a, h - 0.048, b], [a, h + 0.01, b], 0.618 * size, 0xb3aaa0, 15)
+        if (!strip || narrow || !treeBed(props, a, h, b, strip, size, key, (u, v) => this.locate(u, v, false).ground)) {
+          const radius = strip ? .376 : .56 * size
+          props.bar([a, h - 0.045, b], [a, h + 0.022, b], radius, tone, 5)
+          props.bar([a, h - 0.048, b], [a, h + 0.01, b], radius + .056, 0xb3aaa0, 15)
+        }
         const seed = Math.imul(Math.round(a * 10), 7837) ^ Math.imul(Math.round(b * 10), 743)
         if (!palm && (a - x) ** 2 + (b - z) ** 2 < 46 ** 2) {
           const flower = species === 15 ? 0xd95527 : species === 16 ? 0xd890be : species === 4 ? 0xe9b731 : undefined
@@ -929,22 +932,24 @@ export class Streetscape extends StreetMap {
         })
         furnish(beach ? 14.2 : 20, 3.25, (d, i) => {
           const side = beach || i % 2 === 0 ? 1 : -1
-          if (!walkWidth(s, side)) return
-          const [px, pz] = at(s, d, side * (w + 1.02))
+          const width = walkWidth(s, side)
+          if (!width) return
+          const [px, pz] = at(s, d, side * (w + (width < 2.1 ? .732 : .912)))
           if (
             this.free(px, pz, 0.68, s) &&
             this.open(px, pz, 2.3) &&
             !this.buildingAt(px, pz, 1.34) &&
             !crossing(px, pz, w + 1.26)
           ) {
-            streetTree(px, pz, height(s, px, pz) + 0.135, 0.74 + Math.abs(Math.sin(i * 23.21)) * 0.44, beach)
+            const size = .74 + Math.abs(Math.sin(i * 23.21)) * .44
+            streetTree(px, pz, height(s, px, pz) + .135, size, beach, s, width < 2.1)
           }
         })
         if (beach || r.tier < 4)
           furnish(beach ? 8.2 : 23, 4, (d, i) => {
             const side = beach ? -1 : i % 2 === 0 ? 1 : -1
             if ((r.noPark ?? 0) & (side > 0 ? 1 : 2) || !walkWidth(s, side) || r.tier === 0) return
-            const dist = w + (beach ? 1.32 : sidewalk + 1.17)
+            const dist = w + (beach ? 1.32 : walkWidth(s, side) + 1.17)
             const [px, pz] = at(s, d, side * dist)
             if ((x - px) ** 2 + (z - pz) ** 2 > 168 ** 2 || crossing(px, pz, w + 5)) return
             const direction = side === -1 && !r.one ? -1 : 1
