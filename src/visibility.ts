@@ -16,6 +16,7 @@ function relative(theta: number, center: number) {
 export class Visibility {
   slopes = new Float32Array(n)
   lower = new Float32Array(n)
+  private wallRange = new Float32Array(n)
   // Per-block minima/maxima so hides() can skip whole 32-sector blocks
   // instead of scanning every sector of a wide distant packet.
   private blockSlope = new Float32Array(blocks)
@@ -83,14 +84,14 @@ export class Visibility {
           const end = relative(next, angle)
           if (range2 <= 12100 && range2 >= 1 && angle - end <= n * 0.47) {
             const range = Math.sqrt(range2)
-            this.cover(end, angle, high / range, low / range)
+            this.cover(end, angle, high / range, low / range, range)
           }
         }
         ax = bx
         az = bz
         angle = next
       }
-      if (whole) this.cover(lo, hi, high / (distance + b.radius), low / (distance + b.radius))
+      if (whole) this.cover(lo, hi, high / (distance + b.radius), low / (distance + b.radius), distance + b.radius)
     }
     for (let b = 0; b < blocks; b++) {
       let minSlope = Infinity,
@@ -106,19 +107,20 @@ export class Visibility {
       this.blockLower[b] = maxLower
     }
   }
-  private cover(lo: number, hi: number, slope: number, horizon: number) {
+  private cover(lo: number, hi: number, slope: number, horizon: number, range: number) {
     for (let k = Math.ceil(lo); k < Math.floor(hi); k++) {
       const idx = k & (n - 1)
       if (this.slopes[idx] < slope) {
         this.slopes[idx] = slope
         this.lower[idx] = horizon
+        this.wallRange[idx] = range
       }
     }
   }
-  hides(box: Box3) {
-    return this.hidesBox(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z)
+  hides(box: Box3, instance = false) {
+    return this.hidesBox(box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z, instance)
   }
-  hidesBox(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number) {
+  hidesBox(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, instance = false) {
     if (!this.active) return false
     const { x, y, z } = this.eye
     const x0 = minX - x,
@@ -127,8 +129,13 @@ export class Visibility {
       z1 = maxZ - z
     const nearX = Math.max(0, x0, -x1),
       nearZ = Math.max(0, z0, -z1)
-    if (nearX * nearX + nearZ * nearZ < 14884) return false
-    const near = Math.sqrt(nearX * nearX + nearZ * nearZ)
+    // Nearby buildings can be the occluder itself. Only test detached
+    // instances within the street grid, and require every covering wall
+    // to end well before the nearest point of the instance.
+    const near2 = nearX * nearX + nearZ * nearZ
+    const local = near2 < 122 * 122
+    if (local && (!instance || near2 < 18 * 18)) return false
+    const near = Math.sqrt(near2)
     // Tight tangent corners of the rectangle. Rotate into the positive X
     // half-plane first so crossing the +/- pi seam is unambiguous.
     let l: number, r: number, bottom: number, top: number, offset: number
@@ -166,12 +173,13 @@ export class Visibility {
       const idx = first & (n - 1)
       // Skip a whole aligned block when it lies inside the span and
       // every sector in it passes.
-      if (idx % blockSize === 0 && first + blockSize - 1 <= last) {
+      if (!local && idx % blockSize === 0 && first + blockSize - 1 <= last) {
         const b = idx / blockSize
         if (this.blockSlope[b] < high || this.blockLower[b] > low) return false
         first += blockSize
         continue
       }
+      if (local && this.wallRange[idx] + 4 >= near) return false
       if (this.slopes[idx] < high || this.lower[idx] > low) return false
       first++
     }

@@ -438,7 +438,7 @@ export class Avenue extends StreetMap {
         stagingTextures.push(signTex)
         // Fresh texture: writeSigns paints the regulatory plates
         // into the bottom quarter itself (userData.plates unset).
-        writeSigns(signTex, scene.signs)
+        writeSigns(signTex, scene.signs, scene.captions)
         await yieldFrame()
         if (this.version !== version) {
           abort()

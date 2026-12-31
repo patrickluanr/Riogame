@@ -1,4 +1,4 @@
-import { paintPlates } from './plates'
+import { paintNames, paintPlates } from './plates'
 import { showroom } from './showroom'
 import { branding, type Shop } from './lojas'
 import * as T from 'three'
@@ -42,7 +42,7 @@ void main(){
   #endif
   #ifdef PAVEMENT
   stopAhead=stopDistances*.01;
-  #else
+  #elif !defined(FLEET) && !defined(COUPE)
   // Keep pegs on the line while hems catch the sea breeze.
   if(fx.x==66.){
     float gust=sin(clock*1.91+position.x*.52+position.z*.43);
@@ -584,6 +584,9 @@ void main(){
     }
   }
   #else
+  // Imported cars only use kinds 0–4, 27 and 85. Exclude the entire
+  // city material switch, including discard paths, from the vehicle programs.
+  #if !defined(FLEET) && !defined(COUPE)
   if(k>46.5&&k<47.5){
     vec3 skin=mix(vec3(.092,.098,.105),vec3(.207,.217,.225),smoothstep(25.,145.,d));
     gl_FragColor=vec4(aerial(skin*(.38+.62*day)),1.);
@@ -800,14 +803,18 @@ void main(){
       }
     }
     roughness=.58;metalness=.18;
-  }else if(k>84.5&&k<85.5){
+  }else
+  #endif
+  if(k>84.5&&k<85.5){
     vec2 uv=st*vec2(7.,1.);
     int i=int(floor(uv.x));
     int seed=int(tag.y);
     int code=i==0?10:i==1?11:i==2?12+seed%8:i==3?seed%10:i==4?10+(seed/20)%10:i==5?(seed/10)%10:(seed/100)%10;
     float ink=fract(uv.x)<.754?glyph(code,vec2(fract(uv.x)/.754,uv.y)):0.;
     col=mix(col,vec3(.044,.056,.067),ink*(1.-smoothstep(6.,19.,d)));
-  }else if(k>67.5&&k<68.5){
+  }
+  #if !defined(FLEET) && !defined(COUPE)
+  else if(k>67.5&&k<68.5){
     vec2 grid=st*vec2(12.,4.);
     vec2 q=fract(grid);
     float label=fract(dot(floor(grid),vec2(.739,.387)));
@@ -1008,12 +1015,12 @@ void main(){
     emit=on*2.35;
     spec=.38;
   }else if(k>29.5&&k<30.5){
-    vec2 uv=(vec2(mod(tag.y,2.),15.-floor(tag.y*.5))+st)/vec2(2.,16.);
-    uv.y=.25+.75*uv.y;
-    float ink=texture2D(streetAtlas,uv).r;
-    col=mix(vec3(.054,.232,.458),vec3(1.,1.,.946),ink);
-    emit=.23+ink*.61;
-    spec=.26;
+    vec2 cell=vec2(mod(tag.y,4.),11.-floor(tag.y*.25));
+    vec2 uv=(cell*vec2(256.,128.)+vec2(3.)+st*vec2(250.,122.))/vec2(1024.,2048.);
+    col=texture2D(streetAtlas,uv+vec2(0.,.25)).rgb;
+    emit=.075+.31*col.r;
+    spec=.22;
+    roughness=.48;
   }else if(k>20.5&&k<21.5){
     mapping=vec4(vec2(st.x,P.y*.23),BARK,.92);
     col*=texture2D(bark,vec2(st.x,P.y*.23)).rgb*1.75;
@@ -1104,7 +1111,9 @@ void main(){
     float band=fract(P.y*12.);
     col*=.59+.29*band+.12*smoothstep(.0,.3,band);
     spec=.28;
-  }else if(k>26.5&&k<27.5){emit=.68+braking*2.95;col*=.68+braking*.85;}
+  }
+  #endif
+  else if(k>26.5&&k<27.5){emit=.68+braking*2.95;col*=.68+braking*.85;}
   else if(k>.5&&k<1.5){
       if(st.y>.76)col=mix(col,vec3(.045,.156,.395),1.-smoothstep(.046,.061,abs(st.x-.78)));
     spec=.89;enamel=.37;roughness=.215;
@@ -1547,21 +1556,11 @@ export function surfaces(onLoaded: () => void) {
   return result
 }
 
-export function writeSigns(texture: T.CanvasTexture, names: string[]) {
+export function writeSigns(texture: T.CanvasTexture, names: string[], captions: Parameters<typeof paintNames>[2] = []) {
   const ctx = texture.image.getContext('2d') as CanvasRenderingContext2D
-  ctx.fillStyle = '#000'
-  ctx.fillRect(0, 0, 1024, 1536)
+  paintNames(ctx, names, captions)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = 'bold 59px Arial, sans-serif'
-  ctx.strokeStyle = ctx.fillStyle = '#fff'
-  ctx.lineWidth = 3
-  names.forEach((n, i) => {
-    const x = (i % 2) * 512,
-      y = Math.floor(i / 2) * 96
-    ctx.strokeRect(x + 9, y + 8, 494, 80)
-    ctx.fillText(n.replace(/^Avenida /, 'Av. ').replace(/^Rua /, 'R. '), x + 256, y + 51, 456)
-  })
   // Bottom quarter of the existing atlas contains the regulatory digits.
   if (!texture.userData.plates) {
     ctx.fillStyle = '#000'

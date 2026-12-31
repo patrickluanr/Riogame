@@ -199,7 +199,7 @@ export function furnishPoint(
     box(0, 2.525, 0, 2.28, 0.065, 0.235, 0x73bfc6)
     const title = 'Metrô  ·  ' + name.split(' / ')[0].replace(/^MetrôRio$/, 'Rio')
     let slot = labels.indexOf(title)
-    if (slot < 0 && labels.length < 32) slot = labels.push(title) - 1
+    if (slot < 0 && labels.length < 48) slot = labels.push(title) - 1
     if (slot >= 0)
       for (const d of [-1, 1]) {
         const v = d * 0.132

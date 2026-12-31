@@ -73,6 +73,7 @@ export function coupe(body: number, material: T.Material, hero = false, variant 
   let finish = material
   if (hero && material instanceof T.ShaderMaterial) {
     lacquerNormals(panels)
+    indexFleet(panels)
     finish = new T.ShaderMaterial({
       defines: { ...material.defines, COUPE: 1 },
       vertexShader: material.vertexShader, fragmentShader: material.fragmentShader,
@@ -92,6 +93,44 @@ export function coupe(body: number, material: T.Material, hero = false, variant 
     }
   return { group, wheels }
 }
+// The Blender import expands every quad for paint smoothing and UV seams.
+// Re-index after normals are final. The fleet shader reads UVs only on
+// plates and interpolated normals only on glass and paint. Keep the original
+// triangle order and every attribute that contributes to each finish.
+function indexFleet(g: T.BufferGeometry) {
+  const { position, tint, fx, normal, uv } = g.attributes
+  const size = position.count
+  const table = new Int32Array(1 << Math.ceil(Math.log2(size * 2)))
+  const mask = table.length - 1
+  const remap = new Uint32Array(size)
+  const records = Object.values(g.attributes)
+  const same = (a: T.BufferAttribute | T.InterleavedBufferAttribute, i: number, j: number) =>
+    a.getX(i) === a.getX(j) && a.getY(i) === a.getY(j) && a.getZ(i) === a.getZ(j)
+  let n = 0
+  for (let i = 0; i < size; i++) {
+    const k = fx.getX(i)
+    let hash = (Math.imul(Math.round(position.getX(i) * 1000), 73856093) ^
+      Math.imul(Math.round(position.getY(i) * 1000), 19349663) ^
+      Math.imul(Math.round(position.getZ(i) * 1000), 83492791)) & mask
+    while (table[hash]) {
+      const j = table[hash] - 1
+      if (fx.getX(j) === k && same(position, i, j) && same(tint, i, j) &&
+        (k !== 1 && k !== 2 || same(normal, i, j)) &&
+        (k !== 85 || (uv.getX(i) === uv.getX(j) && uv.getY(i) === uv.getY(j)))) break
+      hash = (hash + 1) & mask
+    }
+    if (!table[hash]) {
+      if (n !== i) for (const a of records) a.array.copyWithin(n * a.itemSize, i * a.itemSize, (i + 1) * a.itemSize)
+      table[hash] = ++n
+    }
+    remap[i] = table[hash] - 1
+  }
+  for (const [name, a] of Object.entries(g.attributes))
+    g.setAttribute(name, new T.BufferAttribute(a.array.slice(0, n * a.itemSize), a.itemSize, a.normalized))
+  const indices = g.index!.array
+  for (let i = 0; i < indices.length; i++) indices[i] = remap[indices[i]]
+}
+
 // Static traffic shares one GPU geometry per silhouette and per-instance paint.
 export class Parking {
   templates: T.BufferGeometry[] = []
@@ -129,6 +168,7 @@ export class Parking {
       for (const g of new Set((parts.children as T.Mesh[]).map(m => m.geometry))) g.dispose()
       const template = b.geo()
       lacquerNormals(template)
+      indexFleet(template)
       this.templates.push(template)
       this.parked.push([])
     }

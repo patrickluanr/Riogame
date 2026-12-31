@@ -1,5 +1,6 @@
 // Small OSM frontage catalogue. Work in projected metres throughout.
-import { read } from './data'
+import { inRing } from './pracas'
+import { readView } from './data'
 import { closest, chainage } from './roads'
 import { Bucket, roadIndex, walkWidth, waterfront, type Strip } from './surface'
 import { body, type Body } from './collision'
@@ -9,9 +10,15 @@ import type { RecordProp } from './packets'
 type Address = [x: number, z: number, number: number]
 type Drive = [x: number, z: number, nextX: number, nextZ: number]
 type Site = [id: number, outline: number[]]
+type District = [string, number[][]]
+type StreetAddresses = Record<string, [number, number, number, string][]>
+type Postal = Record<number, string>
+export type Caption = { bairro: string; cep: string; first: number; last: number }
+
 export async function loadFrontages() {
-  const [addresses, drives, sites]: [Address[], Drive[], Site[]] =
-    JSON.parse(new TextDecoder().decode(await read('data/frontages.bin')))
+  const [addresses, drives, sites, streets = {}, codes = {}, polygons = []]:
+    [Address[], Drive[], Site[], StreetAddresses?, Postal?, District[]?] =
+    JSON.parse(new TextDecoder().decode(await readView('data/frontages.bin')))
   const number = new Bucket<Address>(24)
   const drive = new Bucket<Drive>(180)
   const works = new Bucket<Site>(180)
@@ -34,9 +41,49 @@ export async function loadFrontages() {
     }
     works.add(item, l - 140, t - 140, r + 140, b + 140)
   }
-  return { number, drive, works }
+  const districts = new Bucket<District>(512)
+  for (const district of polygons) {
+    const ring = district[1][0]
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity
+    for (let i = 0; i < ring.length; i += 2) {
+      l = Math.min(l, ring[i])
+      t = Math.min(t, ring[i + 1])
+      r = Math.max(r, ring[i])
+      b = Math.max(b, ring[i + 1])
+    }
+    districts.add(district, l, t, r, b)
+  }
+  return { number, drive, works, streets, codes, districts }
 }
 export type Frontages = Awaited<ReturnType<typeof loadFrontages>>
+
+// Match the named frontage on this side of the pole. The extract is
+// sparse, so never extrapolate a run of numbers or a postal code.
+export function caption(data: Frontages, s: Strip, x: number, z: number): Caption {
+  const district = data.districts.near(x, z).find(([, rings]) =>
+    rings.every((ring, i) => inRing(ring, x, z) === (i === 0)))
+  const side = Math.sign((z - s.b) * s.dx - (x - s.a) * s.dz)
+  let nearest = Infinity, postcode = '', first = Infinity, last = 0
+  const name = s.road.name
+  if (name && Object.hasOwn(data.streets, name)) for (const [u, v, n, code] of data.streets[name]) {
+    const d2 = (u - x) ** 2 + (v - z) ** 2
+    if (d2 > 85 ** 2) continue
+    const across = ((v - s.b) * s.dx - (u - s.a) * s.dz) * side
+    if (across < 1 || across > s.road.width / 2 + 26) continue
+    if (code && d2 < nearest) {
+      postcode = code
+      nearest = d2
+    }
+    if (n) {
+      first = Math.min(first, n)
+      last = Math.max(last, n)
+    }
+  }
+  const cep = (data.codes[s.road.id] || postcode).replace(/^(.....)(...)$/, '$1-$2')
+  // Reject mismatched sides and suspicious jumps in sparse data.
+  const pair = first < last && last - first <= 160 && (last - first) % 2 === 0
+  return { bairro: district?.[0] ?? '', cep, first: pair ? first : 0, last: pair ? last : 0 }
+}
 
 // Only assign an endpoint that departs a surface road toward a sidewalk.
 // Propagate cuts across short survey segments on the same side of one way.

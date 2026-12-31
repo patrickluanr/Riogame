@@ -1,4 +1,4 @@
-import { loadFrontages, type Frontages, worksFences, frontage, portaria } from './frontages'
+import { caption, type Caption, loadFrontages, type Frontages, worksFences, frontage, portaria } from './frontages'
 import { type Lot, type Bay, maxBays } from './streetMask'
 import {
   bespoke,
@@ -76,7 +76,7 @@ export type CellRef = { id: number; canBuild: boolean; x: number; z: number }
 // every name on each rebuild. Two independent 32-bit hashes (FNV-1a and
 // djb2) plus the item count make an accidental collision negligible; the
 // hashed fields are exactly what writeShops/writeSigns read (name + kind
-// for shops, the label for signs), in slot order.
+// for shops, the label and address strip for signs), in slot order.
 function atlasKey(parts: Iterable<string>, count: number) {
   let fnv = 0x811c9dc5,
     djb = 5381
@@ -343,6 +343,8 @@ export class Streetscape extends StreetMap {
     }
     const parked: Parked[] = []
     const signs: string[] = []
+    const captions: (Caption | undefined)[] = []
+    const signSlots = new Map<string, number>()
     const posts = new Map<Footprint, number>()
     let added = false
     for (const [u, v, name] of survey.nodes.near(x, z)) {
@@ -401,9 +403,35 @@ export class Streetscape extends StreetMap {
     fixturesNear(x, z, (item) => this.registerBody(item))
     const sign = (s: Strip, u: number, h: number, v: number) => {
       if (!s.road.name) return
-      let slot = signs.indexOf(s.road.name)
-      if (slot < 0 && signs.length < 32) slot = signs.push(s.road.name) - 1
-      if (slot >= 0) streetSign(props, u, h, v, along(s), slot)
+      const attach = (line: Strip, toward?: Strip) => {
+        const name = line.road.name!
+        const info = frontages && caption(frontages, line, u, v)
+        const key = name + JSON.stringify(info)
+        let slot = signSlots.get(key)
+        if (slot === undefined) {
+          if (signs.length >= 48) return
+          slot = signs.push(name) - 1
+          captions[slot] = info
+          signSlots.set(key, slot)
+        }
+        // Project away from the intersecting carriageway.
+        const dir = toward && closest(toward, u, v)
+        const flip = dir && (u - dir.x) * line.dx + (v - dir.z) * line.dz < 0
+        streetSign(props, u, h, v, Math.atan2(line.dz, line.dx) + (flip ? Math.PI : 0), slot)
+      }
+      let cross: Strip | undefined, gap = 4
+      for (const line of this.index.near(u, v)) {
+        const r = line.road
+        if (r.kind || !r.name || r.name === s.road.name || r.tier < 1 || r.tier >= 5) continue
+        if (Math.abs(s.dx * line.dx + s.dz * line.dz) > .42) continue
+        const hit = closest(line, u, v)
+        const edge = hit.dist - r.width * .5
+        if (edge > gap || edge < 0 || Math.abs(hit.lateral) < r.width * .42) continue
+        cross = line
+        gap = edge
+      }
+      attach(s, cross)
+      if (cross) attach(cross, s)
     }
 
     const trees: Tree[] = []
@@ -1216,8 +1244,9 @@ export class Streetscape extends StreetMap {
       amenities,
       parked,
       signs,
+      captions,
       names,
-      signsKey: atlasKey(signs, signs.length),
+      signsKey: atlasKey(signs.map((name, i) => name + JSON.stringify(captions[i])), signs.length),
       namesKey: atlasKey(
         (function* () {
           for (const [, , name, kind] of names) yield* [name, kind]

@@ -143,7 +143,7 @@ export class InstanceVisibility {
           if (occluding) {
             let hidden: boolean
             if (typeof occlusion.hidesBox === 'function')
-              hidden = occlusion.hidesBox(min[j], min[j + 1], min[j + 2], max[j], max[j + 1], max[j + 2])
+              hidden = occlusion.hidesBox(min[j], min[j + 1], min[j + 2], max[j], max[j + 1], max[j + 2], true)
             else {
               this.scratch.min.set(min[j], min[j + 1], min[j + 2])
               this.scratch.max.set(max[j], max[j + 1], max[j + 2])
@@ -193,5 +193,79 @@ export class InstanceVisibility {
       }
     }
     this.packed.length = 0
+  }
+}
+
+// Traffic is repacked by the simulation, unlike the static rows above.
+// Keep a small swap log so every pass sees the original driver ordering
+// (including motion-vector history), without cloning matrices per frame.
+function swapSlots(a: T.InstancedBufferAttribute, i: number, j: number) {
+  const stride = a.itemSize, data = a.array
+  for (let k = 0; k < stride; k++) {
+    const value = data[i * stride + k]
+    data[i * stride + k] = data[j * stride + k]
+    data[j * stride + k] = value
+  }
+}
+
+export class TrafficVisibility {
+  private pose = new T.Matrix4()
+  private box = new T.Box3()
+  private log = new WeakMap<T.InstancedMesh, { count: number; source: Int32Array }>()
+  private changed: T.InstancedMesh[] = []
+
+  prepare(meshes: readonly T.InstancedMesh[], frustum: T.Frustum, occlusion?: Visibility) {
+    for (const m of meshes) {
+      if (!m.visible || !m.count) continue
+      const g = m.geometry
+      if (!g.boundingBox) g.computeBoundingBox()
+      let entry = this.log.get(m)
+      if (!entry) {
+        entry = { count: 0, source: new Int32Array(m.instanceMatrix.count) }
+        this.log.set(m, entry)
+      }
+      let n = 0, dirty = false
+      for (let i = 0; i < m.count; i++) {
+        m.getMatrixAt(i, this.pose)
+        this.box.copy(g.boundingBox!).applyMatrix4(this.pose.premultiply(m.matrixWorld))
+        if (!frustum.intersectsBox(this.box) || occlusion?.hides(this.box, true)) continue
+        entry.source[n] = i
+        if (n !== i) {
+          swapSlots(m.instanceMatrix, n, i)
+          if (m.instanceColor) swapSlots(m.instanceColor, n, i)
+          dirty = true
+        }
+        n++
+      }
+      if (n === m.count) continue
+      entry.count = m.count
+      this.changed.push(m)
+      m.visible = n > 0
+      m.count = n
+      if (dirty) {
+        invalidate(m.instanceMatrix, 0, n)
+        if (m.instanceColor) invalidate(m.instanceColor, 0, n)
+      }
+    }
+  }
+
+  restore() {
+    for (const m of this.changed) {
+      const { source, count } = this.log.get(m)!
+      let dirty = false
+      for (let i = m.count - 1; i >= 0; i--) {
+        if (source[i] === i) continue
+        swapSlots(m.instanceMatrix, i, source[i])
+        if (m.instanceColor) swapSlots(m.instanceColor, i, source[i])
+        dirty = true
+      }
+      if (dirty) {
+        invalidate(m.instanceMatrix, 0, count)
+        if (m.instanceColor) invalidate(m.instanceColor, 0, count)
+      }
+      m.visible = true
+      m.count = count
+    }
+    this.changed.length = 0
   }
 }

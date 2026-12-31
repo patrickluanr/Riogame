@@ -204,3 +204,103 @@ export function paintPlates(c: CanvasRenderingContext2D) {
   }
   c.restore()
 }
+
+// Original microcopy in the style of the municipal "legenda histórica".
+const notes: Record<string, string> = {
+  'Avenida Nossa Senhora de Copacabana': 'Invocação da Virgem Maria que deu nome à antiga capela e ao bairro.',
+  'Avenida Atlântica': 'Avenida à beira do oceano Atlântico, inaugurada em 1906.',
+  'Avenida Vieira Souto': 'Luís Rafael Vieira Souto (1849–1922), engenheiro e economista brasileiro.',
+  'Avenida Delfim Moreira': 'Delfim Moreira (1868–1920), presidente da República de 1918 a 1919.',
+  'Rua Barata Ribeiro': 'Cândido Barata Ribeiro (1843–1910), médico e prefeito do Distrito Federal.',
+  'Avenida Princesa Isabel': 'Princesa imperial do Brasil (1846–1921), assinou a Lei Áurea em 1888.',
+  'Rua Vinícius de Moraes': 'Poeta, diplomata e compositor carioca (1913–1980), parceiro de Tom Jobim.',
+  'Rua Hilário de Gouveia': 'Médico brasileiro (1843–1923), pioneiro da oftalmologia no país.',
+  'Rua República do Peru': 'País da América do Sul, banhado pelo oceano Pacífico. Capital: Lima.',
+  'Rua Francisco Sá': 'Francisco Sá (1862–1936), engenheiro, senador e ministro da Viação.',
+  'Rua Siqueira Campos': 'Antônio de Siqueira Campos (1898–1930), um dos 18 do Forte de Copacabana.',
+  'Rua Figueiredo de Magalhães': 'Médico que instalou uma casa de saúde em Copacabana no século XIX.',
+  'Rua Santa Clara': 'Santa Clara de Assis, fundadora da Ordem das Clarissas.',
+  'Avenida Rio Branco': 'Barão do Rio Branco (1845–1912), diplomata e ministro das Relações Exteriores.',
+  'Avenida Presidente Vargas': 'Getúlio Dornelles Vargas (1882–1954), presidente da República.',
+  'Rua Dias Ferreira': 'José Dias Ferreira (1837–1909), jurista e político português.',
+  'Avenida das Américas': 'Via de ligação entre a Barra da Tijuca e a Zona Oeste carioca.',
+  'Rua Jardim Botânico': 'Referência ao Jardim Botânico do Rio de Janeiro, criado em 1808.',
+  'Avenida Oswaldo Cruz': 'Médico sanitarista (1872–1917), pioneiro da saúde pública brasileira.',
+  'Avenida Brasil': 'Inaugurada em 1946, liga a região portuária à Zona Oeste.',
+}
+
+function lines(c: CanvasRenderingContext2D, text: string, width: number) {
+  if (c.measureText(text).width <= width) return [text]
+  let best = Infinity, result = [text]
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] !== ' ') continue
+    const a = text.slice(0, i), b = text.slice(i + 1)
+    const score = Math.max(c.measureText(a).width, c.measureText(b).width) + (/\s(d[ao]s?|de|e)$/i.test(a) ? 40 : 0)
+    if (score < best) {
+      best = score
+      result = [a, b]
+    }
+  }
+  return result
+}
+
+// Four columns of 256 × 128, including a navy gutter for mip filtering.
+export function paintNames(c: CanvasRenderingContext2D, names: string[], captions: (import('./frontages').Caption | undefined)[]) {
+  const navy = '#102554', white = '#fffef4'
+  c.save()
+  c.fillStyle = navy
+  c.fillRect(0, 0, 1024, 1536)
+  names.forEach((name, i) => {
+    c.save()
+    c.translate((i % 4) * 256, Math.floor(i / 4) * 128)
+    c.textBaseline = 'alphabetic'
+    c.fillStyle = white
+    c.strokeStyle = white
+    c.lineWidth = 1
+    c.strokeRect(5.5, 5.5, 245, 117)
+    if (/^(POSTO |Metrô )/.test(name)) {
+      c.textAlign = 'center'
+      c.font = 'bold 68px Arial, sans-serif'
+      c.fillText(name, 128, 87, 224)
+      c.restore()
+      return
+    }
+    const info = captions[i]
+    const note = Object.hasOwn(notes, name) && notes[name]
+    const type = /^(Avenida|Rua|Praça|Estrada|Ladeira|Travessa|Alameda|Largo|Praia|Beco|Via|Caminho|Acesso|Rodovia|Boulevard|Viela) /i.exec(name)?.[0] ?? ''
+    c.textAlign = 'left'
+    c.font = '28px Arial, sans-serif'
+    const body = lines(c, name.slice(type.length), 229)
+    const count = body.length + (type ? 1 : 0)
+    const step = count === 3 ? (note ? 22 : 27) : (note ? 29 : 34)
+    let baseline = (note ? 40 : 51) + Math.round(step * (.8 - count / 2))
+    if (type) {
+      c.font = '23px Arial, sans-serif'
+      c.fillText(type, 14, baseline, 230)
+      baseline += step
+    }
+    c.font = Math.min(36, step + 4) + 'px Arial, sans-serif'
+    for (const line of body) {
+      c.fillText(line, 13, baseline, 230)
+      baseline += step
+    }
+    if (note) {
+      c.font = 'italic 10.5px Arial, sans-serif'
+      lines(c, note, 227).forEach((line, j) => c.fillText(line, 14, 81 + 11 * j, 226))
+    }
+    c.fillRect(6, 96, 244, 1)
+    c.fillRect(6, 99, 244, 23)
+    c.fillStyle = '#0c172b'
+    if (info?.first) {
+      c.font = '22px Arial, sans-serif'
+      c.fillText(String(info.first), 10, 118, 46)
+      c.textAlign = 'right'
+      c.fillText(String(info.last), 246, 118, 46)
+    }
+    c.textAlign = 'center'
+    c.font = info?.cep ? '12px Arial, sans-serif' : '15px Arial, sans-serif'
+    c.fillText([info?.cep, info?.bairro || 'Rio de Janeiro'].filter(Boolean).join('   '), 128, 115, info?.first ? 139 : 221)
+    c.restore()
+  })
+  c.restore()
+}
