@@ -186,11 +186,17 @@ export function streetSign(b: Batch, x: number, y: number, z: number, angle: num
   const c = Math.cos(angle),
     s = Math.sin(angle)
   const p = (u: number, h: number, v: number): XYZ => [x + u * c - v * s, y + h, z + u * s + v * c]
-  b.box(...p(0, 2.68, 0), 1.78, 0.379, 0.12, 0x174064, -angle)
+  // Thin, double-sided enamel board on two pole brackets.
+  for (const h of [2.31, 2.67]) b.box(...p(.094, h, 0), .114, .039, .053, 0x919694, -angle, 3)
+  // Join the printed faces along their edges. A box behind the print
+  // competes for the same depth samples at driving distances.
+  for (const u of [.148, 1.362])
+    b.quad(p(u, 2.204, -.024), p(u, 2.204, .024), p(u, 2.776, .024), p(u, 2.776, -.024), 0x303334, 3)
+  for (const h of [2.204, 2.776])
+    b.quad(p(.148, h, -.024), p(1.362, h, -.024), p(1.362, h, .024), p(.148, h, .024), 0x303334, 3)
   for (const side of [-1, 1]) {
-    const u = 0.882 * side,
-      v = 0.069 * side
-    b.quad(p(-u, 2.5, v), p(u, 2.5, v), p(u, 2.86, v), p(-u, 2.86, v), 0xffffff, 30, 1, 1, slot)
+    const a = .755 - .607 * side, d = .755 + .607 * side, v = .024 * side
+    b.quad(p(a, 2.204, v), p(d, 2.204, v), p(d, 2.776, v), p(a, 2.776, v), 0xffffff, 30, 1, 1, slot)
   }
 }
 export function shelter(b: Batch, x: number, y: number, z: number, a: number, side: number) {

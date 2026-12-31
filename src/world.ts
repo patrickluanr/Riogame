@@ -15,7 +15,7 @@ import { ipanemaWalk, portariaWalk } from './showroom'
 import { daylight, rioMoon, rioSun } from './solar'
 import { pitch, stadium } from './maracana'
 import { maxCourts } from './espacos'
-import { InstanceVisibility } from './instances'
+import { InstanceVisibility, TrafficVisibility } from './instances'
 import { StreetLight, rain, climates, type Weather } from './environment'
 import { Pedestrians } from './pedestrians'
 import { Breakables } from './breakables'
@@ -1006,7 +1006,11 @@ export class World {
     list.push(car.group)
     if (flight.model?.plane.visible) list.push(flight.model.plane)
     if (boat.mesh?.visible) list.push(boat.mesh)
-    if (traffic.root.visible) for (const m of traffic.sunCasters) if (m.count) list.push(m)
+    if (traffic.root.visible) {
+      this.frustum.setFromProjectionMatrix(this.uniforms.actorVP.value)
+      this.movingCars.prepare(traffic.sunCasters, this.frustum)
+      for (const m of traffic.sunCasters) if (m.count) list.push(m)
+    }
     atlas.viewport.set(atlas.height, 0, size, size)
     atlas.scissor.copy(atlas.viewport)
     atlas.scissorTest = true
@@ -1015,6 +1019,7 @@ export class World {
       pedestrians.withSunCasters(list, () => renderer.render(scene, s))
       this.recordPass('shadow')
     } finally {
+      this.movingCars.restore()
       list.length = 0
       atlas.scissorTest = false
       atlas.viewport.set(0, 0, atlas.height, atlas.height)
@@ -1209,6 +1214,7 @@ export class World {
     u.wetMirror.value = this.wetTarget.texture
     u.wetPlane.value = plane
   }
+  private movingCars = new TrafficVisibility()
   private instances = new InstanceVisibility()
   private occlusion = new Visibility()
   private frustum = new T.Frustum()
@@ -1350,10 +1356,12 @@ export class World {
     this.cullBounds(cam, true)
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
+    if (a.traffic.root.visible) this.movingCars.prepare(a.traffic.sunCasters, this.frustum, this.occlusion)
     this.gpuBegin('main')
     try {
       this.renderer.render(this.scene, cam)
     } finally {
+      this.movingCars.restore()
       this.gpuEnd()
       this.recordPass('main')
       // Instances stay packed for the next main pass; restore() runs

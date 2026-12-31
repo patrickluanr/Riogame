@@ -398,27 +398,34 @@ void main(){
   vec2 axis=vec2(.92387953,.38268343);
   float sum=0.;
   vec3 bounce=vec3(0.);
-  for(int i=0;i<AO_TAPS;i++){
-    float f=(float(i/2)+.5)/float(AO_TAPS/2);
+  float radius2=radius*radius;
+  for(int i=0;i<AO_TAPS/2;i++){
+    float f=(float(i)+.5)/float(AO_TAPS/2);
     vec2 offset=round(axis*(1.35+span*f*f));
-    vec2 q=uv+((i%2)==0?offset:-offset)*pixel;
-    if(i%2==1)axis=mat2(-.737369,.675490,-.675490,-.737369)*axis;
-    if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
-    vec3 delta=positionAt(q)-p;
-    float d2=max(dot(delta,delta),.000001);
-    float facing=max(0.,(dot(normal,delta)-.004)*inversesqrt(d2)-.095);
-    float form=facing*max(0.,1.-d2/(radius*radius));
-    sum+=form;
+    axis=mat2(-.737369,.675490,-.675490,-.737369)*axis;
+    vec2 stepUV=offset*pixel;
+    for(int side=1;side>=-1;side-=2){
+      vec2 q=uv+float(side)*stepUV;
+      if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
+      vec3 delta=positionAt(q)-p;
+      float d2=max(dot(delta,delta),.000001);
+      // Exactly zero contribution outside the kernel or behind the tangent.
+      float projected=dot(normal,delta)-.004;
+      if(d2>=radius2||projected<=0.)continue;
+      float facing=max(0.,projected*inversesqrt(d2)-.095);
+      float form=facing*(1.-d2/radius2);
+      sum+=form;
 #if AO_TAPS >= 16
-    if(form>.015){
-      // Gather approximate diffuse radiance in linear light. Reject samples
-      // hidden by an intervening foreground surface along the segment.
-      vec3 mid=p+.5*delta;
-      float clearPath=smoothstep(-.14,-.02,positionAt(projectRay(mid)).z-mid.z);
-      vec3 light=texture2D(tScene,q).rgb;
-      bounce+=light*light*form*clearPath;
-    }
+      if(form>.015){
+        // Gather approximate diffuse radiance in linear light. Reject samples
+        // hidden by an intervening foreground surface along the segment.
+        vec3 mid=p+.5*delta;
+        float clearPath=smoothstep(-.14,-.02,positionAt(projectRay(mid)).z-mid.z);
+        vec3 light=texture2D(tScene,q).rgb;
+        bounce+=light*light*form*clearPath;
+      }
 #endif
+    }
   }
   float ao=min(.37,sum*(1.36/float(AO_TAPS)))*(1.-smoothstep(26.,65.,p.z));
 #if AO_TAPS >= 16
@@ -484,6 +491,7 @@ const motionFragment = /* glsl */ `
 uniform sampler2D source;
 uniform highp sampler2D sceneDepth;
 uniform sampler2D actors;
+uniform bool hasActors;
 uniform mat4 previousFromClip;
 uniform vec2 size;
 uniform vec2 depthParams;
@@ -494,7 +502,7 @@ void main(){
   float depth=texture2D(sceneDepth,vUv).r;
   vec4 prior=previousFromClip*vec4(vUv*2.-1.,depth*2.-1.,1.);
   vec2 travel=(vUv-.5-.5*prior.xy/max(.001,prior.w))*size*exposure;
-  vec3 moving=texture2D(actors,vUv).rgb;
+  vec3 moving=hasActors?texture2D(actors,vUv).rgb:vec3(0.);
   if(moving.b>.5)travel=(moving.rg*255.-128.)*.25;
   float len=length(travel);
   vec3 center=texture2D(source,vUv).rgb;
@@ -514,7 +522,8 @@ void main(){
       vec2 uv=vUv+stride*(float(side)*t*.5);
       float other=eyeZ(texture2D(sceneDepth,uv).r);
       float matchDepth=1.-smoothstep(.04,.22,abs(other-z)/max(.1,z));
-      float same=1.-abs(texture2D(actors,uv).b-moving.b);
+      if(matchDepth<=0.)continue;
+      float same=hasActors?1.-abs(texture2D(actors,uv).b-moving.b):1.;
       float w=matchDepth*same*(1.-.52*t*t);
       vec3 c=texture2D(source,uv).rgb;
       sum+=w*c*c;
@@ -542,13 +551,15 @@ export class Shutter {
   private exposure = { value: 0 }
   private size = { value: new T.Vector2() }
   private sceneDepth: T.IUniform<T.Texture | null> = { value: null }
+  private frustum = new T.Frustum()
+  private sphere = new T.Sphere()
   private pending = false
   private valid = false
   readonly composite = new T.ShaderMaterial({
     vertexShader, fragmentShader: motionFragment, depthTest: false, depthWrite: false,
     uniforms: {
       exposure: this.exposure, size: this.size, sceneDepth: this.sceneDepth,
-      source: { value: null }, actors: { value: null },
+      source: { value: null }, actors: { value: null }, hasActors: { value: false },
       depthParams: { value: new T.Vector2() },
       previousFromClip: { value: new T.Matrix4() },
     },
@@ -577,6 +588,7 @@ export class Shutter {
     this.pending = this.valid && !camera.matrixWorld.equals(this.view)
     this.exposure.value = this.valid ? Math.min(1.25, .0105 * strength / dt) : 0
     if (this.valid) {
+      this.frustum.setFromProjectionMatrix(this.previousVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       this.previousVP.copy(this.view).invert().premultiply(this.projection)
       this.composite.uniforms.previousFromClip.value.copy(this.previousVP)
         .multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse)
@@ -594,7 +606,10 @@ export class Shutter {
       state = { pose: new T.Matrix4(), frame: -1 }
       this.history.set(key, state)
     }
-    if (this.valid) {
+    // Keep history while offscreen, but do not start a full-resolution
+    // velocity pass just because an unseen driver moved.
+    if (this.valid && !geometry.boundingSphere) geometry.computeBoundingSphere()
+    if (this.valid && this.frustum.intersectsSphere(this.sphere.copy(geometry.boundingSphere!).applyMatrix4(pose))) {
       const known = state.frame === this.sequence - 1
       if (known && !pose.equals(state.pose)) this.pending = true
       let proxy = this.proxies[this.count++]
@@ -630,14 +645,16 @@ export class Shutter {
   capture(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, source: T.WebGLRenderTarget) {
     if (!this.pending || !source.depthTexture) return false
     this.pending = false
+    this.size.value.set(source.width, source.height)
+    this.sceneDepth.value = source.depthTexture
+    const m = camera.projectionMatrix.elements
+    this.composite.uniforms.depthParams.value.set(m[10], m[14])
+    this.composite.uniforms.hasActors.value = this.count > 0
+    if (!this.count) return true
     this.velocity ??= target(source.width, source.height, 0, true)
     this.velocity.setSize(source.width, source.height)
     this.velocity.texture.minFilter = this.velocity.texture.magFilter = T.NearestFilter
-    this.size.value.set(source.width, source.height)
-    this.sceneDepth.value = source.depthTexture
     this.composite.uniforms.actors.value = this.velocity.texture
-    const m = camera.projectionMatrix.elements
-    this.composite.uniforms.depthParams.value.set(m[10], m[14])
     for (let i = this.count; i < this.proxies.length; i++) this.proxies[i].visible = false
     renderer.setRenderTarget(this.velocity)
     renderer.render(this.scene, camera)

@@ -293,7 +293,8 @@ the **processed** parcels, since clearance clipping may change ring lengths.
 ### Street frontages
 
 Run `python scripts/frontages.py ../scratch/data/rio.osm.pbf` with osmium,
-pyproj and Shapely 2. The input must match the street network extract. Keep
+pyproj and Shapely 2. Place the IPP Limites de Bairros export (ArcGIS rings in
+EPSG 31983) at `../scratch/bairros.json`. Use the street network extract. Keep
 only one to four digit addresses. Check the direction of service ways before
 projecting onto an eligible sidewalk. Construction panels follow simplified
 closed ways. Run the districts suite after regeneration to check placement.

@@ -66,6 +66,8 @@ test('sector seams respect alleys, landmark collision hulls and rooflines', () =
   assert(check(wide))
   assert(!vis.hidesBox(-255, 0, -1, -243, 295, 1))
   assert(!vis.hidesBox(-42, 0, -1, -41, 2, 1))
+  assert(vis.hidesBox(-60, 0, -1, -55, 2, 1, true))
+  assert(!vis.hidesBox(-19, 0, -1, -18, 2, 1, true))
   assert(!check({ ...wide, landmark: true }))
   assert(!check(footprint(-32, -10, -20, -0.5, 20), footprint(-32, 0.5, -20, 10, 20)))
   assert(check({ ...wide, v: [-32, -10, -20, -10, -20, 0.001, -20, 10, -32, 10] }))
@@ -379,6 +381,9 @@ test('Brazilian fleet uses the Blender dimensions, axles, profiles and parking t
     assert.deepEqual(car.wheels.map(w => w.position.z), [spec.front, spec.front, spec.rear, spec.rear])
     assert(car.wheels.every(w => w.position.y === spec.radius))
     assert(mesh.attributes.normal.array.every(Number.isFinite))
+    const original = car.group.children.reduce((n, part) => n + part.geometry.index.count, 0)
+    assert.equal(mesh.index.count, original)
+    assert(mesh.attributes.position.count < original / 3)
     mesh.computeBoundingBox()
     const bounds = mesh.boundingBox
     const hull = carBody(0, 0, 0, i, true)
