@@ -710,7 +710,54 @@ void main(){
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
   #endif
-  if(k>89.5&&k<90.5){
+  if(k>90.5&&k<91.5){
+    // Dry, flecked leaf surfaces and paired veins branching from the fold.
+    float rib=abs(st.y), fine=1.-smoothstep(2.,9.,d);
+    float fleck=texture2D(noiseTex,st*vec2(.78,.26)+tag.y*.7).b;
+    float veins=abs(fract((st.x-.089*rib)*7.)-.5);
+    float mid=1.-smoothstep(.013,.099,rib);
+    col*=.74+.37*fleck+.15*step(.0,st.y);
+    col*=1.-.37*smoothstep(.68,1.,rib)*fleck;
+    col+=vec3(.21,.148,.042)*fine*(mid+.52*(1.-smoothstep(.0,.094,veins)));
+    col*=1.-.23*weather.y;
+    roughness=.82-.34*weather.y;
+    spec=.11;
+  }else if(k>91.5&&k<92.5){
+    // Thermal receipts and foil snack sachets. Keep the print in UV space.
+    vec2 q=abs(st-.5);
+    if(tag.y<.5){
+      float line=floor(st.x*17.);
+      float ink=step(.52,fract(st.x*17.))*step(q.x,.42)*step(q.y,.22+.18*fract(line*.385));
+      if(st.x>.71&&st.x<.91)ink=step(.46,fract(st.y*26.))*step(q.y,.32);
+      col*=1.-.59*ink;
+      roughness=.86;
+    }else{
+      float foil=smoothstep(.39,.421,q.x);
+      col=mix(col,vec3(.77,.765,.697),foil)*(.89+.11*sin(116.*st.x));
+      float oval=length(q*vec2(1.45,1.));
+      col=mix(col,vec3(.989,.843,.311),1.-smoothstep(.235,.262,oval));
+      if(q.x<.19&&abs(st.y-.44-.16*st.x)<.076)col=vec3(.94,.92,.78);
+      spec=.58;roughness=.34;
+    }
+  }else if(k>92.5&&k<93.5){
+    float ax=st.x;
+    if(tag.y>.5){
+      col=mix(col,vec3(.091,.287,.533),step(.39,ax)*step(ax,.615)+step(.84,ax));
+      col*=.84+.16*sin(ax*103.);
+      if(abs(ax-.49)<.031)col=vec3(.87,.94,.93);
+      roughness=.26;spec=.76;
+    }else{
+      if(ax<.175||ax>.825)col=vec3(.737,.719,.68);
+      else if(abs(ax-.51-.159*sin(st.y*12.566))<.087)col=vec3(.96,.93,.832);
+      metalness=.73;roughness=.34;spec=.71;
+    }
+  }else if(k>93.5&&k<94.5){
+    float fold=sin(81.*st.x+tag.y+3.*sin(5.*st.y+tag.y));
+    float pleat=sin(136.*st.x+5.*st.y);
+    col*=.84+.23*fold+.11*pleat;
+    norm=normalize(norm+vec3(fold,.27*pleat,pleat)*.137);
+    spec=.48;roughness=.36;
+  }else if(k>89.5&&k<90.5){
     // Printed bus route diagrams and visitor maps. Illustrative, never
     // navigation instructions. Stagger the paper weathering per location.
     vec2 grid=st*vec2(6.,11.);

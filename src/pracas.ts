@@ -1,3 +1,4 @@
+import { fallenLeaf } from './litter'
 import type { RecordProp } from './packets'
 // Rio public space and ground-level water details, emitted in the paving worker.
 import type { Shop } from './lojas'
@@ -424,7 +425,7 @@ export function understory(
 ) {
   const seed = Math.imul(Math.round(x * 100), 73856093) ^ Math.imul(Math.round(z * 100), 19349663)
   const random = rng(seed)
-  const n = near ? 4 : 2
+  const n = near ? 6 : 3
   for (let j = 0; j < n; j++) {
     const a = random() * 6.28,
       r = 0.72 + random() * 2.52
@@ -621,18 +622,18 @@ export function inRing(ring: number[], u: number, v: number) {
 export function groundCover(b: Batch, x: number, z: number, seed: number, ground: Height,
   clear: Free, pit: boolean, blossom?: number) {
   const random = rng(seed)
-  const tones = [0x986632, 0x876c34, 0xc28c46, 0x565c25, 0x965533]
-  for (let i = 0; i < (pit ? 11 : 15); i++) {
+  for (let i = 0; i < (pit ? 18 : 22); i++) {
     const a = random() * Math.PI * 2
     const radius = pit ? 0.43 + random() * 0.82 : 0.73 + random() * 2.03
     const u = x + Math.cos(a) * radius, v = z + Math.sin(a) * radius
     const h = ground(u, v)
     if (!clear(u, v, 0.09) || h < 0.3 || Math.abs(ground(u + 0.1, v) - h) > 0.05) continue
-    const p = frame(u, h + 0.014, v, random() * Math.PI * 2)
-    if (i < (pit ? 2 : 5)) {
+    const angle = random() * Math.PI * 2
+    if (!pit && i < 5) {
+      const p = frame(u, h + 0.014, v, angle)
       for (let j = 0; j < 7; j++) {
         const lean = (random() - 0.5) * 0.32
-        const y = (0.16 + random() * 0.36) * (pit ? 0.38 : 1)
+        const y = 0.16 + random() * 0.36
         const idx = b.p.length / 3
         const color = j % 2 ? 0x739446 : 0x597434
         b.point(...p(lean * 0.4 - 0.022, -0.057, 0), 0x394526, 5)
@@ -642,9 +643,8 @@ export function groundCover(b: Batch, x: number, z: number, seed: number, ground
       }
     } else {
       const petal = blossom && i % 3 !== 0
-      const color = petal ? blossom : tones[Math.floor(random() * tones.length)]
       const r = petal ? 0.039 : 0.049 + random() * 0.047
-      b.quad(p(-r, 0, 0), p(0, 0.013, r * 0.46), p(r, 0.006, 0), p(0, 0, -r * 0.43), color, 5)
+      fallenLeaf(b, u, h + .012, v, angle, r, Math.abs(seed + i * 67), petal ? blossom : undefined)
     }
   }
 }

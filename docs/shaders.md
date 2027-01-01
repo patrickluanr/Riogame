@@ -11,6 +11,7 @@ frame/pass structure is in [architecture.md](architecture.md).
 | `src/physical.ts` | Street/props vertex+fragment (asphalt, paving, markings, signals, wet reflection, storefronts via showroom chunk). |
 | `src/showroom.ts` | `showroom` fragment chunk: ray-traced shop interior behind glass. |
 | `src/foliage.ts` | Tree canopy/trunk materials + spray cutout texture generation. |
+| `src/grass.ts` | Instanced tapered blades within 10 m and wind-driven grass sprays within 35 m. The terrain program uses a local red-channel mask and the alpha channel of the leaf texture for cuttings. |
 | `src/trees.ts` | Distant forest material (canopy tiles). |
 | `src/pedestrians.ts` | Skinned pedestrian vertex/fragment (+ blob-shadow variant). |
 | `src/environment.ts` | Lamp points and rain particle shaders (ungraded emissives). |

@@ -64,6 +64,8 @@ export class World {
     bayFrames: { value: new Float32Array(8 * maxBays) },
     fieldFrames: { value: new Float32Array(8 * maxCourts) },
     cutMap: { value: null as T.Texture | null },
+    meadow: { value: null as T.Texture | null },
+    meadowOrigin: { value: new T.Vector2() },
     braking: { value: 0 },
     autoBody: { value: new T.Vector4(0, 0, 0, 0) },
     sunDir: { value: new T.Vector3() },
@@ -952,6 +954,8 @@ export class World {
     else if (start === 'flight' || start === 'helicopter') await this.pilot.ground.enter(start)
     else if (start === 'portaria')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...portariaWalk }, portariaWalk.yaw, -.095)
+    else if (start === 'jardim')
+      await this.pilot.ground.enter('walk', { ...this.pilot.view, x: 21995.8, z: 5275.2 }, Math.PI * .5, .12)
     else if (start === 'ipanema')
       await this.pilot.ground.enter('walk', { ...this.pilot.view, ...ipanemaWalk }, ipanemaWalk.yaw)
     else if (start === 'maracana')
@@ -1356,11 +1360,13 @@ export class World {
     this.cullBounds(cam, true)
     const a = this.pilot.ground.avenue
     this.instances.prepare([a.trees, a.root], this.frustum, this.occlusion)
+    if (a.ready && a.trees.visible && a.root.visible) a.grass.prepare(cam.position, this.frustum)
     if (a.traffic.root.visible) this.movingCars.prepare(a.traffic.sunCasters, this.frustum, this.occlusion)
     this.gpuBegin('main')
     try {
       this.renderer.render(this.scene, cam)
     } finally {
+      a.grass.mesh.visible = a.grass.blades.visible = false
       this.movingCars.restore()
       this.gpuEnd()
       this.recordPass('main')

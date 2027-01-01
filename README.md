@@ -130,6 +130,8 @@ The 3D canvas renders at a fixed 1×: one scene pixel and one canvas pixel per C
 
 [Visit a residential entrance in Ipanema](http://localhost:3000/?start=portaria) to see a gated apartment building and its portaria. Apartment entrances and garage layouts are procedural. Mapped businesses take priority.
 
+[Walk in Jardim Botânico](http://localhost:3000/?start=jardim&time=10.5) to see the imperial palms, layered understory and grass at walking height. Around street trees and bins, look for dry leaves, fallen blossoms and small pieces of litter. Their positions are illustrative and stay consistent on repeated visits.
+
 [Walk along Rua Vinícius de Moraes in Ipanema](http://localhost:3000/?start=ipanema&time=17.25) to inspect the storefronts at dusk. Move sideways across the windows to see how counters and merchandise occlude the back wall. The window shader traces the view through a room sized to the opening, with distinct floor, side walls, ceiling lights and display surfaces. Generated images supply detail for the back wall and merchandise.
 
 [Start on Praça Mauá](http://localhost:3000/?start=maua) and walk around the Museu do Amanhã to the sculpture at the far end of the pier. The pause menu also has walking starts for Píer Mauá, Museu de Arte do Rio, Edifício A Noite, Yup Star Rio and Catedral Metropolitana. Their URL values are `?start=pier`, `?start=mar`, `?start=anoite`, `?start=roda` and `?start=catedral`. These landmarks have modelled exteriors. The wheel is animated scenery.

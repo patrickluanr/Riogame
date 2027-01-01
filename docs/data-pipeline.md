@@ -290,6 +290,20 @@ one shader kind, two UV bytes), then uint32 indices. The worker converts to
 the same packet layout as the other landmarks. Match survey signatures to
 the **processed** parcels, since clearance clipping may change ring lengths.
 
+### Ground cover
+
+Run `python scripts/groundcover.py ../scratch/data` after creating `surface.bin`
+with `scripts/streets.py`. Keep the source Sentinel composite `PQ.tif` beside
+it. The output under `public/data/groundcover/` is 60 gzip sheets of 8 km
+each, numbered west to east and then north to south. Each contains 4,000
+rows of 1,000 bytes, four two-metre samples per byte, low bits first.
+Codes 0 through 3 denote no planting, lawn, rough cover and woodland.
+
+The paving worker extracts a world-aligned 256 m window, rejects unsuitable
+surfaces and sends 16 KiB to the renderer. The grass renderer places roots on
+the active terrain triangles. If a sheet is unavailable, the existing terrain
+material remains visible and the next street refresh can retry the sheet.
+
 ### Street frontages
 
 Run `python scripts/frontages.py ../scratch/data/rio.osm.pbf` with osmium,
