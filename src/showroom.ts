@@ -33,6 +33,112 @@ vec3 shopDetail(float slot, vec2 q,float lod){
   return slot<15.5?textureLod(shopRooms,uv,lod).rgb:textureLod(shopSpecialists,uv,lod).rgb;
 }
 ${fixtureBox}
+// Reuse aperture packing and fixture intersections. The sign of the
+// view-plane tangent follows the reversed garage opening in casario.
+vec3 garageRoom(vec3 normal,vec3 view,vec2 uv,vec3 code,bool shop,float dist){
+  float variant=code.b;
+  vec3 size=vec3(code.rg*vec2(255./32.,255./64.),4.98+1.16*variant);
+  vec3 ray=vec3(dot(view,vec3(normal.z,0.,-normal.x)),view.y,max(.001,-dot(view,normal)));
+  vec3 inv=mix(vec3(-1.),vec3(1.),step(vec3(0.),ray))/max(abs(ray),vec3(.0001));
+  vec3 origin=vec3(uv*size.xy,0.);
+  vec3 edge=(step(vec3(0.),ray)*size-origin)*inv;
+  float t=min(edge.x,min(edge.y,edge.z));
+  vec3 hit=origin+t*ray;
+  vec2 wall=vec2(t==edge.x?hit.z:hit.x,hit.y);
+  vec2 tile=fract(wall*3.);
+  float mid=size.x*.5;
+  vec3 lamp=vec3(0.);
+  vec3 stripe=mix(vec3(.13,.216,.331),vec3(.16,.306,.242),step(.5,variant));
+  vec3 base=mix(shop?stripe:vec3(.502,.496,.415),vec3(.78,.771,.707),step(1.13,wall.y));
+  base*=.78+.22*smoothstep(0.,.047,min(tile.x,tile.y));
+  if(abs(wall.y-1.15)<.042)base=shop?vec3(.87,.25,.086):stripe;
+  if(t==edge.y){
+    vec2 q=hit.xz-vec2(mid,2.35);
+    vec3 wear=texture2D(noiseTex,hit.xz*.44).rgb;
+    base=vec3(.397,.398,.369)*(.61+.52*wear.b);
+    if(hit.y>1.){
+      if(abs(q.x)<.76&&abs(q.y)<.09)lamp=vec3(1.21,1.17,.94);
+    }else{
+      float track=abs(abs(q.x)-.73);
+      base*=.81+.19*smoothstep(.06,.17,track);
+      if(shop&&abs(abs(q.x)-1.17)<.04&&wear.g>.22)base=vec3(.796,.643,.148);
+      base*=1.-.42*smoothstep(.52,.7,wear.r+.27*wear.g-.12*length(q));
+      base*=.48+.52*smoothstep(0.,.31,min(size.z-hit.z,mid-abs(q.x)));
+    }
+  }else if(t==edge.z&&wall.y<2.04){
+    if(shop){
+      vec2 rack=fract(wall*vec2(2.,2.23));
+      float cell=shopHash(floor(wall*vec2(8.,2.23))+variant);
+      float u=abs(fract(wall.x*8.)-.5);
+      base=mix(vec3(.105,.114,.123),vec3(.597,.435,.283),step(.914,rack.y));
+      if(cell>.13&&rack.y>.065&&rack.y<.7-.2*cell&&u<.36){
+        base=mix(vec3(.77,.139,.05),vec3(.92,.78,.28),step(.53,cell));
+        if(rack.y>.2&&rack.y<.35)base=vec3(.97,.955,.91);
+        base*=1.-u;
+      }
+      // Tools mounted on a perforated board above the rolling chest.
+      if(abs(wall.x-mid)<1.1&&wall.y>.94&&wall.y<1.85){
+        float x=abs(fract((wall.x-mid)*6.)-.5);
+        float y=wall.y-1.62;
+        base=vec3(.308,.293,.244)*(.72+.28*step(.19,length(fract(wall*27.)-.5)));
+        if((x<.067&&y<0.&&y>-.24-cell*.27)||abs(length(vec2(x/6.,y))-.039)<.011)base=vec3(.91,.9,.81);
+      }
+    }else{
+      // Louvered cupboard and a garden hose on the service wall.
+      if(wall.x<size.x*.53) {
+        vec2 cell=fract(wall*vec2(2.,1.));
+        base=mix(vec3(.58,.54,.42),vec3(.86,.84,.73),step(.08,cell.x));
+        if(wall.y>1.53&&cell.x>.16&&cell.x<.9)base*=.66+.34*fract(wall.y*24.);
+        if(abs(cell.x-.85)<.025&&abs(wall.y-.95)<.087)base=vec3(.16);
+      }else{
+        vec2 q=(wall-vec2(size.x*.77,1.25))*vec2(1.16,.9);
+        if(abs(length(q)-.30)<.082)base=vec3(.146,.43,.25)*(.84+.21*sin(length(q)*147.));
+      }
+    }
+  }
+  if(dist<45.){
+    for(int i=0;i<3;i++){
+      bool post=i<2;
+      vec3 center=post?vec3(i==0?.38:size.x-.38,1.04,2.96):vec3(mid,.458,size.z-.79);
+      vec3 extent=post?vec3(.124,1.04,.128):vec3(1.08,.458,.354);
+      if(!shop){
+        if(i>0)break;
+        center=vec3(size.x-.476,.455,size.z-.48);
+        extent=vec3(.325,.455,.333);
+      }
+      vec3 n;
+      float contact=fixtureBoxHit(origin,inv,center,extent,n);
+      if(contact>=t)continue;
+      t=contact;
+      hit=origin+ray*t;
+      lamp=vec3(0.);
+      vec3 q=hit-center;
+      if(!shop){
+        base=vec3(.86,.865,.81);
+        if(n.z<-.5){
+          float radius=length(q.xy+vec2(0.,.042));
+          if(radius<.24)base=radius<.196?vec3(.097,.167,.203):vec3(.389,.415,.441);
+          if(q.y>.307&&abs(q.x-.153)<.079)base=stripe;
+        }
+      }else if(post){
+        base=stripe;
+        if(hit.y<.26||hit.y>1.92)base=vec3(.183,.195,.196);
+        if(hit.y>.31&&hit.y<.72)base=mix(vec3(.097),vec3(.899,.642,.138),step(.49,fract((q.x+hit.y)*9.)));
+        if(abs(q.x)<.044&&n.z<-.5&&hit.y>.77)base=vec3(.64);
+      }else{
+        base=vec3(.766,.154,.097);
+        if(abs(q.x)<.02||fract(hit.y*7.)<.17)base=vec3(.162);
+        if(fract(hit.y*7.)>.73&&abs(abs(q.x)-.55)<.36)base=vec3(.762);
+        if(hit.y>.863)base=vec3(.271);
+      }
+      base*=.77+.22*n.y-.14*n.z;
+    }
+  }
+  vec3 bulb=hit-vec3(mid,size.y,2.35);
+  vec3 rear=hit-vec3(mid,size.y-.1,size.z-.58);
+  float illumination=.61/(1.+.26*dot(bulb,bulb))+.39/(1.+.88*dot(rear,rear));
+  return lamp+base*(.16+illumination+.49*day*exp(-hit.z*.66));
+}
 vec4 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist){
   // Varying interpolation can shift an integral atlas index across a row boundary.
   slot=floor(slot+.5);

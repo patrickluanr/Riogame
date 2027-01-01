@@ -186,6 +186,11 @@ presence/no-stale, not duplicate-freedom — see above).
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |
 | `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
 | `canopy.ts` | Shared deterministic placement of primary and secondary trees in mapped canopy cells. |
+| `districtLife.ts` | Worker-side spatial index for district sites, frontage association, beach and market placement, bus routes and median searches. |
+| `rioForms.ts` | Shared local coordinates, swept tubes, profiled sections, smooth normals and articulated figures. |
+| `orla.ts` | Beach rally, curved surfboards, striped parasols, rescue equipment, rental bikes and folding chairs. |
+| `casario.ts` | Residential and commercial frontage kits, rooftop scenes, sidewalk cafés, produce stalls and scaffolding. |
+| `mata.ts` | Slope-aligned waterfall, granite, fallen logs, vines and understory plants. |
 | `trees.ts` | Tree forms and LOD including ficus, ipê, flamboyant and guapuruvu, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
 | `cityMap.ts` | Paused chart, touch gestures, waypoint selection and remaining distance on the rotating radar. |

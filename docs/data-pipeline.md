@@ -150,6 +150,7 @@ All `.bin` payloads are gzip streams the app inflates itself
 | `decks.bin` | Gzip JSON: bridge id → `[width, first, last, layer, samples…]`, sample = `[station, height, …]` profile for the full way. |
 | `ruas.bin` | Gzip JSON `[nodes, paths, spans, walks, posts]`. Nodes are X/Z/type. Paths hold a type, width or gauge and point pairs. A span stores the cable count and two [X, Z, tower height, ground height] tuples. Walks hold source ID, width, surface code and flat coordinates. Beach posts store a label, floor count and outline. |
 | `frontages.bin` | Gzip JSON `[addresses, drives, sites]` in projected metres. Records are `[x,z,number]`, `[x,z,nextX,nextZ]` and `[OSM way ID,flat closed XZ ring]`. |
+| `districts.bin` | Gzip JSON of OSM site anchors, sand spans and bus corridors. |
 | `parking.bin` | Gzip JSON of OSM surface lots and candidate rows. |
 | `destinations.bin` | Gzip JSON rows [name, x, z, category, bairro] for fast travel. |
 | `fixtures.bin` | Gzip JSON rows [x, z, kind] for the paving worker. |
@@ -312,6 +313,42 @@ EPSG 31983) at `../scratch/bairros.json`. Use the street network extract. Keep
 only one to four digit addresses. Check the direction of service ways before
 projecting onto an eligible sidewalk. Construction panels follow simplified
 closed ways. Run the districts suite after regeneration to check placement.
+
+### District details
+
+Run `python scripts/districts.py ../scratch/data/rio.osm.pbf` with osmium,
+pyproj and shapely from the repository root. The script uses the same extract
+and local coordinates as surface parking. Each row contains X, Z, category,
+name and one category-specific value. The current extract has the following
+candidates across the atlas, including the region around the city.
+
+- 18,943 samples along tagged busways or lanes carry segment angles in radians.
+  Overhead signs require a nearby road with matching direction and offset.
+- 2,356 sand spans carry lengths in metres. They come from 5 m slices through
+  selected southern beach polygons inset by 3 m. The worker also checks
+  ground height, slope and conflicts with courts and other fixtures.
+- 369 repair shops, 204 named malls, 84 markets, 27 waterfalls and 16 lifeguard
+  sites carry approximate radii. Nodes have radius zero. Building matches
+  use proximity, footprint size and neighborhood profile. The existing
+  facilities layer also supplies courts, bike stations and lifeguard posts.
+
+These are candidate locations. Workers reject unsuitable sites and generate
+nearby detail with stable seeds. A waterfall point anchors the model and
+the terrain grade determines its direction. Individual ledges, actors,
+stalls, façades and plantings are artistic reconstructions. The
+[neighborhood reference photos](../references/README.md) guide the
+architectural details. The worker builds the models from geometry.
+
+For comparison, these are some of the additional photographic sources.
+No external imagery is fetched during play.
+
+| Reference | Details studied |
+| --- | --- |
+| [Rua da Carioca](https://commons.wikimedia.org/wiki/File:Conjunto_da_Rua_da_Carioca_-_Rio_de_Janeiro_-_20220923161800.jpg) and [second view](https://commons.wikimedia.org/wiki/File:Conjunto_da_Rua_da_Carioca_-_Rio_de_Janeiro_-_20220923162500.jpg) | Arched openings, pale stone trim, parapets and cornices above the shopfronts |
+| [Market by Diego Baravelli](https://commons.wikimedia.org/wiki/File:Mercado_by_Diego_Baravelli.jpg) | Covered stalls and goods displayed along the aisle |
+| [Praia do Leme](https://commons.wikimedia.org/wiki/File:Praia_do_Leme_6.jpg) and [Arpoador](https://commons.wikimedia.org/wiki/File:Arpoador_RJ.jpg) | Distribution of umbrellas on the upper beach and open sand near the water |
+| [Barra shopping complex](https://commons.wikimedia.org/wiki/File:NYCC.jpg) | Broad entrances and glazing |
+| [Floresta da Tijuca](https://commons.wikimedia.org/wiki/File:Floresta_da_Tijuca_60.jpg) and [Estrada do Excelsior](https://commons.wikimedia.org/wiki/File:EstradaExcelsior.jpg) | Understory, exposed stone and plants around tree trunks |
 
 ### Surface parking
 

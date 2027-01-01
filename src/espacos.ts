@@ -1,3 +1,4 @@
+import { bikeDetails } from './orla'
 import { read } from './data'
 import { Batch, type XYZ } from './mesh'
 import { Bucket } from './surface'
@@ -269,11 +270,17 @@ export function furnishPoint(
         tube(p(center, 0.78, -0.39), p(center, 0.78, 0.39), 0.061, steel)
       }
       if (!share || random() > 0.68) continue
+      if (near) bikeDetails(b, p(center + 0.109, 0), a)
       const wheel = (v: number, t: number) =>
         p(center + 0.109, 0.335 + 0.325 * Math.cos(t), v + 0.325 * Math.sin(t))
       for (const v of [-0.515, 0.515]) {
-        for (let k = 0; k < 12; k++)
-          tube(wheel(v, (k * Math.PI) / 6), wheel(v, ((k + 1) * Math.PI) / 6), 0.056, dark)
+        for (let k = 0; k < (near ? 24 : 12); k++)
+          tube(
+            wheel(v, (k * Math.PI) / (near ? 12 : 6)),
+            wheel(v, ((k + 1) * Math.PI) / (near ? 12 : 6)),
+            0.056,
+            dark,
+          )
         if (near)
           for (let k = 0; k < 6; k++)
             tube(wheel(v, (k * Math.PI) / 6), wheel(v, (k * Math.PI) / 6 + Math.PI), 0.01, steel)

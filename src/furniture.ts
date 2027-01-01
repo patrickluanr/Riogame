@@ -89,28 +89,6 @@ export function bin(b: Batch, x: number, y: number, z: number) {
   b.bar([x, y + 0.89, z], [x, y + 0.94, z], 0.264, 0x45423a)
   b.bar([x, y + 0.93, z], [x, y + 0.95, z], 0.2, 0x151811)
 }
-export function parasol(b: Batch, x: number, y: number, z: number, shade: number) {
-  b.bar([x, y - 0.41, z], [x, y + 2.43, z], 0.034, 0xcabf98)
-  function point(i: number, r: number, h: number): XYZ {
-    return [x + Math.cos((i * Math.PI) / 6) * r, y + h, z + Math.sin((i * Math.PI) / 6) * r]
-  }
-  for (let i = 0; i < 12; i++) {
-    const color = i % 2 ? shade : 0xf5f0d5
-    b.quad(point(i, 0, 2.43), point(i, 1.22, 2.03), point(i + 1, 1.22, 2.03), point(i + 1, 0, 2.43), color)
-    b.quad(
-      point(i, 1.22, 2.03),
-      point(i, 1.22, 1.89),
-      point(i + 1, 1.22, 1.89),
-      point(i + 1, 1.22, 2.03),
-      color,
-    )
-  }
-  for (const s of [-1, 1]) {
-    b.box(x + s * 0.6, y + 0.36, z, 0.54, 0.075, 0.51, 0xf3e9d7)
-    b.box(x + s * 0.6, y + 0.65, z - 0.24, 0.54, 0.62, 0.085, 0xf3e9d7, 0, 0, -0.24)
-    for (const a of [-1, 1]) b.box(x + s * 0.6 + a * 0.216, y + 0.15, z, 0.051, 0.34, 0.48, 0xe0dcca)
-  }
-}
 export function kiosk(b: Batch, x: number, y: number, z: number, angle: number, paint: number) {
   const c = Math.cos(angle),
     s = Math.sin(angle)

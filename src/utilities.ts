@@ -431,8 +431,31 @@ export function stairways(
         }
         last = y
         const next = point(d, w - 0.09, y + 0.88)
-        if (w >= 0.72 && grade > 0.08) {
-          if (previous) b.bar(previous, next, 0.044, 0x506a77, 3, false)
+        // In a narrow beco the other side of the flight is often used for
+        // a continuous surface-mounted blue water line. Follow every step.
+        if (w < 1.21 && grade > 0.09 && Math.hypot(a - cx, c - cz) < 65) {
+          const hose = point(d, -w + 0.052, y + 0.135)
+          if (previous) {
+            b.bar(
+              [previous[0] + dz * (w * 2 - 0.142), previous[1] - 0.745, previous[2] - dx * (w * 2 - 0.142)],
+              hose,
+              0.024,
+              0x356582,
+              3,
+            )
+          }
+          if (j % 4 === 0) b.bar(point(d, -w + 0.052, y - 0.05), hose, 0.018, 0x676a69, 3)
+          b.bar(
+            point(left + 0.032, -w + 0.08, y + 0.006),
+            point(left + 0.032, w - 0.08, y + 0.006),
+            0.019,
+            0xceb68b,
+            24,
+            false,
+          )
+        }
+        if (w >= 0.61 && grade > 0.08) {
+          if (previous) b.bar(previous, next, 0.031, 0x506a77, 3)
           if (!previous || j % 5 === 0 || j === n - 1) {
             b.bar([next[0], y - 0.04, next[2]], next, 0.046, 0x596a72, 3, false)
             rails.push(next)
