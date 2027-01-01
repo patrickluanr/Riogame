@@ -478,3 +478,59 @@ test('periodic 3D cloud cells survive sun and weather LUT updates', async () => 
   assert.notDeepEqual(data.slice(0, noon.length), noon)
   assert.deepEqual(data.slice(noon.length), volume)
 })
+
+test('the rotated beach rally fits its visibility packets throughout the arc', async () => {
+  const { Batch } = await import('../src/mesh.ts')
+  const { packets } = await import('../src/packets.ts')
+  const { rally } = await import('../src/orla.ts')
+  const court = [200, 400, 1.19, 16, 8, 5, 'sand']
+  const props = new Batch()
+  assert.equal(rally(props, court, x => x), false, 'skip uneven courts')
+  assert.equal(props.p.length, 0)
+  assert.equal(rally(props, court, () => 3), true)
+  const { ranges, ix, fx } = packets(props, 4)
+  let ball = false
+  for (const { first, count, box } of ranges) {
+    for (let i = first; i < first + count; i += 3) {
+      if (fx[2 * ix[i]] !== 97) continue
+      ball = true
+      assert.ok(box[0] < 196.62 && box[3] > 203.38)
+      assert.ok(box[2] < 396.62 && box[5] > 403.38)
+      assert.ok(box[4] > 3 + 2.53 + 9.06 / 4 + 0.1)
+      break
+    }
+  }
+  assert.ok(ball)
+})
+
+test('wide Barra medians require two opposing carriageways and a clear planting strip', async () => {
+  const { Batch } = await import('../src/mesh.ts')
+  const { median } = await import('../src/districtLife.ts')
+  const { roadIndex } = await import('../src/surface.ts')
+  const road = { id: 1, width: 10, tier: 4, one: true, kind: 0 }
+  const east = { road, a: 9000, b: 8544, length: 100, dx: 1, dz: 0, walkSpan: [2, 2] }
+  const west = { ...east, road: { ...road, id: 2 }, a: 9100, b: 8512, dx: -1 }
+  const b = new Batch()
+  const plant = (other, clear) => median(b, east, 50, roadIndex([east, other]), () => clear, () => 4, 5)
+  assert.equal(plant({ ...west, dx: 1, a: east.a }, true), false)
+  assert.equal(plant({ ...west, b: east.b - 15 }, true), false)
+  assert.equal(plant(west, false), false)
+  assert.equal(b.ix.length, 0)
+  assert.equal(plant(west, true), true)
+  assert.ok(b.ix.length)
+  assert.ok(b.p.every((v, i) => i % 3 !== 2 || (v > west.b + 7 && v < east.b - 7)))
+})
+
+test('garage apertures preserve measured dimensions and distinguish workshops', async () => {
+  const { Batch } = await import('../src/mesh.ts')
+  const { Studio } = await import('../src/rioForms.ts')
+  const { garage } = await import('../src/casario.ts')
+  for (const shop of [false, true]) {
+    const b = new Batch()
+    garage(new Studio(b, [15635, 8, 60], 0.74), 4.71, 2.53, shop)
+    assert.deepEqual(b.fx.slice(0, 2), [106, Number(shop)])
+    assert.ok(Math.abs(b.rgb[0] / 32 - 4.71) <= 1 / 64)
+    assert.ok(Math.abs(b.rgb[1] / 64 - 2.505) <= 1 / 128)
+    assert.ok(b.p.every(Number.isFinite))
+  }
+})

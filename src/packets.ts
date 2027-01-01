@@ -65,6 +65,31 @@ export function packets(source: Batch | Geometry, span: number, parts: PropPart[
         px = p[k],
         py = p[k + 1],
         pz = p[k + 2]
+      // Broad phase must include the whole animated beach rally arc.
+      const kind = g.fx[2 * ix[j]]
+      if (kind === 97) {
+        box[0] = Math.min(box[0], px - 3.5)
+        box[2] = Math.min(box[2], pz - 3.5)
+        box[3] = Math.max(box[3], px + 3.5)
+        box[4] = Math.max(box[4], py + 2.3)
+        box[5] = Math.max(box[5], pz + 3.5)
+      } else if (kind >= 101 && kind <= 104) {
+        box[0] = Math.min(box[0], px - 0.9)
+        box[1] = Math.min(box[1], py - 1.2)
+        box[2] = Math.min(box[2], pz - 0.9)
+        box[3] = Math.max(box[3], px + 0.9)
+        box[4] = Math.max(box[4], py + 0.53)
+        box[5] = Math.max(box[5], pz + 0.9)
+      } else if (kind === 108) {
+        box[0] = Math.min(box[0], px - 0.5)
+        box[2] = Math.min(box[2], pz - 0.5)
+        box[3] = Math.max(box[3], px + 0.5)
+        box[4] = Math.max(box[4], py + 0.46)
+        box[5] = Math.max(box[5], pz + 0.5)
+      } else if (kind === 96) {
+        box[1] = Math.min(box[1], py - 0.16)
+        box[4] = Math.max(box[4], py + 0.44)
+      }
       if (px < box[0]) box[0] = px
       if (py < box[1]) box[1] = py
       if (pz < box[2]) box[2] = pz

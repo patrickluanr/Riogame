@@ -1,5 +1,5 @@
 import { cityMap } from './cityMap'
-import { entries } from './landmarkSites'
+import { districtWalks, entries } from './landmarkSites'
 import { ipanemaWalk } from './showroom'
 import type { Facility } from './espacos'
 import { pitch } from './maracana'
@@ -177,7 +177,7 @@ export function interfaceFor(w: World) {
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
     ...entries.map(([, name, x, z, yaw, pitch]): Spot => [name, x, z, yaw, pitch]),
     ['Maracanã · On the pitch', pitch.x, pitch.z, pitch.angle + Math.PI * 0.5],
-    ['Ipanema · Beach volleyball', 23888.2, 7180.98, 1.71],
+    ...districtWalks.map(([, name, x, z, yaw, pitch]): Spot => [name, x, z, yaw, pitch]),
     ['Rocinha · Rua Dioneia', 19502, 7208],
     ['Cidade de Deus · Rua Noé', 7944, 2810],
     ['Bangu · Avenida de Santa Cruz', -2432, -5386],

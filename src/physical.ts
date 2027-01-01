@@ -43,6 +43,43 @@ void main(){
   #ifdef PAVEMENT
   stopAhead=stopDistances*.01;
   #elif !defined(FLEET) && !defined(COUPE)
+  if(fx.x>=95.&&fx.x<=97.){
+    // Smooth normals live in UV for swept props and characters.
+    vec3 n=vec3(uv,1.-abs(uv.x)-abs(uv.y));
+    n.xy+=mix(vec2(1.),vec2(-1.),step(vec2(0.),n.xy))*max(0.,-n.z);
+    N=normalize(n);
+    float beat=mod(clock/1.36,4.);
+    if(fx.x==96.){
+      float dt=abs(mod(beat-floor(fx.y)+2.,4.)-2.);
+      float jump=max(0.,1.-dt*dt*24.);
+      float bend=sin(3.14159*min(1.,dt*3.1));
+      world.y+=.43*jump-.162*bend*fract(fx.y);
+    }
+    if(fx.x==97.){
+      float t=fract(beat);
+      float u=(1.-2.*abs(mod(beat,2.)-1.))*3.15;
+      float v=(clamp(beat-1.,0.,1.)-max(0.,beat-3.))*2.46-1.23;
+      world.xz+=mat2(cos(fx.y),sin(fx.y),sin(fx.y),-cos(fx.y))*vec2(u,v);
+      world.y+=9.06*t*(1.-t);
+    }
+  }
+  if(fx.x>=101.&&fx.x<=104.){
+    // Articulate both arms around the shoulder line. Lower into a ready
+    // pose while a teammate plays, drive up into the ball at contact.
+    float beat=mod(clock/1.36,4.);
+    float dt=abs(mod(beat-(fx.x-101.)+2.,4.)-2.);
+    float angle=smoothstep(.035,.56,dt)*(1.56+.23*sin(clock*3.1+fx.x*1.81));
+    float bend=sin(3.14159*min(1.,dt*3.1));
+    float delta=sin(angle)*uv.x+(cos(angle)-1.)*uv.y;
+    world.xz+=delta*vec2(sin(fx.y),-cos(fx.y));
+    world.y+=(cos(angle)-1.)*uv.x-sin(angle)*uv.y
+             +.43*max(0.,1.-dt*dt*24.)-.115*bend;
+  }
+  if(fx.x==108.){
+    float t=fract(clock*(2.22+fx.y)+fx.y);
+    world.xz+=uv*t;
+    world.y+=t*(1.-t)*(1.12+.7*fx.y);
+  }
   // Keep pegs on the line while hems catch the sea breeze.
   if(fx.x==66.){
     float gust=sin(clock*1.91+position.x*.52+position.z*.43);
@@ -711,7 +748,60 @@ void main(){
     col=mix(col,vec3(.123,.144,.136),aperture*(1.-.29*q.y));
   }else
   #endif
-  if(k>90.5&&k<91.5){
+  if(k>94.5&&k<97.5){
+    norm=normalize(N);
+    if(dot(norm,cameraPosition-P)<0.)norm=-norm;
+    spec=.18;
+    roughness=.53;
+    if(k>96.5){
+      float spin=atan(norm.x,norm.z+.00001)+clock*4.1+.62*sin(3.*norm.y);
+      col=mix(paint,vec3(.049,.215,.58),smoothstep(.09,.13,cos(3.*spin)));
+      col=mix(col,vec3(.95,.968,.93),smoothstep(.72,.78,cos(3.*spin)));
+    }
+  }else if(k>97.5&&k<98.5){
+    // Falling water, vertically stretched spray and aerated plunge.
+    float stream=texture2D(noiseTex,vec2(st.x*1.3,st.y*.118-clock*.41)).g;
+    float froth=texture2D(noiseTex,st*.75-vec2(0.,clock*1.23)).r;
+    float impact=smoothstep(.79,.92,tag.y)+.42*exp(-abs(tag.y-.47)*18.);
+    float streak=texture2D(noiseTex,vec2(st.x*2.3,st.y*.17-clock*.63)).b;
+    float aeration=texture2D(noiseTex,vec2(st.x*1.9,st.y*.59-clock*.95)).g;
+    float flecks=texture2D(noiseTex,vec2(st.x*4.1,st.y*1.5-clock*2.32)).b;
+    if(.55*stream+.33*streak+.21*froth<.37-.14*impact || flecks+.5*aeration<.32)discard;
+    col=mix(vec3(.139,.31,.32),vec3(.927,.958,.974),smoothstep(.17,.87,.47*stream+.35*froth+.48*streak+.33*impact));
+    col*=.68+.39*aeration+.19*flecks;
+    spec=.69;roughness=.22;enamel=.22;
+  }else if(k>107.5&&k<108.5){
+    col=paint;emit=.18;spec=.5;roughness=.16;
+  }else if(k>98.5&&k<99.5){
+    vec2 uv=P.xz*.65+P.y*vec2(.46,.25);
+    vec3 grain=texture2D(noiseTex,uv).rgb;
+    float moss=smoothstep(.24,.83,norm.y*.47+grain.r-.18*grain.g);
+    col=mix(paint,vec3(.196,.301,.084),moss)*(.48+.52*grain.g+.23*grain.b);
+    mapping=vec4(uv*.73,PAVER,.78);
+    roughness=.54-.3*weather.y;
+  }else if(k>99.5&&k<100.5){
+    float selvedge=smoothstep(.463,.5,abs(st.x-.5));
+    col*=.91+.09*sin(st.y*3.14)-.18*selvedge;
+    col+=.12*max(0.,-dot(norm,sunDir))*paint*day;
+  }else if(k>104.5&&k<105.5){
+    vec2 cell=fract(st*vec2(23.,17.));
+    if(max(cell.x,cell.y)<.79)discard;
+    col*=.73+.14*sin(st.x*21.+st.y*6.);
+  }else if(k>105.5&&k<106.5){
+    vec3 interior=garageRoom(norm,normalize(P-cameraPosition),st,paint,tag.y>.5,d);
+    gl_FragColor=vec4(aerial(interior),1.);
+    return;
+  }else if(k>106.5&&k<107.5){
+    vec2 p=abs(st-.5);
+    col=vec3(.036,.284,.494);
+    if(p.x>.464||p.y>.454)col=vec3(.94);
+    vec2 q=abs(st-vec2(.5,.525));
+    if(length(max(q-vec2(.169,.199),0.))<.102)col=vec3(.95);
+    if(q.x<.221&&st.y>.48&&st.y<.717)col=vec3(.047,.204,.337);
+    if(abs(q.x-.173)<.044&&st.y>.108&&st.y<.272)col=vec3(.94);
+    if(length(vec2(q.x-.179,st.y-.344))<.042)col=vec3(.065,.242,.349);
+    emit=.19;
+  }else if(k>90.5&&k<91.5){
     // Dry, flecked leaf surfaces and paired veins branching from the fold.
     float rib=abs(st.y), fine=1.-smoothstep(2.,9.,d);
     float fleck=texture2D(noiseTex,st*vec2(.78,.26)+tag.y*.7).b;
@@ -1140,7 +1230,7 @@ void main(){
     gl_FragColor=vec4(aerial(interior.rgb),1.-interior.a);
     return;
   }else if(k>37.5&&k<38.5){
-    vec2 tile=fract(vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y)*5.);
+    vec2 tile=fract(st*5.);
     vec2 p=abs(tile-.5);
     float pattern=1.-smoothstep(.045,.07,abs(length(.5-p)-.41));
     col=mix(paint*.95,paint*vec3(.19,.42,.62),pattern);

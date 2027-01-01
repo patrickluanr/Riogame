@@ -175,3 +175,36 @@ test('new walks look up at the buildings and the Glória steps follow the hillsi
   }
   assert(last > 33)
 })
+
+test('district starts are walkable and their local detail survives the paving worker', async () => {
+  const { districtWalks } = await import('../src/landmarkSites.ts')
+  const expected = {
+    volley: [96, 97, 100, 101, 102, 103, 104],
+    feira: [95, 100, 105],
+    primatas: [98, 99, 108],
+    cafe: [95],
+    barra: [95, 107],
+    beco: [95],
+    oficina: [95, 106],
+  }
+  assert.deepEqual(districtWalks.map(([slug]) => slug).sort(), Object.keys(expected).sort())
+  for (const [slug, , x, z] of districtWalks) {
+    const map = await stream(x, z)
+    const hit = map.locate(x, z, false)
+    assert.ok(hit.ground > 0.5 && !map.blocked(x, z, 0.43), slug + ' blocked or underwater')
+    assert.ok(!(hit.nearest?.road.tier >= 0 && hit.off < 0 && !hit.nearest.road.kind), slug + ' in traffic')
+    const found = new Set()
+    for (const { p, uv, fx, ix } of [tile.scene.props, tile.scene.facades]) {
+      assert.equal(p.length * 2, fx.length * 3)
+      assert.equal(uv.length, fx.length)
+      assert.ok(p.every(Number.isFinite) && uv.every(Number.isFinite) && fx.every(Number.isFinite), slug)
+      assert.ok(ix.every(i => i < p.length / 3), slug)
+      for (let i = 0; i < ix.length; i += 3) found.add(fx[ix[i] * 2])
+    }
+    if (slug === 'feira') {
+      const { fx, uv } = tile.scene.facades
+      assert.ok(uv.some((v, i) => i % 2 === 0 && fx[i] === 38 && v > 1), 'missing metric tile coordinates')
+    }
+    for (const id of expected[slug]) assert.ok(found.has(id), slug + ' missing material ' + id)
+  }
+})

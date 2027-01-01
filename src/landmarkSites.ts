@@ -746,3 +746,14 @@ export function pierWalk(): import('./surface').Strip[] {
     return strip
   })
 }
+
+// Walking viewpoints beside the procedural details, separate from landmarks.
+export const districtWalks = [
+  ['volley', 'Ipanema · Vôlei de praia', 23889.4, 7189.66, 0.351, 0.018],
+  ['feira', 'Centro · Feira livre', 25785.74, -773.293, -1.128, 0.106],
+  ['primatas', 'Tijuca · Cachoeira dos Primatas', 21669.93, 4013.52, -0.38, -0.16],
+  ['cafe', 'Ipanema · Esplanada', 24073.994, 6914.568, -3.076, 0.057],
+  ['barra', 'Barra · Comércio', 9029.019, 8550.519, 2.356, -0.21],
+  ['beco', 'Rocinha · Fachadas', 19509.49, 7214.858, -0.121, -0.14],
+  ['oficina', 'Bangu · Garagens', -2443.44, -5332.4, 0, 0.006],
+] as const

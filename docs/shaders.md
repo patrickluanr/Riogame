@@ -205,6 +205,21 @@ Facade UVs are in metres; building positions are decimetres scaled ×0.1 by
 the mesh transform. Flat normals are derived in fragment shaders for
 buildings (`dFdx/dFdy`) — do not add a normal attribute there.
 
+### Neighborhood models
+
+The shared street shader reads the following `fx.x` values on worker geometry.
+
+| Kind | Meaning |
+| --- | --- |
+| 95–97 | Octahedral world normals in UV. Kind 96 uses the integer part of the tag for rally contact order and the fraction for crouch weight. Kind 97 uses the court angle for the ball trajectory. |
+| 98–100 | Stream ribbons with arc fraction in the tag, mossy granite with world-space grain, and stitched fabric. |
+| 101–104 | Four staggered shoulder rotations synchronized with the jumps. UV holds vertical and forward offsets from the shoulder, the tag gives heading. |
+| 105–107 | Perforated scaffold mesh, a ray-cast garage with dimensions and finish in RGB and a workshop flag in the tag, and bus pictograms. |
+| 108 | Spray droplets with lateral velocity in UV and a per-droplet phase. |
+
+The vertex shader animates the rally and spray from the shared clock.
+`src/packets.ts` expands the corresponding packet bounds for the full motion.
+
 ### Window depth
 
 The facade shader groups adjacent ground-floor bays in pairs before hashing the

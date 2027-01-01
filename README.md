@@ -128,6 +128,16 @@ Try [a sunset drive after rain](http://localhost:3000/?weather=clearing&time=17.
 The 3D canvas renders at a fixed 1×: one scene pixel and one canvas pixel per CSS pixel, regardless of device pixel ratio, touch input, window size or frame cadence. There is no dynamic scaling and no megapixel cap. The HUD is DOM at CSS resolution. For A/B comparisons only, `?resolution=<0.5–2>` (alias `?ratio=`, with `?resolution=` winning if both are present) pins render and canvas to that same ratio; `?resolution=full` means 2×, and an invalid or out-of-range value falls back to 1×.
 
 
+The pause menu includes seven walks for seeing neighborhood details up close.
+Try [beach volleyball in Ipanema](http://localhost:3000/?start=volley&time=10.5),
+[Centro market stalls](http://localhost:3000/?start=feira),
+[Cachoeira dos Primatas](http://localhost:3000/?start=primatas&time=10.5),
+[sidewalk cafés](http://localhost:3000/?start=cafe),
+[Barra shopping entrances](http://localhost:3000/?start=barra),
+[Rocinha homes](http://localhost:3000/?start=beco) and
+[Bangu garages](http://localhost:3000/?start=oficina).
+The rally is an animated scene. The workshop interiors use parallax at the entrance and remain closed to players.
+
 [Visit a residential entrance in Ipanema](http://localhost:3000/?start=portaria) to see a gated apartment building and its portaria. Apartment entrances and garage layouts are procedural. Mapped businesses take priority.
 
 [Walk in Jardim Botânico](http://localhost:3000/?start=jardim&time=10.5) to see the imperial palms, layered understory and grass at walking height. Around street trees and bins, look for dry leaves, fallen blossoms and small pieces of litter. Their positions are illustrative and stay consistent on repeated visits.

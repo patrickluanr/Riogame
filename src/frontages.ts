@@ -291,7 +291,8 @@ export function frontage(
 // Model the enclosure within the checked facade projection. The measured
 // building line remains the collision boundary. All widths are in metres.
 export function portaria(box: Box, panel: Panel, screen: Panel, width: number, door: number,
-  height: number, profile: number, seed: number, near: boolean, address?: number) {
+  height: number, profile: number, seed: number, near: boolean, address?: number,
+  plant?: (u: number, y: number, seed: number) => void) {
   const modern = profile === 4 || profile === 15
   const classic = profile === 14 || profile === 3
   const frame = (modern ? [0x383739, 0x494744, 0x927054, 0x303c41]
@@ -386,11 +387,15 @@ export function portaria(box: Box, panel: Panel, screen: Panel, width: number, d
     const x = mid + (j - count / 2) * run / count
     box(x, .294, door + (h + base) / 2, .063, h - base, .086, frame, 3)
     if (near && run > 1.2) {
-      for (let k = 0; k < 5; k++) {
+      if (plant) {
+        const n = Math.ceil(run / count / .46)
+        for (let k = 0; k < n; k++) plant(x + (k + .5) * run / count / n, door + base, seed + j * 7 + k)
+      } else for (let k = 0; k < 5; k++) {
         const rise = .22 + .085 * ((j * 3 + k + seed) % 5)
         box(x + (k + .5) * run / count / 5, .18, door + base + rise / 2,
           run / count * .206, rise, .107, [0x375431, 0x627744, 0x4d6738][(seed + k) % 3], 5)
       }
     }
   }
+  return { center, entry, drive, garageCenter: side * (end - drive * 0.5) }
 }

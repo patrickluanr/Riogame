@@ -1,5 +1,5 @@
 import { maxBays } from './streetMask'
-import { entries, underMuseum } from './landmarkSites'
+import { districtWalks, entries, underMuseum } from './landmarkSites'
 import { prepareLandmarks, waterfront } from './landmarkRenderer'
 import { CapturePlan, Mirror, Shadow, Wet } from './captures'
 import { displayScale, RenderResolution } from './resolution'
@@ -944,7 +944,7 @@ export class World {
     const models = prepareLandmarks()
     await this.city.init()
     const start = new URLSearchParams(location.search).get('start')
-    const site = entries.find(([slug]) => start === slug)
+    const site = [...entries, ...districtWalks].find(([slug]) => start === slug)
     if (site)
       await this.pilot.ground.enter('walk', { ...this.pilot.view, x: site[2], z: site[3] }, site[4], site[5])
     else if (start === 'boat' || start === 'atlantic' || start === 'lagoon') {
