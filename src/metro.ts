@@ -6,7 +6,7 @@ export type Access = (typeof stations)[number]['access'][number]
 export const nameOf = (id: number) => stations[id].name
 export const surface = (id: number) => id >= 25
 export const modern = (id: number) => id >= 19 && id <= 24
-export const lineColor = ['#f58220', '#079457', '#f58220', '#f58220', '#f3b522']
+export const lineColor = ['#1582b5', '#f58220', '#079457', '#1582b5', '#f3b522']
 export const lineAt = (service: number, station: number, side: number) =>
   service === 1 ? 2 : station > 19 || (station === 19 && side > 0) ? 4 : 1
 export function terminal(service: number, side: number) {
