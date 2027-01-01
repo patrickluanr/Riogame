@@ -136,6 +136,9 @@ presence/no-stale, not duplicate-freedom — see above).
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `helicopter.ts` | Batched helicopter airframe and independently animated rotors. |
 | `flight.ts` | Helicopter hover, vertical landing and cyclic controls, Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |
+| `grass.ts` | Instanced turf and wind shader. Samples the rendered ground mesh on each terrain change and packs a visible subset for the main camera. |
+| `groundcover.ts` | Decodes mapped vegetation in the pavement worker, excludes obstructions and places understory. |
+| `litter.ts` | Seeds dry leaf drifts and grade-aligned loose objects from kerbs and bin locations. |
 | `foliage.ts` | Procedural leaf-spray cutout texture and tree materials (canopy/trunk/shadow variants). |
 | `fsr.ts` | Retained MSAA scene target + present pipeline. FSR 1 EASU/RCAS code remains, but display scaling keeps render/output equal, so present is a 1:1 blit (or the post-FX chain when active) and the EASU target is freed/not retained. |
 | `frontages.ts` | OSM address and site index, driveway cuts, work fences and neighborhood-specific facade geometry. |

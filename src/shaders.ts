@@ -721,6 +721,8 @@ uniform sampler2D atlas;
 uniform sampler2D cliffMap;
 uniform sampler2D sand;
 uniform sampler2D grass;
+uniform sampler2D meadow;
+uniform vec2 meadowOrigin;
 uniform sampler2D paving;
 uniform sampler2D cutMap;
 uniform vec3 cut;
@@ -895,6 +897,16 @@ void main(){
   green=clamp(green+mottling*green*(1.-green),0.,1.);
   beach=clamp(beach+mottling*beach*(1.-beach),0.,1.);
   rock=clamp(rock+(stone.g-.5)*rock*(1.-rock),0.,1.);
+  float turf=0.;
+  if(cut.z>0.&&camDist<58.&&isOuter<.5){
+    vec2 plot=(P.xz-meadowOrigin+1.)/256.;
+    if(all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))){
+      float coverValue=texture2D(meadow,plot).r;
+      turf=smoothstep(.035,.305,coverValue)*(1.-smoothstep(38.,58.,camDist));
+      green=mix(green,1.,turf);
+      beach*=1.-turf;
+    }
+  }
   float nearFade=1.-smoothstep(120.,6200.,camDist);
   if(nearFade>0.){
     if(rock>.001){
@@ -908,6 +920,15 @@ void main(){
       vec3 floorColor=green<.001?texture2D(paving,tex).rgb*.9
         :green>.999?texture2D(grass,tex*.58).rgb*vec3(.82,.98,.72)
         :mix(texture2D(paving,tex).rgb*.9,texture2D(grass,tex*.58).rgb*vec3(.82,.98,.72),green);
+      if(turf>.001){
+        // Interleaved patches of growth and exposed, drier thatch.
+        vec3 patchColor=texture2D(grass,mat2(.68,-.71,.71,.68)*tex*1.37).rgb;
+        vec3 castTint=mix(vec3(.86,1.09,.64),vec3(1.04,.91,.67),smoothstep(.39,.71,micro.r));
+        float fibres=texture2D(leaves,P.xz*.437).a;
+        vec3 thatch=mix(floorColor,patchColor*castTint,.44)*(.84+.31*micro.b);
+        thatch*=vec3(.85,1.02,.84)*(.67+.72*fibres);
+        floorColor=mix(floorColor,thatch,turf);
+      }
       floorColor*=1.-weather.y*(.24-.11*micro.g);
       if(beach>.001){
       vec3 beachSand=texture2D(sand,tex).rgb;
@@ -1826,6 +1847,20 @@ export function leafMap() {
       const d = Math.hypot(x, z, 2.5)
       data.set([128 + (x * 127) / d, 128 + (z * 127) / d, Math.min(255, heights[idx] * 10), 255], idx * 4)
     }
+  // A seamless mat of short, overlapping cuttings in the unused alpha
+  // channel. No extra sampler for the terrain material on 16-unit GPUs.
+  for (let i = 3; i < data.length; i += 4) data[i] = 62
+  for (let blade = 0; blade < 27000; blade++) {
+    const x = random() * w, z = random() * w, angle = random() * 6.283
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    const length = 4 + random() * 19, brightness = 84 + random() * 164
+    for (let j = 0; j < length; j++) {
+      const turn = j * j * .013
+      const u = (Math.floor(x + dx * j - dz * turn) & 511)
+      const v = (Math.floor(z + dz * j + dx * turn) & 511)
+      data[(v * w + u) * 4 + 3] = brightness * (.61 + .39 * j / length)
+    }
+  }
   const tex = new T.DataTexture(data, w, w)
   tex.magFilter = T.LinearFilter
   tex.minFilter = T.LinearMipmapLinearFilter

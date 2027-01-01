@@ -1,3 +1,5 @@
+import { streetLitter } from './litter'
+import { loadCover, plantCover } from './groundcover'
 import { caption, type Caption, loadFrontages, type Frontages, worksFences, frontage, portaria } from './frontages'
 import { type Lot, type Bay, maxBays } from './streetMask'
 import {
@@ -261,7 +263,16 @@ export class Streetscape extends StreetMap {
           const gen = rng(Math.imul(cell.id + 8, 628937) ^ Math.imul(k, 8157817))
           const a = cell.x + i * 10 + 1 + gen() * 8,
             b = cell.z + j * 10 + 1 + gen() * 8
-          if ((a - x) ** 2 + (b - z) ** 2 < 166 ** 2) points.push([a, b, 0.79 + gen() * 0.62])
+          const size = .79 + gen() * .62
+          if ((a - x) ** 2 + (b - z) ** 2 < 166 ** 2) points.push([a, b, size])
+          // A lower second crown only in continuous, satellite-detected canopy.
+          if (i > 0 && i < 199 && j > 0 && j < 199 && pixels[k-1] && pixels[k+1] &&
+              pixels[k-200] && pixels[k+200] && gen() < .56) {
+            const u = cell.x + i * 10 + 10 - (a - cell.x - i * 10)
+            const v = cell.z + j * 10 + 10 - (b - cell.z - j * 10)
+            if ((u-a)**2 + (v-b)**2 > 18 && (u-x)**2 + (v-z)**2 < 166**2)
+              points.push([u, v, .59 + gen() * .28])
+          }
         }
       }
     }
@@ -282,8 +293,9 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, buildings, shops, spaces, survey, pracas, parking, frontages, furniture] = await Promise.all([
+    const [canopy, cover, buildings, shops, spaces, survey, pracas, parking, frontages, furniture] = await Promise.all([
       this.canopy(x, z),
+      loadCover(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
       // Singleton catalogues: retryable() reset-on-reject with a 10 s
       // negative-cache cooldown (no session-long disable, no storm).
@@ -296,7 +308,7 @@ export class Streetscape extends StreetMap {
       this.outdoorFixtures().catch(() => undefined),
     ])
     return {
-      canopy,
+      canopy, cover,
       lots: parking?.near(x, z) ?? [],
       furniture: furniture?.near(x, z) ?? [],
       frontages,
@@ -320,7 +332,7 @@ export class Streetscape extends StreetMap {
     items: Fixture[],
     g: Grade,
     geo: Pick<ReturnType<typeof import('./paving').pave>, 'crossings' | 'markStop'>,
-    { canopy, obstacles, shops, spaces, survey, pracas, lots, frontages, furniture = [] }: Awaited<ReturnType<Streetscape['prepare']>>,
+    { canopy, cover, obstacles, shops, spaces, survey, pracas, lots, frontages, furniture = [] }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
     this.fields = new Bucket<Court>()
     this.tracks = new RightsOfWay()
@@ -477,7 +489,7 @@ export class Streetscape extends StreetMap {
           props.bar([a, h - 0.048, b], [a, h + 0.01, b], radius + .056, 0xb3aaa0, 15)
         }
         const seed = Math.imul(Math.round(a * 10), 7837) ^ Math.imul(Math.round(b * 10), 743)
-        if (!palm && (a - x) ** 2 + (b - z) ** 2 < 46 ** 2) {
+        if (!palm && (a - x) ** 2 + (b - z) ** 2 < 84 ** 2) {
           const flower = species === 15 ? 0xd95527 : species === 16 ? 0xd890be : species === 4 ? 0xe9b731 : undefined
           groundCover(props, a, b, seed,
             (u, v) => this.locate(u, v, false).ground, (u, v, r) => this.free(u, v, r), true, flower)
@@ -958,7 +970,7 @@ export class Streetscape extends StreetMap {
             })
           }
         })
-        furnish(beach ? 14.2 : 20, 3.25, (d, i) => {
+        furnish(beach ? 11.8 : 14.75, 3.25, (d, i) => {
           const side = beach || i % 2 === 0 ? 1 : -1
           const width = walkWidth(s, side)
           if (!width) return
@@ -1218,7 +1230,8 @@ export class Streetscape extends StreetMap {
       const d2 = (px - x) ** 2 + (pz - z) ** 2
       if (d2 < 43 ** 2)
         groundCover(props, px, pz, Math.round(px * 8001 + pz * 781), ground, clearPlaza, false)
-      if (d2 < 68 ** 2) understory(props, px, h, pz, ground, clearLand, d2 < 36 ** 2)
+      if (d2 < 86 ** 2) understory(props, px, h, pz, ground,
+        (u, v, r) => !inParking(u, v) && clearLand(u, v, r), d2 < 52 ** 2)
     }
     const windows: XYZ[] = []
     this.addFacades(balconies, x, z, shops, names, windows, posts, frontages, (px, pz, a, seed, market) => {
@@ -1236,7 +1249,11 @@ export class Streetscape extends StreetMap {
       shopTerrace(props, px, base.ground, pz, a, seed, market, record, solid)
     })
 
+    streetLitter(props, segments, propParts, x, z, (u, v) => this.locate(u, v, false).ground,
+      (u, v, r) => !this.blocked(u, v, r) && !inParking(u, v) && (!dry || dry(u, v)), crossing)
+    plantCover(cover, props, this.index, ground, (u, v, r) => !inParking(u, v) && clearLand(u, v, r))
     return {
+      cover,
       trees,
       lots,
       bays,

@@ -8,6 +8,7 @@ import type { City } from './city'
 import { attach, type XYZ } from './mesh'
 import { Roads } from './roads'
 import { Parking } from './vehicle'
+import { Grass } from './grass'
 import { Nursery } from './trees'
 import { yieldFrame } from './data'
 import { physical, writeSigns, writeShops } from './physical'
@@ -19,6 +20,7 @@ export class Avenue extends StreetMap {
   terrain(x: number, z: number) {
     return this.city.ground(x, z)
   }
+  grass: Grass
   root = new T.Group()
   trees = new T.Group()
   cityDetail = new T.Group()
@@ -140,6 +142,8 @@ export class Avenue extends StreetMap {
     this.material = physical(city.shared)
     this.pavement = physical(city.shared, true)
     this.nursery = new Nursery(this.material)
+    this.grass = new Grass(city)
+    city.root.add(this.grass.mesh, this.grass.blades)
     this.parking = new Parking(this.material)
     this.traffic = new Traffic(this, this.parking)
     this.city.root.add(this.root, this.cityDetail, this.trees)
@@ -611,6 +615,7 @@ export class Avenue extends StreetMap {
       this.city.shared.cutMap.value = cutTex
       this.city.shared.cut.value.set(x, z, 798)
       this.bind(segments, g, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
+      this.grass.bind(scene.cover)
       this.courts = scene.courts
       this.amenities = scene.amenities
       this.propMesh = propIndex && { packet: scene.props, parts: scene.propParts, index: propIndex }

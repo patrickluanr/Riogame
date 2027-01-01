@@ -716,7 +716,11 @@ export class Forest {
         const x = c.x + col * 10 + 1 + r() * 8,
           z = c.z + row * 10 + 1 + r() * 8
         const height = r()
-        if (r() < 0.34) continue
+        // Fill gaps inside continuous Sentinel cover. Retain sparse
+        // silhouettes at forest edges and on isolated garden parcels.
+        const interior = col > 0 && row > 0 && col < 199 && row < 199 &&
+          bits[i - 1] && bits[i + 1] && bits[i - 200] && bits[i + 200]
+        if (r() < (interior ? .14 : .34)) continue
         const y = this.city.ground(x, z)
         if (y < 0.6) continue
         const h = 2.8 + height * 3.6
