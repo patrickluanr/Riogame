@@ -116,3 +116,7 @@ road tiles via BBBike and OpenFreeMap, © OpenStreetMap contributors under
 the [ODbL](https://www.openstreetmap.org/copyright). District labels in
 `public/data/bairros.json` use IPP Limites de Bairros. The routes are for
 gameplay and omit live closures and turn restrictions.
+
+## MetrôRio
+
+`src/metroNetwork.ts` derives from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via the BBBike Rio extract, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). It includes relations 285322, 6432700 and 285324, rail geometry, stations and access nodes. Eleven estimated access points are marked `inferred`. The track-relative building envelopes in `public/data/metroScenery.bin` use these alignments and the Prefeitura / IPP building data credited above. See [MetrôRio data notes](docs/data-pipeline.md#metrôrio) for derivation and limits.

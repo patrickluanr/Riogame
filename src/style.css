@@ -1220,3 +1220,39 @@ details[open] summary {
 #atlas .atlasBar button {padding:0 10px}
 #atlas .atlasBar button:last-child {background:#ffca37;color:#131414}
 @media (max-height:345px){.atlasTools{grid-template-columns:1fr 1fr}}
+
+/* Rail mode keeps the walking stick and the existing pause control. */
+.inMetro #mini,.inMetro #social,.inMetro nav button:not(#pause),.paused #metroUI {display:none!important}
+#metroTop,#metroActions {position:absolute;display:flex;gap:6px;align-items:flex-start}
+#metroTop {left:var(--x);top:var(--t);max-width:calc(100vw - var(--x) - var(--r) - 52px)}
+#metroUI button,#metroPlan {color:#fafafa;background:#101317f2;border:1px solid #ffffff25}
+#metroUI button {font-weight:700;font-size:13px;min-height:42px;box-shadow:0 2px 10px #0003}
+#metroTop #metroRoute {text-align:left;justify-content:start;min-width:0;gap:10px;padding:4px 10px 4px 4px}
+#metroRoute strong {display:grid;place-items:center;flex:none;width:34px;height:34px;font:bold italic 22px Arial}
+#metroRoute span {display:grid;min-width:0;line-height:1.36}
+#metroRoute small,#metroRoute b {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#metroRoute small {color:#cecfd1;font-size:11px;font-weight:500}
+#metroRoute i {font-style:normal}
+#metroExit {flex:none;padding:0 12px}
+#metroActions {bottom:var(--y);right:var(--r);flex-direction:column;align-items:stretch;max-width:min(355px,62vw)}
+#metroActions button {border-left:5px solid var(--line);padding:9px 14px;min-height:46px;justify-content:start;white-space:pre-wrap}
+#metroActions button:hover,#metroPlan button:hover {background:#292f36}
+#metroPlan {width:min(810px,95vw);max-height:88dvh;padding:17px;overflow:auto;touch-action:pan-y}
+#metroPlan::backdrop {background:#05090cc9}
+#metroPlan header {display:flex;justify-content:space-between;align-items:center;font-size:21px}
+#metroPlan header button {font-size:26px;padding:0 12px}
+#metroPlan p {color:#bbb;font-size:13px}
+#metroPlan section {display:grid;grid-template-columns:repeat(3,1fr);max-height:49dvh;overflow-y:auto;gap:14px;touch-action:pan-y}
+#metroPlan section div {border-left:3px solid var(--line)}
+#metroPlan h3 {margin:0;padding:8px 12px;color:var(--line)}
+#metroPlan section button,#metroPlan .freeRide {display:block;text-align:left;touch-action:pan-y;width:100%;padding:9px 12px;font-size:13px}
+#metroPlan .freeRide {background:#24272b;margin-bottom:10px}
+#metroPlan section button.present {color:var(--line);font-weight:800}
+#metroPlan section button.target {background:#fff;color:#121314}
+#metroPlan footer {padding-top:11px;font-size:12px}
+#metroPlan select {max-width:72%;padding:6px}
+@media(max-width:600px){
+  #metroPlan section {display:block}
+  #metroActions button {font-size:12px;padding:8px}
+  #metroTop #metroRoute {gap:6px}
+}

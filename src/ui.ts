@@ -1,3 +1,5 @@
+import { metroHUD } from './metroHUD'
+import { stations } from './metro'
 import { cityMap } from './cityMap'
 import { districtWalks, entries } from './landmarkSites'
 import { ipanemaWalk } from './showroom'
@@ -139,6 +141,7 @@ export function interfaceFor(w: World) {
   <div class="row graphics-footer"><button id="gfxReset">Reset graphics</button><button id="gfxResume">Resume</button></div>
  </div>
  </section><div class="location"><small>Rio de Janeiro</small><div id="here"></div></div></div>`
+  const updateMetro = metroHUD(p,hud)
   const shade = el('shade'),
     find = el('find') as HTMLInputElement,
     sun = el('sun') as HTMLInputElement
@@ -172,7 +175,9 @@ export function interfaceFor(w: World) {
     }
     return nearest.map(({ spot }) => spot)
   }
+  const metroSpots: Spot[] = stations.map(({name,access:[a]})=>['Metrô · '+name,a.x,a.z,0])
   const quick: Spot[] = [
+    metroSpots[20],
     ['Praia de Copacabana', 26352.1, 5360.49],
     ['Ipanema · Vinícius de Moraes', ipanemaWalk.x, ipanemaWalk.z, ipanemaWalk.yaw],
     ...entries.map(([, name, x, z, yaw, pitch]): Spot => [name, x, z, yaw, pitch]),
@@ -197,7 +202,7 @@ export function interfaceFor(w: World) {
   const filters = new Map<Spot, string>()
   let searchable: { spot: Spot; key: string; filter?: string }[] = []
   function prepareSearch() {
-    searchable = [...quick, ...index].map(spot => ({
+    searchable = [...quick, ...metroSpots.filter(s=>s!==metroSpots[20]), ...index].map(spot => ({
       spot, key: normalize(spot[0]), filter: filters.get(spot),
     }))
   }
@@ -380,8 +385,8 @@ export function interfaceFor(w: World) {
           const nodes: Facility[] = JSON.parse(new TextDecoder().decode(outdoor))[0]
           const names = new Set<string>()
           for (const [x, z, kind, name] of nodes) {
-            if (!name || name === 'MetrôRio' || (kind !== 'metro' && kind !== 'bike')) continue
-            const title = (kind === 'metro' ? 'Metrô · ' : 'Bicicletas · ') + name
+            if (!name || kind !== 'bike') continue
+            const title = 'Bicicletas · ' + name
             if (names.has(title)) continue
             names.add(title)
             index.push([title, x, z])
@@ -669,6 +674,7 @@ export function interfaceFor(w: World) {
   const hint = el('flightHint')
   const planeTips = hint.innerHTML
   g.onMode = () => {
+    updateMetro()
     hud.classList.toggle('walking', g.mode === 'walk')
     socialEl.hidden = g.mode !== 'walk'
     hornBtn.hidden = g.mode !== 'drive' || !coarsePointer.matches
@@ -938,6 +944,8 @@ export function interfaceFor(w: World) {
     revEl = el('rev'),
     marker = new Path2D('M0 -20 L15 14 L0 8 L-15 14 Z')
   g.streetText = () => {
+    updateMetro()
+    if(g.metro)return
     const speed = String(Math.round(Math.abs(g.speed) * 3.6))
     if (digits.textContent !== speed) digits.textContent = speed
     const gear = g.boating ? (g.speed < -.1 ? 'R' : 'D') : g.helicopter ? 'H' : g.flying ? '✈' : g.gear < 0 ? 'R' : String(g.gear)

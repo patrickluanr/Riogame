@@ -1,0 +1,142 @@
+"""Build MetrôRio through service and weekday Line 2 from the BBBike Rio PBF."""
+
+import json
+import math
+import sys
+
+import osmium
+from pyproj import Transformer
+from shapely.geometry import LineString, Point
+from shapely.ops import substring
+
+transform = Transformer.from_crs(4326, 31983, always_xy=True)
+
+
+def xy(p):
+    x, y = transform.transform(p.lon, p.lat)
+    return round(x - 660000, 1), round(7464000 - y, 1)
+
+
+class Metro(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__()
+        self.nodes, self.ways, self.routes = {}, {}, {}
+        self.entries = []
+        self.kind = {}
+
+    def node(self, n):
+        k = n.tags.get("railway")
+        if k == "subway_entrance":
+            self.entries.append((xy(n.location), n.tags.get("name", "")))
+        if k in ("stop", "station") or n.tags.get("subway") == "yes":
+            self.nodes[n.id] = (n.tags.get("name", ""), xy(n.location))
+
+    def way(self, w):
+        if w.tags.get("railway") == "subway":
+            self.kind[w.id] = 0 if w.tags.get("tunnel") == "yes" else 2 if w.tags.get("bridge") else 1
+            self.ways[w.id] = [xy(p) for p in w.nodes if p.location.valid()]
+
+    def relation(self, r):
+        if r.tags.get("route") == "subway":
+            self.routes[r.id] = [(m.type, m.ref, m.role) for m in r.members]
+
+
+data = Metro()
+data.apply_file(sys.argv[1], locations=True)
+stations, ids = [], {}
+
+
+def route(*refs):
+    order, legs, spans = [], [], []
+    for ref in refs:
+        members = data.routes[ref]
+        stops = [b for a, b, c in members if a == "n" and c == "stop"]
+        rail, parts, total = [], [], 0
+        last = data.nodes[stops[0]][1]
+        for a, b, c in members:
+            if a != "w" or c:
+                continue
+            pts = data.ways[b]
+            if math.dist(last, pts[-1]) < math.dist(last, pts[0]):
+                pts = pts[::-1]
+            assert math.dist(last, pts[0]) < 5, (b, last, pts[0])
+            start = total
+            total += LineString(pts).length
+            parts.append((start, total, data.kind[b]))
+            rail.extend(pts)
+            last = pts[-1]
+        path = LineString(rail)
+        prev = None
+        for node in stops:
+            name, pos = data.nodes[node]
+            name = name.split(" - Sentido")[0].split(" / ")[0]
+            name = {
+                9906367419: "Engenheiro Rubens Paiva",
+                712848989: "Acari / Fazenda Botafogo",
+                712849010: "Maracanã / Rei Pelé",
+                2726866239: "Saara / Presidente Vargas",
+                712849005: "Nova América / Del Castilho",
+            }.get(node, name)
+            assert name
+            if node not in ids:
+                ids[node] = len(stations)
+                stations.append(dict(name=name, x=pos[0], z=pos[1], access=[]))
+            if not order or order[-1] != ids[node]:
+                order.append(ids[node])
+            d = path.project(Point(pos))
+            if prev is not None:
+                assert d > prev
+                runs = []
+                for start, end, kind in parts:
+                    if end <= prev or start >= d:
+                        continue
+                    stop = round(min(1, (end - prev) / (d - prev)), 6)
+                    if runs and runs[-1][1] == kind:
+                        runs[-1][0] = stop
+                    else:
+                        runs.append([stop, kind])
+                spans.append(runs)
+                pts = list(substring(path, prev, d).coords)
+                first = stations[order[-2]]
+                pts[0], pts[-1] = (first["x"], first["z"]), pos
+                legs.append([[round(x, 1), round(z, 1)] for x, z in pts])
+            prev = d
+    assert len(legs) == len(order) - 1
+    return dict(order=order, legs=legs, spans=spans)
+
+
+routes = [route(285322, 6432700), route(285324)]
+assert len(stations) == 41
+for pos, name in data.entries:
+
+    def distance(s):
+        return math.dist(pos, (s["x"], s["z"]))
+
+    site = min(stations, key=distance)
+    if distance(site) < 540:
+        site["access"].append(dict(x=pos[0], z=pos[1], name=name, inferred=False))
+# Candidate plazas and sidewalks chosen by the street-worker clearance
+# probe for stations with no mapped entrance. Keep rail positions intact.
+approximate = {
+    4: [23945.6, -907.8],
+    14: [26775.1, 1721.9],
+    26: [8448.9, -11900.9],
+    27: [9393.1, -10901.6],
+    28: [10046.4, -10137.3],
+    32: [13716.8, -6693],
+    33: [14682.7, -6100],
+    34: [16092.4, -5328],
+    35: [17275.8, -4815],
+    36: [18481.7, -4550.7],
+    37: [20063.6, -2823.7],
+}
+for index, site in enumerate(stations):
+    site["access"].sort(key=lambda p: math.hypot(p["x"] - site["x"], p["z"] - site["z"]))
+    if not site["access"]:
+        x, z = approximate[index]
+        assert math.hypot(x - site["x"], z - site["z"]) < 40
+        site["access"].append(dict(x=x, z=z, name="", inferred=True))
+with open("src/metroNetwork.ts", "w") as f:
+    f.write("// Generated by scripts/metro.py from OpenStreetMap contributors (ODbL).\nexport default ")
+    json.dump(dict(stations=stations, routes=routes), f, ensure_ascii=False, separators=(",", ":"))
+    f.write("\n")

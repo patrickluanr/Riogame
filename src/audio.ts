@@ -747,6 +747,54 @@ export class FlightAudio extends AudioEngine {
     }
   }
 
+  private railMix?: { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; motor: OscillatorNode }
+  rail(speed: number, closing: boolean) {
+    const ctx = this.ctx
+    if (!ctx || !this.buses.sfx) return
+    const now = ctx.currentTime
+    if (speed < 0) {
+      if (this.railMix) {
+        const {source,motor,gain} = this.railMix
+        gain.gain.setTargetAtTime(0, now, .035)
+        source.stop(now+.2)
+        motor.stop(now+.2)
+        this.railMix = undefined
+      }
+      return
+    }
+    if (!this.railMix) {
+      const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain()
+      source.buffer=this.noiseBuffer(ctx)
+      source.loop=true
+      filter.type='lowpass'
+      gain.gain.value=0
+      source.connect(filter).connect(gain).connect(this.buses.sfx)
+      const motor=ctx.createOscillator(), motorGain=ctx.createGain()
+      motorGain.gain.value=.048
+      motor.connect(motorGain).connect(gain)
+      source.start(); motor.start()
+      this.railMix={source,filter,gain,motor}
+      this.updateAmbient({active:false,hour:12,rain:0,traffic:0,waterfront:0,crowd:0})
+    }
+    const {filter,gain,motor}=this.railMix
+    gain.gain.setTargetAtTime(.075+.012*speed,now,.15)
+    filter.frequency.setTargetAtTime(183+speed*35,now,.12)
+    motor.frequency.setTargetAtTime(49+speed*8,now,.075)
+    if (closing) {
+      this.noiseBurst('sfx', .69, 'bandpass', 2500, 870, .055, 1.3, 0, 419)
+      const beep=ctx.createOscillator(),volume=ctx.createGain()
+      beep.frequency.value=948
+      volume.gain.value=0
+      for(const seconds of [0,.26,.52]){
+        volume.gain.setTargetAtTime(.047,now+seconds,.008)
+        volume.gain.setTargetAtTime(0,now+seconds+.127,.019)
+      }
+      beep.connect(volume).connect(this.buses.sfx)
+      beep.start()
+      beep.stop(now+.81)
+    }
+  }
+
   /** One footstep. `pan` -1..1, `level` scales for nearby pedestrians. */
   footstep(surface: FootSurface, speed: number, pan = 0, level = 1, seed = 0) {
     if (!this.running) return

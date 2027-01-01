@@ -31,6 +31,10 @@ export function game(world: World) {
       const { x, y, z } = ground.pos
       return {
         mode: ground.mode,
+        metro: ground.metro ? {
+          station: ground.metro.station, next: ground.metro.next,
+          aboard: !!ground.metro.onboard, metres: ground.metro.trip?.distance ?? 0,
+        } : undefined,
         x,
         y,
         z,

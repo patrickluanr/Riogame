@@ -133,6 +133,13 @@ presence/no-stale, not duplicate-freedom — see above).
 | `delatin.d.ts` | Type declarations for the untyped `delatin` terrain triangulator. |
 | `details.ts` | Illustrative architectural detail geometry (rooftop/landmark dressing) added after load. |
 | `environment.ts` | Weather presets (`climates`), street-light texture coordinates and lamp points, rain particles. |
+| `metro.ts` | Network, itinerary, passenger movement, platform clearance, train clocks and track sampling. |
+| `metroNetwork.ts` | Generated station, access, service, track and span data. |
+| `metroArt.ts` | Instanced parts, shared materials, signage, passengers and resource disposal. |
+| `metroStation.ts` | Halls, stairs, platforms, running tunnels, viaducts and surface corridors. |
+| `metroTrain.ts` | Six-car trains, entrances, moving door leaves, interiors and displays. |
+| `metroView.ts` | Passenger camera, lighting, local track frame, exterior scenery and audio. World suspends the city render while riding. |
+| `metroHUD.ts` | Touch and key actions, service selection, itinerary and exits. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `helicopter.ts` | Batched helicopter airframe and independently animated rotors. |
 | `flight.ts` | Helicopter hover, vertical landing and cyclic controls, Cessna 172 mesh, GTA-style arcade energy flight model (pitch, throttle, stall), landing/crash/ditching states, smoke/fire and cameras. |

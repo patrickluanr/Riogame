@@ -381,3 +381,21 @@ Node pairs are signed decimetre coordinates. Each edge stores two uint32 node
 indices. The high byte of the second stores tier + 2 and one-way bit 16.
 UTF-8 street labels follow. District anchors in `bairros.json` are representative
 points within IPP polygons. The interface loads these datasets on first map use.
+
+## MetrôRio
+
+Run these commands from the project root with osmium, pyproj, shapely, numpy and scipy installed. Use the BBBike Rio PBF matching the street data and build the city building tiles and clearance index first.
+
+```sh
+python scripts/metro.py /path/to/rio.osm.pbf
+python scripts/metroScenery.py
+node --test tests/metro.mjs
+```
+
+`src/metroNetwork.ts` contains projected station points, entrances, rail polylines and fractional endpoints for each leg's tunnel, open and bridge sections. Lines [1](https://www.openstreetmap.org/relation/285322) and [4](https://www.openstreetmap.org/relation/6432700) form a through service. Weekday [line 2](https://www.openstreetmap.org/relation/285324) serves Cidade Nova and shares Central do Brasil through Botafogo. The reverse direction uses the same alignment. The game has no separate weekend schedule or live feeds.
+
+Access nodes are associated with the nearest station within 540 m. There are 103 such nodes and 11 stations with only an estimated entrance. The exit selector marks these estimates. Street placement searches for a free approach at the access point. After updates, check stop order, General Osório, shared stops and the fallback list before accepting changes to station IDs.
+
+The player enters a separate local scene at the stairs. Station interiors share an island platform, with variations for older, modern and outdoor locations. Geometry and platform depth are representative. The world position follows the mapped track while the carriage and its immediate surroundings are drawn in a straight local frame. `public/data/metroScenery.bin` is gzipped JSON indexed by service. Each row gives distance along track, lateral offset, height, width and depth in metres, projected from nearby building footprints for the view from exposed sections. Decorative vegetation, tunnel hardware, rolling stock details and passenger placement are procedural.
+
+Visual references included photos of [Nossa Senhora da Paz](https://commons.wikimedia.org/wiki/File:Acesso_A_da_estação_Nossa_Senhora_da_Paz_%28Ipanema%29_do_MetrôRio.jpg), [General Osório](https://commons.wikimedia.org/wiki/File:Metro_Rio_01_2013_5418.JPG), [Antero de Quental](https://commons.wikimedia.org/wiki/File:Estação_Antero_de_Quental_%2815-07-2016%29_03.jpg), [Cinelândia](https://commons.wikimedia.org/wiki/File:Metrô_Rio_-_Estação_Cinelândia.jpg), [Botafogo](https://commons.wikimedia.org/wiki/File:Metrô_Rio_-_Estação_Botafogo_02.jpg), [Cidade Nova](https://commons.wikimedia.org/wiki/File:Estação_Cidade_Nova_-_Rio_de_Janeiro%2C_Brasil.jpg) and [rolling stock](https://commons.wikimedia.org/wiki/File:946429-rj_metr-C3-B4_050215_4.jpg). The app renders original geometry and signage. No reference photos ship with the game.
