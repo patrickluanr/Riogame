@@ -24,7 +24,7 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
   root.innerHTML = `
     <div id="metroTop" hidden>
       <button id="metroRoute" aria-label="Plan metro trip"><strong>M</strong><span><b></b><small></small></span><i>⌄</i></button>
-      <button id="metroExit">Saída ↗</button>
+      <button id="metroExit">Saída</button>
     </div>
     <div id="metroActions"><button id="metroMain" hidden></button><button id="metroOther" hidden></button></div>`
   hud.append(root)
@@ -223,7 +223,7 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
     const change = m.path.find((l) => l.service !== guide?.service)
     let sub =
       m.target === id && !trip
-        ? 'Arrived  ·  Saída ↗'
+        ? 'Arrived  ·  Saída'
         : change
           ? 'Change at ' + cap(change.from)
           : m.target >= 0

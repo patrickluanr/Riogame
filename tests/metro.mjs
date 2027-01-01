@@ -14,6 +14,7 @@ const {
   doorAt,
   terminal,
   lineAt,
+  lineColor,
   floorAt,
   sectionAt,
 } = await import('../src/metro.ts')
@@ -54,6 +55,7 @@ test('the weekday network connects every pair with at most one change', () => {
   assert.deepEqual(services(9, 1), [0, 1])
   assert.equal(lineAt(0, 19, 1), 4)
   assert.equal(lineAt(0, 19, -1), 1)
+  assert.deepEqual([1, 2, 4].map((line) => lineColor[line]), ['#f58220', '#079457', '#f3b522'])
   assert.equal(terminal(1, -1), 25)
 })
 
