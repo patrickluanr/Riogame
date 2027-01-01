@@ -220,6 +220,9 @@ forest.update(-3000, -15000, 0)
 assert.equal(total(), nearCount)
 for (const mesh of clusters) {
   const g = mesh.geometry
+  assert.equal(g.attributes.position.count, 12)
+  assert.equal(g.index.count, 60)
+  assert(g.index.array.every(i => i < g.attributes.position.count))
   assert.equal(g.attributes.crown.itemSize, 4)
   assert(g.attributes.crown.array.every(Number.isFinite))
   assert(g.boundingBox && g.boundingSphere)

@@ -1,3 +1,4 @@
+import { canopyCell } from './canopy'
 import { streetLitter } from './litter'
 import { loadCover, plantCover } from './groundcover'
 import { caption, type Caption, loadFrontages, type Frontages, worksFences, frontage, portaria } from './frontages'
@@ -242,6 +243,9 @@ export class Streetscape extends StreetMap {
         jobs.push({ cell, pixels: pending })
       }
     }
+    const collect = (u: number, v: number, size: number) => {
+      if ((u - x) ** 2 + (v - z) ** 2 < 166 ** 2) points.push([u, v, size])
+    }
     for (const { cell, pixels: loading } of jobs) {
       const pixels = await loading
       if (!this.cover.has(cell.id)) {
@@ -258,21 +262,7 @@ export class Streetscape extends StreetMap {
           i < Math.min(200, (x + 175 - cell.x) / 10);
           i++
         ) {
-          const k = j * 200 + i
-          if (!pixels[k]) continue
-          const gen = rng(Math.imul(cell.id + 8, 628937) ^ Math.imul(k, 8157817))
-          const a = cell.x + i * 10 + 1 + gen() * 8,
-            b = cell.z + j * 10 + 1 + gen() * 8
-          const size = .79 + gen() * .62
-          if ((a - x) ** 2 + (b - z) ** 2 < 166 ** 2) points.push([a, b, size])
-          // A lower second crown only in continuous, satellite-detected canopy.
-          if (i > 0 && i < 199 && j > 0 && j < 199 && pixels[k-1] && pixels[k+1] &&
-              pixels[k-200] && pixels[k+200] && gen() < .56) {
-            const u = cell.x + i * 10 + 10 - (a - cell.x - i * 10)
-            const v = cell.z + j * 10 + 10 - (b - cell.z - j * 10)
-            if ((u-a)**2 + (v-b)**2 > 18 && (u-x)**2 + (v-z)**2 < 166**2)
-              points.push([u, v, .59 + gen() * .28])
-          }
+          canopyCell(pixels, cell.id, j * 200 + i, cell.x, cell.z, collect)
         }
       }
     }
@@ -970,21 +960,22 @@ export class Streetscape extends StreetMap {
             })
           }
         })
-        furnish(beach ? 11.8 : 14.75, 3.25, (d, i) => {
-          const side = beach || i % 2 === 0 ? 1 : -1
+        // Stagger the two kerbs along road chainage. Give constrained
+        // sidewalks smaller trees and leave the narrowest footways clear.
+        for (const side of [1, -1]) {
           const width = walkWidth(s, side)
-          if (!width) return
-          const [px, pz] = at(s, d, side * (w + (width < 2.1 ? .732 : .912)))
-          if (
-            this.free(px, pz, 0.68, s) &&
-            this.open(px, pz, 2.3) &&
-            !this.buildingAt(px, pz, 1.34) &&
-            !crossing(px, pz, w + 1.26)
-          ) {
-            const size = .74 + Math.abs(Math.sin(i * 23.21)) * .44
-            streetTree(px, pz, height(s, px, pz) + .135, size, beach, s, width < 2.1)
-          }
-        })
+          if (width < 1.6) continue
+          const palm = beach && side === 1
+          const spacing = palm ? 7.4 : width >= 2.1 ? 8.2 : 9.6
+          furnish(spacing, side === 1 ? 3.25 : 3.25 + spacing * .5, (d, i) => {
+            const [px, pz] = at(s, d, side * (w + (width < 2.1 ? .63 : .912)))
+            if (!this.free(px, pz, .68, s) || !this.open(px, pz, 2.3) ||
+                this.buildingAt(px, pz, 1.34) || crossing(px, pz, w + 1.26)) return
+            const vigor = Math.abs(Math.sin(i * 23.21 + side * 1.7))
+            const size = width < 2.1 ? .69 + .19 * vigor : .78 + .38 * vigor
+            streetTree(px, pz, height(s, px, pz) + .135, size, palm, s, width < 2.1)
+          })
+        }
         if (beach || r.tier < 4)
           furnish(beach ? 8.2 : 23, 4, (d, i) => {
             const side = beach ? -1 : i % 2 === 0 ? 1 : -1
@@ -1035,11 +1026,11 @@ export class Streetscape extends StreetMap {
         })
       }
       if (promenade(s)) {
-        furnish(14.7, 5.7, (d, i) => {
+        furnish(9.7, 5.7, (d, i) => {
           const [px, pz] = at(s, d, 2.85)
           if (!this.free(px, pz, 0.82, s) || !this.open(px, pz, 2.3)) return
           const h = height(s, px, pz)
-          if (i % 5 === 2) {
+          if (i % 7 === 2) {
             record('lampPost', px, h, pz, () => {
               light(props, px, h, pz, heading + Math.PI)
               this.register(px, pz, 0.17)
@@ -1072,7 +1063,7 @@ export class Streetscape extends StreetMap {
             this.registerBody(body(u, v, heading, 0.43, 0.79))
           }
         })
-        furnish(16.6, 3, (d, i) => {
+        furnish(9.3, 3, (d, i) => {
           const [px, pz] = at(s, d, -3.04)
           if (this.free(px, pz, 2.18, s))
             streetTree(px, pz, height(s, px, pz), 0.74 + 0.39 * Math.abs(Math.sin(i * 15)), true)
@@ -1223,7 +1214,7 @@ export class Streetscape extends StreetMap {
     for (const [px, pz, size] of canopy) {
       if ((dry && !dry(px, pz)) || inParking(px, pz)) continue
       const h = ground(px, pz)
-      if (h < 0.86 || !this.free(px, pz, 2.28) || !this.open(px, pz, 3.4)) continue
+      if (h < 0.86 || !this.free(px, pz, 2.28) || !this.open(px, pz, size < 1 ? 3.05 : 3.4)) continue
       // Reject overhangs at building and lane edges.
       trees.push([px, h - 0.06, pz, size, false])
       this.register(px, pz, 0.22 * size)
