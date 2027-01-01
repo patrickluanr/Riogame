@@ -9,6 +9,7 @@ import { type Segment, type Road, Roads, zone, bound } from './roads'
 import { type Grade, type Strip, gradeAt } from './surface'
 import { fitSidewalks, pave } from './paving'
 import { Streetscape, type CellRef } from './streetscape'
+import { cutWells } from './metroCuts'
 import { packets, buffers } from './packets'
 
 // Device-class cache cap: low-core / low-memory devices retain fewer
@@ -188,7 +189,7 @@ async function build(x: number, z: number, cells: CellRef[]) {
   fitSidewalks(segments, map.obstacles, g, raw)
   if (map.frontages) drivewayCuts(segments, map.frontages.drive.near(x, z))
   const pavement = pave(segments, local.items, g, raw, map.survey.crossings)
-  const geo = packets(pavement, 104)
+  const geo = packets(cutWells(pavement, x - 250, z - 250, 500), 104)
   const scene = streets.build(x, z, segments, local.items, g, pavement, map)
   // A full area of raised DTM posts cannot contain near sea-level water.
   const coastal = g.values.some((h) => h < 0.25)

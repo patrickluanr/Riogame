@@ -3,7 +3,7 @@ import { lineAt, lineColor, nameOf, terminal } from './metro'
 
 // Six cars. The 5.5 m pitch is also used by the boarding clearance check.
 // The door leaves on the far side remain mechanically shut.
-export function trainModel(m: Materials, side: number) {
+export function trainModel(m: Materials, side: number, car: number) {
   const body = new Kit(m),
     leaves = [new Kit(m), new Kit(m)]
   const silver = 0xc4cbce,
@@ -17,7 +17,7 @@ export function trainModel(m: Materials, side: number) {
     c.fillStyle = 'white'
     c.fillText('M', 21, 95)
   })
-  for (let car = 0; car < 6; car++) {
+  {
     const cz = 22 * car - 55
     body.box(0, -0.145, cz, 3.1, 0.29, 21.65, rubber)
     body.panel(0, 0.007, cz, 3.03, 21.73, 0, m.tile('rubber', 2, 14), 0xd7dbd9, -halfPi)
@@ -123,6 +123,7 @@ export function trainModel(m: Materials, side: number) {
 
   // Windshield and brushed fairing wrap around a leaning, tapered cab.
   for (const end of [-1, 1]) {
+    if (car !== (end < 0 ? 0 : 5)) continue
     body.box(0, 1, end * 65.74, 2.73, 2.13, 0.18, ink)
     for (let j = 0; j < 28; j++) {
       const a = Math.PI * ((j + 0.5) / 28 - 0.5)
@@ -149,17 +150,17 @@ export function trainModel(m: Materials, side: number) {
   const root = body.build(),
     doors = leaves.map((k) => k.build())
   root.add(...doors)
-  root.position.x = side * 6.57
+  root.position.z = 55 - 22 * car
   return { root, doors }
 }
 
-export function displays(m: Materials, id: number, service: number, side: number) {
+export function displays(m: Materials, id: number, service: number, side: number, car: number) {
   const b = new Kit(m)
   const dest = nameOf(terminal(service, side)),
     line = lineAt(service, id, side)
   const board = m.sign(line + '  ' + dest, '', lineColor[line], '#0a100f', '#ffb949')
-  b.panel(0, 2.039, -side * 67.131, 1.628, 0.226, side > 0 ? Math.PI : 0, board)
-  for (let car = 0; car < 6; car++) {
+  if (car === (side === 1 ? 0 : 5)) b.panel(0, 2.039, -side * 67.131, 1.628, 0.226, side > 0 ? Math.PI : 0, board)
+  {
     const z = car * 22 - 55
     for (const k of [-1, 1]) {
       b.panel(k * 1.575, 1.929, z, 1.76, 0.196, k * halfPi, board)

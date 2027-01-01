@@ -1,4 +1,5 @@
-import { Metro, nameOf, nearMetro, stations, surface, type Access } from './metro'
+import { crossing, streetPoint, portals } from './metroPlan'
+import { Metro, nameOf, nearMetro, stations, surface } from './metro'
 import { fleet } from './fleet'
 import { carBody, rebound, touches, type Contact } from './collision'
 import * as T from 'three'
@@ -235,64 +236,92 @@ export class Ground {
   // Access coordinates can fall inside a building or a lane. Prefer a
   // walkable approach with a clear view of both edges of the actual sign.
   private approachMetro() {
-    const { x, z } = this.pos, block = this.avenue
+    const { x, z } = this.pos,
+      block = this.avenue
     const site = nearMetro(x, z)
     if (!site) return
-    let tx = x, tz = z, radius = 16
-    for (const [u, v, kind, name] of block.amenities) {
-      const d = Math.hypot(u - x, v - z)
-      if (kind === 'metro' && name === nameOf(site.id) && d < radius) {
-        tx = u
-        tz = v
-        radius = d
-      }
+    const gate = portals.find((p) => p.station === site.id && stations[p.station].access[p.access] === site.access)
+    if (!gate) return
+    let last = 0
+    for (let i = 1; i <= 19; i++) {
+      const d = i * 0.24
+      const pt = streetPoint(gate, 0, d)
+      const v = block.locate(pt.x, pt.z, false)
+      if (
+        v.ground < 0.25 ||
+        (v.nearest && !v.nearest.road.kind && v.nearest.road.tier >= 0 && v.off < 0.42) ||
+        block.blocked(pt.x, pt.z, 0.38) ||
+        block.traffic.blocked(pt.x, pt.z, 0.48, v.ground)
+      )
+        break
+      last = d
     }
-    const street = block.locate(tx, tz, false).nearest
-    const normal = street ? Math.atan2(street.dz, street.dx) : 0
-    let best = Infinity
-    for (const dist of [4.6, 3.6, 2.9, 5.8, 7, 9, 11, 13]) {
-      for (let i = 0; i < 24; i++) {
-        const a = normal + i * Math.PI / 12
-        const u = tx - dist * Math.sin(a), v = tz + dist * Math.cos(a)
-        let score = Math.abs(dist - 4.6) + Math.hypot(x - u, z - v) * .13 + 2 * Math.sin(a - normal) ** 2
-        if (score >= best || nearMetro(u, v)?.id !== site.id) continue
-        const point = block.locate(u, v, false)
-        if (point.ground < .3 || point.nearest?.road.kind ||
-            (point.nearest && point.nearest.road.tier >= 0 && point.off < .55) ||
-            block.blocked(u, v, .52) || block.traffic.blocked(u, v, .5, point.ground) || this.insideCar(u, v))
-          continue
-        for (const k of [.06, .28, .5, .72]) {
-          const px = u + (tx - u) * k, pz = v + (tz - v) * k
-          if (block.blocked(px, pz, .25)) score += 12
-          else if (block.blocked(px, pz, .57 + .32 * k)) score += 2
-        }
-        if (score >= best) continue
-        this.pos.set(u, point.ground, v)
-        this.yaw = a
-        this.pitch = -.095
-        best = score
-      }
-      if (best < 1.1) break
-    }
+    const point = streetPoint(gate, 0, Math.max(1, last))
+    this.pos.set(point.x, gate.y, point.z)
+    this.yaw = gate.yaw
+    this.pitch = -0.025
   }
   metro?: Metro
-  enterMetro(station: number, access?: Access) {
-    if (this.mode !== 'walk' || this.entering || this.metro || !stations[station]) return
-    this.p.cancel()
-    this.metro = new Metro(station, access)
-    this.yaw = this.look = 0
-    this.pitch = surface(station) ? -.25 : .285
-    this.speed = 0
+  private walkRail(m: Metro, forward: number, side: number, dt: number, now: number) {
+    const p = this.p
+    if (forward || side) m.walk = []
+    const previous = m.baseYaw
+    const a = this.yaw - previous
+    const d =
+      (dt * (keyDown(p, this, 'ShiftLeft', 'ShiftRight') ? 6.25 : 2.65)) / Math.max(1, Math.hypot(side, forward))
+    if (forward || side)
+      m.move((Math.sin(a) * forward + Math.cos(a) * side) * d, (-Math.cos(a) * forward + Math.sin(a) * side) * d)
+    const heading = m.assist(dt)
+    if (heading !== undefined) {
+      const angle = heading - this.yaw
+      this.yaw += bound(Math.atan2(Math.sin(angle), Math.cos(angle)), -dt * 3.8, dt * 3.8)
+      this.pitch +=
+        ((m.level >= 0 ? (surface(m.station) ? -0.32 : 0.32) : m.z > 22 && m.level === -2 ? 0.26 : 0.07) -
+          this.pitch) *
+        Math.min(1, dt * 4)
+    }
+    m.tick(dt)
+    this.yaw += m.baseYaw - previous
+    const { x, y, z } = m.world
+    this.pos.set(x, y, z)
+    this.speed = m.speed
+    this.street = 'Metrô · ' + nameOf(m.next)
+    const camera = p.camera
+    camera.position.set(x, y + 1.73 + (forward || side || m.walk.length ? 0.026 * Math.sin(now * 0.011) : 0), z)
+    camera.rotation.set(-this.pitch, -this.yaw, ((0.002 * m.speed) / 20) * Math.sin(now * 0.005), 'YXZ')
+    const fov = this.portrait ? 77 : 65
+    if (camera.near !== 0.065 || camera.fov !== fov) {
+      camera.near = 0.065
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    camera.updateMatrixWorld()
+    Object.assign(p.view, {
+      x,
+      y,
+      z,
+      bearing: (this.yaw * 180) / Math.PI,
+      tilt: (this.pitch * 180) / Math.PI,
+      distance: 8,
+    })
+    if (m.exited) {
+      this.metro = undefined
+      this.lastGround = y
+      this.wasReady = true
+      this.seekPortal = false
+      this.resetVelocity()
+      this.onMode()
+    }
+    this.streetText()
   }
-  leaveMetro() {
-    const m = this.metro
-    if (!m || m.onboard) return
-    const { x,z } = stations[m.station].access[m.access]
-    void this.enter('walk', {...this.p.view,x,z}, Math.PI, 0)
-  }
-  async enter(mode: 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat', target?: View, fieldYaw?: number, fieldPitch = 0) {
+  async enter(
+    mode: 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat',
+    target?: View,
+    fieldYaw?: number,
+    fieldPitch = 0,
+  ) {
     this.metro = undefined
-    this.seekPortal=mode==='walk' && !!target && (nearMetro(target.x,target.z)?.distance??1)<.1
+    this.seekPortal = mode === 'walk' && !!target && (nearMetro(target.x, target.z)?.distance ?? 1) < 0.1
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -614,11 +643,14 @@ export class Ground {
     const x = this.pos.x + vx,
       z = this.pos.z + vz
     const surface = block.locate(x, z, false, this.pos.y)
+    // An elevated road can still be the nearest road on the adjoining
+    // sidewalk (Maracanã). Only apply its deck edge when on that level.
+    const onDeck = surface.nearest?.road.kind && Math.abs(this.pos.y - block.terrain(x, z)) > 0.76
     if (
       surface.ground < 0.06 ||
       Math.abs(surface.ground - this.pos.y) > 0.86 ||
       this.insideCar(x, z) ||
-      (surface.nearest?.road.kind ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
+      (onDeck ? surface.off > -0.28 : block.blocked(x, z, 0.28)) ||
       block.traffic.blocked(x, z, 0.28, surface.ground)
     )
       return false
@@ -682,23 +714,17 @@ export class Ground {
       this.trackVelocity(dt)
       return
     }
-    const forward = bound(keyDown(p, this, 'KeyW', 'ArrowUp') - keyDown(p, this, 'KeyS', 'ArrowDown') + p.move.z, -1, 1)
-    const side = bound(keyDown(p, this, 'KeyD', 'ArrowRight') - keyDown(p, this, 'KeyA', 'ArrowLeft') + p.move.x, -1, 1)
-    const metro=this.metro
-    if (metro) {
-      const dist=dt*(keyDown(p,this,'ShiftLeft','ShiftRight')?6.2:3.25)/Math.max(1,Math.hypot(side,forward))
-      const a=this.yaw
-      metro.move((Math.sin(a)*forward+Math.cos(a)*side)*dist,(-Math.cos(a)*forward+Math.sin(a)*side)*dist)
-      metro.tick(dt)
-      const {x,z}=metro.position
-      this.pos.set(x,this.avenue.city.ground(x,z)+metro.y-(surface(metro.station)?0:10.88),z)
-      this.speed=metro.speed
-      this.street='Metrô · '+nameOf(metro.next)
-      Object.assign(p.view,{x,z,y:this.pos.y})
-      this.streetText()
-      if (metro.exited) this.leaveMetro()
-      return
-    }
+    const forward = bound(
+      keyDown(p, this, 'KeyW', 'ArrowUp') - keyDown(p, this, 'KeyS', 'ArrowDown') + p.move.z,
+      -1,
+      1,
+    )
+    const side = bound(
+      keyDown(p, this, 'KeyD', 'ArrowRight') - keyDown(p, this, 'KeyA', 'ArrowLeft') + p.move.x,
+      -1,
+      1,
+    )
+    if (this.metro) return this.walkRail(this.metro, forward, side, dt, now)
     if (this.boating) {
       this.boat.update(dt, forward, side, !!keyDown(p, this, 'Space'), !!keyDown(p, this, 'KeyV'))
       this.trackVelocity(dt)
@@ -748,9 +774,26 @@ export class Ground {
       }
     } else if (block.ready) {
       const a = this.yaw,
-        dist = ((keyDown(p, this, 'ShiftLeft', 'ShiftRight') ? 6.25 : 2.65) * dt) / Math.max(1, Math.hypot(side, forward))
+        dist =
+          ((keyDown(p, this, 'ShiftLeft', 'ShiftRight') ? 6.25 : 2.65) * dt) /
+          Math.max(1, Math.hypot(side, forward))
       const dx = (Math.sin(a) * forward + Math.cos(a) * side) * dist,
         dz = (-Math.cos(a) * forward + Math.sin(a) * side) * dist
+      if (dx || dz)
+        for (const gate of block.portals) {
+          if (
+            Math.abs(gate.x - this.pos.x) > 2 ||
+            Math.abs(gate.z - this.pos.z) > 2 ||
+            Math.abs(gate.y - this.pos.y) > 1.4
+          )
+            continue
+          const at = crossing(gate, this.pos.x, this.pos.z, dx, dz)
+          if (!at) continue
+          const m = new Metro(gate.station, stations[gate.station].access[gate.access])
+          m.enterAccess(bound(at.x, -0.92, 0.92), at.z)
+          this.metro = m
+          return this.walkRail(m, 0, 0, dt, now)
+        }
       // Walk along a wall when a diagonal step would penetrate it.
       if ((dx || dz) && !this.walkStep(block, dx, dz)) {
         if (!this.walkStep(block, dx, 0)) this.walkStep(block, 0, dz)
@@ -870,9 +913,8 @@ export class Ground {
     v.bearing = (a + this.look) * RAD2DEG
     v.tilt = car ? 11 : this.pitch * RAD2DEG
     v.distance = car ? 15 : 8
-    const fov =
-      (this.portrait ? 77 : 65) + (car ? bound(this.speed * 0.24, 0, 8) : 0)
-    const near = car && !this.hood ? 0.47 : 0.21
+    const fov = (this.portrait ? 77 : 65) + (car ? bound(this.speed * 0.24, 0, 8) : 0)
+    const near = car && !this.hood ? 0.47 : !car ? 0.065 : 0.21
     // updateProjectionMatrix() rebuilds the matrix; only pay for it
     // when fov/near actually moved (aspect changes are handled by the
     // resize path in world, which updates the projection itself).

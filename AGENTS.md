@@ -72,6 +72,7 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/city.ts` tile streaming, `src/navigation.ts` camera/pilot,
   `src/ground.ts` player walk/drive state.
 - MetrôRio uses `src/metro.ts`, `src/metroNetwork.ts`, `src/metroHUD.ts`,
+  `src/metroPlan.ts`, `src/metroSurvey.ts`, `src/metroCuts.ts`,
   `src/metroView.ts`, `src/metroArt.ts`, `src/metroStation.ts` and `src/metroTrain.ts`.
 - Street layer: `src/avenue.ts` (local street scene), `src/streetscape.ts`,
   `src/pracas.ts`, `src/groundcover.ts`, `src/litter.ts`, `src/typology.ts`,

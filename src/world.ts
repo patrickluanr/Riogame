@@ -983,8 +983,6 @@ export class World {
       await new Promise((res) => setTimeout(res, 24))
     if (this.pilot.ground.mode && !this.pilot.ground.flying)
       await this.pilot.ground.avenue.refresh(this.pilot.ground.pos.x, this.pilot.ground.pos.z)
-    if(start==='metro' && stations[station] && params.get('street')!=='1')
-      this.pilot.ground.enterMetro(station)
     this.renderer.setAnimationLoop(this.draw)
   }
   // Fire-and-forget content loads: catch, roll back any scene children
@@ -1425,19 +1423,8 @@ export class World {
       this.redraw = true
     }
     const rider=this.pilot.ground
-    if (rider.metro) {
-      this.metroView ??= new MetroView()
-      this.metroView.render(this.renderer,rider.metro,rider.yaw,rider.pitch,dt,this.time)
-      if (!this.frames++) this.onReady()
-      this.fsr.shutter.reset()
-      this.redraw=this.dirty=true
-      return
-    }
-    if (this.metroView) {
-      this.metroView.dispose()
-      this.metroView=undefined
-      this.lastView.elements.fill(NaN)
-    }
+    this.metroView??=new MetroView(this.scene)
+    if(this.metroView.update(rider.pos,rider.metro,dt,this.time))this.redraw=true
     const moved = !this.lastView.equals(this.camera.matrixWorld)
     const prior = this.lastView.elements
     const jump = moved && Math.hypot(
@@ -1485,7 +1472,7 @@ export class World {
       ground.avenue.ready && ground.avenue.hasTunnels
         ? ground.avenue.locate(pos.x, pos.z, false, ground.pos.y)
         : undefined
-    const sheltered = under?.nearest?.road.kind === -1 && under.off <= 0
+    const sheltered = !!ground.metro || (under?.nearest?.road.kind === -1 && under.off <= 0)
     this.drops.visible = this.weather === 'rain' && relative < 1450 && !sheltered && !underMuseum(pos.x, pos.y, pos.z)
     if (!(ground.mode && ground.avenue.ready)) this.pedestrians.group.visible = false
     if (moved || this.city.changed || this.dirty || now - this.lastDynamic > (this.slow ? 380 : 32)) {
@@ -1517,7 +1504,7 @@ export class World {
         // Publish post-tick positions (reused array/entries) so traffic
         // yields to crossing pedestrians in this same frame.
         ground.avenue.traffic.setPedestrians(this.pedestrians.obstacles())
-        if (now - this.ambientAt > 250) {
+        if (!ground.metro && now - this.ambientAt > 250) {
           this.ambientAt = now
           sharedAudio.updateAmbient({
             active: !!ground.mode && !ground.flying, hour: this.time, rain: this.rainAmount,
@@ -1574,7 +1561,7 @@ export class World {
         } else this.stepAcc = 0
       } else {
         ground.avenue.traffic.setPedestrians([])
-        if (now - this.ambientAt > 250) {
+        if (!ground.metro && now - this.ambientAt > 250) {
           this.ambientAt = now
           sharedAudio.updateAmbient({ active: false, hour: this.time, rain: this.rainAmount, traffic: 0, waterfront: 0, crowd: 0 })
         }

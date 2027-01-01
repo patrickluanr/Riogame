@@ -18,7 +18,7 @@ with sync_playwright() as pw:
             "--disable-dev-shm-usage",
         ],
     )
-    p = browser.new_page(viewport={"width": 840, "height": 495}, has_touch=True, is_mobile=True)
+    p = browser.new_page(viewport={"width": 660, "height": 390}, has_touch=True, is_mobile=True)
     manual_frames(p)
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
@@ -27,42 +27,56 @@ with sync_playwright() as pw:
     p.wait_for_function("window.rio && world.frames", polling=250)
     p.evaluate("""()=>{
       window.g=world.pilot.ground
+      window.cam=world.camera
+      window.cityScene=world.scene
       window.skip=n=>{for(let i=0;i<n;i++)world.pilot.update(.1,performance.now())}
     }""")
 
     def sample(name):
         p.evaluate("renderRio()")
         assert p.evaluate("world.renderer.getContext().getError()") == 0
+        assert p.evaluate("world.camera===cam && world.scene===cityScene")
         p.screenshot(path=images / ("metro-" + name + ".jpg"))
         print(name, p.evaluate("rio.player.metro"), flush=True)
 
-    assert p.evaluate("rio.player.metro.station") == 20
+    assert p.evaluate("!g.metro")
+    p.keyboard.down("w")
+    p.evaluate("()=>{for(let i=0;i<32&&!g.metro;i++)skip(1); skip(9)}")
+    p.keyboard.up("w")
+    assert p.evaluate("g.metro.station===20 && g.metro.level===0")
+    sample("stairs")
     p.locator("#metroRoute").tap()
     p.locator("#metroPlan section button").filter(has_text="Jardim de Alah").first.tap()
-    p.keyboard.down("w")
-    p.evaluate("skip(156)")
-    p.keyboard.up("w")
+    p.locator("#metroMain").tap()
+    p.evaluate("()=>{for(let i=0;i<2000&&g.metro.walk.length;i++)skip(1);skip(4)}")
     assert p.evaluate("g.metro.atPlatform && g.metro.y < .01")
     sample("platform")
     p.locator("#metroMain").tap()
-    p.evaluate("skip(200)")
-    assert p.evaluate("rio.player.metro.aboard && rio.player.metro.metres>0")
+    p.evaluate("()=>{for(let i=0;i<400&&!g.metro.trip;i++)skip(1);skip(80)}")
+    assert p.evaluate("g.metro.onboard && g.metro.trip.distance>0")
     sample("train")
     p.locator("#metroMain").tap()
     assert p.evaluate("g.metro.fast")
     p.evaluate("()=>{for(let i=0;i<400&&(g.metro.onboard||g.metro.station===20);i++)skip(1)}")
-    assert p.evaluate("!rio.player.metro.aboard && rio.player.metro.station===21")
+    assert p.evaluate("!g.metro.onboard && g.metro.station===21")
     sample("arrival")
     p.locator("#metroExit").tap()
-    p.evaluate("skip(2);renderRio()")
-    p.wait_for_function("g.avenue.ready", polling=500)
+    p.evaluate("()=>{for(let i=0;i<2000&&g.metro?.walk.length;i++)skip(1)}")
+    assert p.evaluate("!g.metro && g.mode==='walk'")
+    p.evaluate("renderRio()")
+    p.wait_for_function("!g.avenue.busy", polling=500)
+    p.evaluate("()=>g.avenue.refresh(g.pos.x,g.pos.z)")
     p.evaluate("skip(2)")
     sample("exit")
-    assert p.evaluate("!g.metro && g.mode==='walk' && !g.avenue.blocked(g.pos.x,g.pos.z,.35)")
-    assert "Jardim de Alah" in p.locator("#metroMain").inner_text()
-    p.locator("#metroMain").tap()
-    p.evaluate("skip(1)")
-    assert p.evaluate("rio.player.metro.station===21 && g.metro.y>10")
-    sample("reentry")
+    assert p.evaluate("!g.avenue.blocked(g.pos.x,g.pos.z,.35)")
+    assert p.locator("#metroMain").is_hidden()
+    p.keyboard.down("s")
+    p.evaluate("skip(9)")
+    p.keyboard.up("s")
+    assert p.evaluate("g.metro.station===21 && g.metro.level===0")
+    p.keyboard.down("w")
+    p.evaluate("skip(16)")
+    p.keyboard.up("w")
+    assert p.evaluate("!g.metro && g.mode==='walk'")
     assert not errors, errors
     browser.close()

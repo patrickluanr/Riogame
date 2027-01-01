@@ -1803,6 +1803,7 @@ void main(){
   float dist=length(P-cameraPosition);
   vec2 uv=P.xz/vec2(80000.,48000.)+.5;
   float depth=texture2D(shore,vec2(uv.x,1.-uv.y)).r;
+  if(depth<.001 && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))) && distance(cameraPosition.xz,P.xz)<18.)discard;
   if(any(lessThan(uv,vec2(.0)))||any(greaterThan(uv,vec2(1.))))depth=1.;
   vec2 t=clock*vec2(.006,.004);
   vec4 n=texture2D(noiseTex,P.xz*vec2(.0013,.0024)+t*.43);

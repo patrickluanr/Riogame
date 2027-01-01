@@ -49,6 +49,7 @@ export class Avenue extends StreetMap {
   center = new T.Vector2(Infinity, Infinity)
   last = new T.Vector2(Infinity, Infinity)
   courts: Court[] = []
+  portals: import('./metroPlan').Portal[] = []
   amenities: Facility[] = []
   propMesh?: { packet: RoadTile['scene']['props']; parts: RoadTile['scene']['propParts']; index: T.BufferAttribute }
   onPropsChanged?: () => void
@@ -618,6 +619,7 @@ export class Avenue extends StreetMap {
       this.grass.bind(scene.cover)
       this.courts = scene.courts
       this.amenities = scene.amenities
+      this.portals = scene.portals
       this.propMesh = propIndex && { packet: scene.props, parts: scene.propParts, index: propIndex }
       this.onPropsChanged?.()
       const parking = this.city.shared.bayFrames.value as Float32Array

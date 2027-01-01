@@ -1,3 +1,5 @@
+import { localPoint, portals, streetPoint } from './metroPlan'
+import network from './metroNetwork'
 import { business, corridor, districtIndex, median, siteLife, type District } from './districtLife'
 import { Studio } from './rioForms'
 import { forestFloor } from './mata'
@@ -434,6 +436,24 @@ export class Streetscape extends StreetMap {
       posts.set(best, signs.push(label) - 1)
     }
     if (added) this.bind(segments, g, obstacles)
+    const gates=portals.filter(g=>Math.hypot(g.x-x,g.z-z)<232)
+    for(const gate of gates){
+      const mid=streetPoint(gate,0,-3.87)
+      // Grass sprays span their entire two-metre cell. Remove roots along
+      // the retaining walls as well as in the actual stair opening.
+      const col = Math.round((mid.x - cover.x) / 2)
+      const row = Math.round((mid.z - cover.z) / 2)
+      for (let j = Math.max(0, row - 4); j <= Math.min(127, row + 4); j++)
+        for (let i = Math.max(0, col - 4); i <= Math.min(127, col + 4); i++) {
+          const q = localPoint(gate, cover.x + i * 2, cover.z + j * 2)
+          if (Math.abs(q.x) < 2.68 && q.z < 1.54 && q.z > -8.91) cover.pixels[i + 128 * j] = 0
+        }
+      this.registerBody(body(mid.x,mid.z,gate.yaw,1.28,3.5))
+      for(const s of [-1,1]){
+        const p=streetPoint(gate,1.15*s,0)
+        this.register(p.x,p.z,.17)
+      }
+    }
     fixturesNear(x, z, (item) => this.registerBody(item))
     const sign = (s: Strip, u: number, h: number, v: number) => {
       if (!s.road.name) return
@@ -549,7 +569,7 @@ export class Streetscape extends StreetMap {
     transmission(props, this, survey, x, z, clear, fix)
     let matches = 0
     const courts: Court[] = [],
-      amenities: Facility[] = []
+      amenities: Facility[] = gates.map(g => [g.x, g.z, 'metro', network.stations[g.station].name])
     const nearby = spaces.fields.near(x, z).map((row) => ({ row, d: Math.hypot(row[0] - x, row[1] - z) }))
     for (const { row, d } of nearby.sort((a, b) => a.d - b.d)) {
       if (d > 260 || courts.length >= maxCourts) break
@@ -654,10 +674,6 @@ export class Streetscape extends StreetMap {
       const steps = Math.ceil((half - pad) / pad)
       const options = [[0, 0]]
       if (nearest <= 2.5) options.push([0.64, 0], [1.28, 0], [1.85, 0])
-      if (kind === 'metro')
-        for (const r of [1.86, 3.4, 4.95, 6.35, 8.2, 9.85, 11.6])
-          for (let k = 0; k < 12; k++)
-            options.push([r * Math.sin((k * Math.PI) / 6), r * Math.cos((k * Math.PI) / 6)])
       for (const [shift, along] of options) {
         const px = u + sn * shift + c * along,
           pz = v - c * shift + sn * along
@@ -674,9 +690,7 @@ export class Streetscape extends StreetMap {
         if (circles.length !== 2 * steps + 1) continue
         const emit = () => {
           furnishPoint(props, feature, px, h, pz, angle, dist < 70, signs)
-          // Leave the passage between metro sign pillars open.
-          for (const [a, b, r] of circles)
-            if (kind !== 'metro' || Math.hypot(a - px, b - pz) > 0.72) this.register(a, b, r)
+          for (const [a, b, r] of circles) this.register(a, b, r)
         }
         const breakable = facilityProps[kind]
         if (breakable) record(breakable, px, h, pz, emit)
@@ -1345,6 +1359,7 @@ export class Streetscape extends StreetMap {
       lots,
       bays,
       courts,
+      portals: gates,
       amenities,
       parked,
       signs,
