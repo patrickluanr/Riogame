@@ -171,6 +171,7 @@ void main(){
   float d=length(local);
   float spec=0.;
   float enamel=0.;
+  float windowMask=0.,coating=.18;
   float emit=0.;
   float ao=1.;
   float roughness=.62;
@@ -610,7 +611,7 @@ void main(){
     col=mix(vec3(.156,.249,.314),vec3(.624,.719,.78),smoothstep(.43,.49,max(cell.x,cell.y)));
     enamel=.51;spec=.57;roughness=.19;
   }else if(k>71.5&&k<72.5){
-    metalness=.64;spec=.71;enamel=.56;roughness=.138;
+    windowMask=1.;coating=.91;roughness=.138;
     float level=.5+.5*cos(P.y*1.8);
     col*=.78+.27*level;
     col=mix(col,vec3(.982,.671,.309),afterDark()*(.38+.27*level));
@@ -643,7 +644,7 @@ void main(){
     vec3 jewel=mix(paint,paint.gbr,.52*fract(dot(floor(st),vec2(.43,.7))));
     col=jewel*(.66+.39*step(.7,pane.y+pane.x))*(1.-.81*smoothstep(.44,.49,max(lead.x,lead.y)));
     emit=1.61*afterDark()+.18;
-    enamel=.23;
+    windowMask=1.-smoothstep(.44,.49,max(lead.x,lead.y));
   }else if(k>77.5&&k<79.5){
     // Recessed sash windows and full-height office glazing.
     vec2 uv=st;
@@ -662,7 +663,7 @@ void main(){
     vec3 interior=mix(paint*(.72+.46*light),vec3(.956,.702,.39),lamp);
     float sash=max(border,cover*(1.-office))*(1.-smoothstep(110.,330.,d));
     col=mix(interior,mix(vec3(.66,.62,.53),vec3(.21,.24,.25),office),sash);
-    enamel=.46*(1.-sash);
+    windowMask=1.-sash;coating=mix(.24,.91,office);
     emit=lamp*(1.-sash);
     spec=.52;
     roughness=.24;
@@ -700,7 +701,7 @@ void main(){
     float glazing=glass*smoothstep(.011,.025,q.x)*smoothstep(.013,.026,q.y);
     col=mix(vec3(.794,.748,.665)*(.91+.09*texture2D(paving,front*.3).r),vec3(.193,.265,.285),glazing);
     if(light>.73){col=mix(col,vec3(.963,.749,.423),glazing*afterDark());emit=glazing*afterDark();}
-    enamel=glazing*.41;
+    windowMask=glazing;
   }else if(k>75.5&&k<76.5){
     vec2 q=fract(st);
     vec2 border=abs(q-.5);
@@ -815,7 +816,7 @@ void main(){
     if(desk.y<.176)col=vec3(.34,.235,.164);
     if(abs(desk.x-.32)<.147&&abs(desk.y-.31)<.102)col=vec3(.091,.133,.147);
     if(st.y>.77+.07*tag.y)col=vec3(.45,.43,.39)*(.72+.17*cos(st.y*113.));
-    enamel=.34;
+    windowMask=1.;
     emit=.44+.36*lamp;
   }else if(k>85.5&&k<86.5){
     // Metric openings leave actual depth between the street and the lobby.
@@ -1135,8 +1136,8 @@ void main(){
     col=mix(paint*.49,mix(paint,vec3(.93,.96,.9),n*.43),shell);
     if(st.x<1.2)col=vec3(.49+.16*step(.26,seat.y));
   }else if(k>38.5&&k<39.5){
-    vec3 interior=displayRoom(norm,normalize(P-cameraPosition),st,paint,tag.y,d);
-    gl_FragColor=vec4(aerial(interior),1.);
+    vec4 interior=displayRoom(norm,normalize(P-cameraPosition),st,paint,tag.y,d);
+    gl_FragColor=vec4(aerial(interior.rgb),1.-interior.a);
     return;
   }else if(k>37.5&&k<38.5){
     vec2 tile=fract(vec2(dot(P.xz,vec2(-norm.z,norm.x)),P.y)*5.);
@@ -1209,7 +1210,7 @@ void main(){
       skyValue=mix(skyValue,clouds,smoothstep(.05,.24,ref.y));
     }
     #endif
-    if(enamel>.3)skyValue=streetReflection(ref,norm,d,skyValue);
+    if(enamel>.3)skyValue=streetReflection(ref,norm,d,skyValue,false);
     float skyline=smoothstep(-.18,.25,ref.y);
     vec3 mirror=mix(vec3(.144,.176,.184),skyValue,skyline);
     if(k<1.5){
@@ -1286,6 +1287,11 @@ void main(){
   }
   #endif
   result+=emit*col*(1.-.69*day);
+  if(windowMask>.001){
+    vec4 pane=windowGlass(result,norm,dir,d,windowMask,coating,shadow);
+    result=pane.rgb;
+    sheen=pane.a;
+  }
   gl_FragColor=vec4(aerial(result),1.-clamp(sheen,0.,.62));
 }`
 export function physical(uniforms: Record<string, T.IUniform>, pavement = false, landmark = false) {
