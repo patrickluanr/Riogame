@@ -1,3 +1,4 @@
+import {routes,stations,lineColor,lineAt} from './metro'
 import { asset, read, fetchJson } from './data'
 import type { Point, Route } from './gps'
 
@@ -38,6 +39,7 @@ export function cityMap(g: Player, resume: () => void) {
     title = dialog.querySelector('b')!
   const distance = document.getElementById('gpsDistance')!
   const chart = new Image()
+  const metroStops: Place[] = stations.map(({name,access:[a]})=>['Metrô · '+name,a.x,a.z,'Estação'])
   const markers: [number, number, number, number, string][] = []
   const icons: Record<string, Path2D> = {
     Posto: new Path2D('M-6 5H3M-5 5V-5H1V5M-4 -1H0M1 0H3V3Q5 5 5 2V-2L3 -5'),
@@ -372,6 +374,23 @@ export function cityMap(g: Player, resume: () => void) {
           Math.max([0.65, 1.2, 1.65, 2.3][i] / scale, [1, 3.7, 5.8, 8][i]) + (border ? 1.8 / scale : 0)
         ctx.stroke(p)
       })
+    // Draw the same alignments used to drive the trains. The thinner
+    // green stroke leaves orange edges visible on the shared trunk.
+    if(scale>.013){
+      for(const [i,line]of routes.entries()){
+        for(const [k,leg]of line.legs.entries()){
+          ctx.beginPath()
+          for(const [u,v]of leg)ctx.lineTo(u,v)
+          ctx.lineWidth=(i===1?2.2:4)/scale
+          ctx.strokeStyle=lineColor[lineAt(i,line.order[k],1)]
+          ctx.stroke()
+        }
+      }
+      for(const station of stations){
+        ctx.fillStyle='#fafafa';ctx.strokeStyle='#0b1b27';ctx.lineWidth=1.5/scale
+        ctx.beginPath();ctx.arc(station.x,station.z,3.5/scale,0,Math.PI*2);ctx.fill();ctx.stroke()
+      }
+    }
     trace(ctx, scale)
     ctx.restore()
     function screen(a: number, b: number): Point {
@@ -538,7 +557,8 @@ export function cityMap(g: Player, resume: () => void) {
         ].includes(row[3])
       )
         sights.push(row)
-    places = [...districts, ...rows, ...roads.map(([n, a, b]): Place => [n, a, b])]
+    sights.unshift(...metroStops)
+    places = [...districts, ...metroStops, ...rows, ...roads.map(([n, a, b]): Place => [n, a, b])]
     for (const place of places) keys.set(place, normalize(place[0]))
     search()
     render()

@@ -39,8 +39,11 @@ import { City } from './city'
 import { Pilot } from './navigation'
 import { vertex, sky, ocean, noiseMap, leafMap, scatteringTexture, scatterSunlight } from './shaders'
 
+import { MetroView } from './metroView'
+import { stations } from './metro'
 const { clamp, smoothstep } = T.MathUtils
 export class World {
+  private metroView?: MetroView
   ticks = new Set<(dt: number) => void>()
   camera = new T.PerspectiveCamera(49, 1, 1, 145000)
   scene = new T.Scene()
@@ -895,6 +898,8 @@ export class World {
   saveGame() {
     const g = this.pilot.ground
     if (!g.mode) return false
+    const portal=g.metro&&stations[g.metro.station].access[g.metro.access]
+    if(portal) return writeSave(createSave({position:{x:portal.x,y:0,z:portal.z},yaw:0,mode:'walk',timeHours:this.time,weather:this.weather}))
     try {
       return writeSave(createSave({ position: { x: g.pos.x, y: g.pos.y, z: g.pos.z }, yaw: g.yaw, mode: g.mode, timeHours: this.time, weather: this.weather }))
     } catch { return false }
@@ -945,7 +950,12 @@ export class World {
     await this.city.init()
     const start = new URLSearchParams(location.search).get('start')
     const site = [...entries, ...districtWalks].find(([slug]) => start === slug)
-    if (site)
+    const params = new URLSearchParams(location.search)
+    const station=Number(params.get('station')??20)
+    if (start==='metro' && stations[station]) {
+      const {x,z}=stations[station].access[0]
+      await this.pilot.ground.enter('walk',{...this.pilot.view,x,z},0)
+    } else if (site)
       await this.pilot.ground.enter('walk', { ...this.pilot.view, x: site[2], z: site[3] }, site[4], site[5])
     else if (start === 'boat' || start === 'atlantic' || start === 'lagoon') {
       this.pilot.ground.boat.launch = start === 'atlantic' ? 1 : start === 'lagoon' ? 2 : 0
@@ -973,6 +983,8 @@ export class World {
       await new Promise((res) => setTimeout(res, 24))
     if (this.pilot.ground.mode && !this.pilot.ground.flying)
       await this.pilot.ground.avenue.refresh(this.pilot.ground.pos.x, this.pilot.ground.pos.z)
+    if(start==='metro' && stations[station] && params.get('street')!=='1')
+      this.pilot.ground.enterMetro(station)
     this.renderer.setAnimationLoop(this.draw)
   }
   // Fire-and-forget content loads: catch, roll back any scene children
@@ -1411,6 +1423,20 @@ export class World {
     for (const tick of this.ticks) {
       tick(dt)
       this.redraw = true
+    }
+    const rider=this.pilot.ground
+    if (rider.metro) {
+      this.metroView ??= new MetroView()
+      this.metroView.render(this.renderer,rider.metro,rider.yaw,rider.pitch,dt,this.time)
+      if (!this.frames++) this.onReady()
+      this.fsr.shutter.reset()
+      this.redraw=this.dirty=true
+      return
+    }
+    if (this.metroView) {
+      this.metroView.dispose()
+      this.metroView=undefined
+      this.lastView.elements.fill(NaN)
     }
     const moved = !this.lastView.equals(this.camera.matrixWorld)
     const prior = this.lastView.elements

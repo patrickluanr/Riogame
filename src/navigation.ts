@@ -270,6 +270,7 @@ export class Pilot {
       if (e.repeat) return
       this.pressed.add(e.code)
       if (e.code === 'Escape') this.menu()
+      else if (this.ground.metro) return
       else if (e.code === 'KeyB' && this.city.ready && this.ground.mode)
         void this.ground.enter(this.ground.boating ? 'drive' : 'boat')
       else if (e.code === 'KeyJ' && this.city.ready && this.ground.mode)
@@ -287,6 +288,7 @@ export class Pilot {
     })
   }
   swap() {
+    if (this.ground.metro) return
     const g = this.ground
     if (g.flying || g.boating) void g.enter('drive')
     else if (g.mode && g.avenue.ready) void g.enter(g.driving ? 'walk' : 'drive')

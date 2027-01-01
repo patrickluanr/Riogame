@@ -655,7 +655,7 @@ export class Streetscape extends StreetMap {
       const options = [[0, 0]]
       if (nearest <= 2.5) options.push([0.64, 0], [1.28, 0], [1.85, 0])
       if (kind === 'metro')
-        for (const r of [1.86, 3.4, 4.95, 6.35])
+        for (const r of [1.86, 3.4, 4.95, 6.35, 8.2, 9.85, 11.6])
           for (let k = 0; k < 12; k++)
             options.push([r * Math.sin((k * Math.PI) / 6), r * Math.cos((k * Math.PI) / 6)])
       for (const [shift, along] of options) {

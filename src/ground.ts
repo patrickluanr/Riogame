@@ -1,3 +1,4 @@
+import { Metro, nameOf, nearMetro, stations, surface, type Access } from './metro'
 import { fleet } from './fleet'
 import { carBody, rebound, touches, type Contact } from './collision'
 import * as T from 'three'
@@ -230,7 +231,68 @@ export class Ground {
       dz = this.pos.z - this.car.group.position.z
     return dx * dx + dy * dy + dz * dz < 30.25
   }
+  private seekPortal = false
+  // Access coordinates can fall inside a building or a lane. Prefer a
+  // walkable approach with a clear view of both edges of the actual sign.
+  private approachMetro() {
+    const { x, z } = this.pos, block = this.avenue
+    const site = nearMetro(x, z)
+    if (!site) return
+    let tx = x, tz = z, radius = 16
+    for (const [u, v, kind, name] of block.amenities) {
+      const d = Math.hypot(u - x, v - z)
+      if (kind === 'metro' && name === nameOf(site.id) && d < radius) {
+        tx = u
+        tz = v
+        radius = d
+      }
+    }
+    const street = block.locate(tx, tz, false).nearest
+    const normal = street ? Math.atan2(street.dz, street.dx) : 0
+    let best = Infinity
+    for (const dist of [4.6, 3.6, 2.9, 5.8, 7, 9, 11, 13]) {
+      for (let i = 0; i < 24; i++) {
+        const a = normal + i * Math.PI / 12
+        const u = tx - dist * Math.sin(a), v = tz + dist * Math.cos(a)
+        let score = Math.abs(dist - 4.6) + Math.hypot(x - u, z - v) * .13 + 2 * Math.sin(a - normal) ** 2
+        if (score >= best || nearMetro(u, v)?.id !== site.id) continue
+        const point = block.locate(u, v, false)
+        if (point.ground < .3 || point.nearest?.road.kind ||
+            (point.nearest && point.nearest.road.tier >= 0 && point.off < .55) ||
+            block.blocked(u, v, .52) || block.traffic.blocked(u, v, .5, point.ground) || this.insideCar(u, v))
+          continue
+        for (const k of [.06, .28, .5, .72]) {
+          const px = u + (tx - u) * k, pz = v + (tz - v) * k
+          if (block.blocked(px, pz, .25)) score += 12
+          else if (block.blocked(px, pz, .57 + .32 * k)) score += 2
+        }
+        if (score >= best) continue
+        this.pos.set(u, point.ground, v)
+        this.yaw = a
+        this.pitch = -.095
+        best = score
+      }
+      if (best < 1.1) break
+    }
+  }
+  metro?: Metro
+  enterMetro(station: number, access?: Access) {
+    if (this.mode !== 'walk' || this.entering || this.metro || !stations[station]) return
+    this.p.cancel()
+    this.metro = new Metro(station, access)
+    this.yaw = this.look = 0
+    this.pitch = surface(station) ? -.25 : .285
+    this.speed = 0
+  }
+  leaveMetro() {
+    const m = this.metro
+    if (!m || m.onboard) return
+    const { x,z } = stations[m.station].access[m.access]
+    void this.enter('walk', {...this.p.view,x,z}, Math.PI, 0)
+  }
   async enter(mode: 'walk' | 'drive' | 'flight' | 'helicopter' | 'boat', target?: View, fieldYaw?: number, fieldPitch = 0) {
+    this.metro = undefined
+    this.seekPortal=mode==='walk' && !!target && (nearMetro(target.x,target.z)?.distance??1)<.1
     const v = { ...(target || this.p.view) }
     const inStart = !target && !this.mode
     const returnToCar = !target && this.mode === 'walk' && this.nearby
@@ -622,6 +684,21 @@ export class Ground {
     }
     const forward = bound(keyDown(p, this, 'KeyW', 'ArrowUp') - keyDown(p, this, 'KeyS', 'ArrowDown') + p.move.z, -1, 1)
     const side = bound(keyDown(p, this, 'KeyD', 'ArrowRight') - keyDown(p, this, 'KeyA', 'ArrowLeft') + p.move.x, -1, 1)
+    const metro=this.metro
+    if (metro) {
+      const dist=dt*(keyDown(p,this,'ShiftLeft','ShiftRight')?6.2:3.25)/Math.max(1,Math.hypot(side,forward))
+      const a=this.yaw
+      metro.move((Math.sin(a)*forward+Math.cos(a)*side)*dist,(-Math.cos(a)*forward+Math.sin(a)*side)*dist)
+      metro.tick(dt)
+      const {x,z}=metro.position
+      this.pos.set(x,this.avenue.city.ground(x,z)+metro.y-(surface(metro.station)?0:10.88),z)
+      this.speed=metro.speed
+      this.street='Metrô · '+nameOf(metro.next)
+      Object.assign(p.view,{x,z,y:this.pos.y})
+      this.streetText()
+      if (metro.exited) this.leaveMetro()
+      return
+    }
     if (this.boating) {
       this.boat.update(dt, forward, side, !!keyDown(p, this, 'Space'), !!keyDown(p, this, 'KeyV'))
       this.trackVelocity(dt)
@@ -629,6 +706,10 @@ export class Ground {
     }
     const block = this.avenue
     if (block.ready && !this.wasReady) {
+      if (this.seekPortal && !car) {
+        this.seekPortal = false
+        this.approachMetro()
+      }
       // A spawn may have moved from the door of a car onto a planted curb.
       const px = this.pos.x,
         pz = this.pos.z
