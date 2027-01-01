@@ -1,4 +1,3 @@
-import { stations } from './metro'
 import { bikeDetails } from './orla'
 import { read } from './data'
 import { Batch, type XYZ } from './mesh'
@@ -37,8 +36,6 @@ export async function publicSpaces() {
     return bucket
   }
   const places=nodes.filter(row=>row[2]!=='metro')
-  for(const station of stations)
-    for(const {x,z} of station.access) places.push([x,z,'metro',station.name])
   return { nodes: index(places, 225), fields: index(fields, 265) }
 }
 
@@ -160,9 +157,9 @@ export function furnishPoint(
   z: number,
   a: number,
   near: boolean,
-  labels: string[],
+  _labels: string[],
 ) {
-  const [ox, oz, kind, name] = feature,
+  const [ox, oz, kind] = feature,
     c = Math.cos(a),
     s = Math.sin(a)
   const p = (u: number, h: number, v = 0): XYZ => [x + c * u - s * v, y + h, z + s * u + c * v]
@@ -171,8 +168,7 @@ export function furnishPoint(
   const tube = (start: XYZ, end: XYZ, d: number, col: number) => b.bar(start, end, d, col, 3, false)
   const steel = 0xb9bfbc,
     dark = 0x2c3335,
-    orange = 0xed6a12,
-    white = 0xf3f0e4
+    orange = 0xed6a12
   const random = rng(Math.round(ox * 7381) ^ Math.round(oz * 8197))
   if (kind === 'bench') bench(b, x, y, z, a)
   if (kind === 'bin') bin(b, x, y, z)
@@ -194,46 +190,6 @@ export function furnishPoint(
     box(0, 1.05, 0, 0.48, 0.09, 0.47, steel)
     box(0, 1.102, 0, 0.37, 0.012, 0.34, dark)
     tube(p(-0.16, 1.08), p(-0.095, 1.19), 0.057, steel)
-  }
-  if (kind === 'metro') {
-    for (const d of [-1, 1]) {
-      box(d * 0.94, 1.52, 0, 0.14, 3.36, 0.16, steel)
-      box(d * 0.94, 0.25, 0, 0.182, 0.67, 0.198, 0x333d44)
-    }
-    box(0, 2.88, 0, 2.28, 0.64, 0.25, 0x095493)
-    box(0, 2.525, 0, 2.28, 0.065, 0.235, 0x73bfc6)
-    // Curved canopy, edge fascia and stainless steel handrails.
-    for (const side of [-1,1]) {
-      for (let j=0;j<12;j++) {
-        const arc=(t:number)=>p(1.14*Math.cos(t*Math.PI/12),3.17+.366*Math.sin(t*Math.PI/12),side*.42)
-        tube(arc(j),arc(j+1),.053,steel)
-        if (side===1) {
-          const u=Math.PI*(j+.5)/12
-          const pane=(t:number,v:number)=>p(1.14*Math.cos(t*Math.PI/12),3.184+.366*Math.sin(t*Math.PI/12),v)
-          b.quad(pane(j,-.41),pane(j+1,-.41),pane(j+1,.41),pane(j,.41),u<1.4?0x436778:0x628795,2)
-        }
-      }
-      box(.94*side,1.01,0,.05,.12,.823,0x0c7ba2)
-      box(.94*side,.89,0,.05,.08,.823,0x8dd542)
-    }
-    const title = 'Metrô  ·  ' + name.split(' / ')[0].replace(/^MetrôRio$/, 'Rio')
-    let slot = labels.indexOf(title)
-    if (slot < 0 && labels.length < 48) slot = labels.push(title) - 1
-    if (slot >= 0)
-      for (const d of [-1, 1]) {
-        const v = d * 0.132
-        b.quad(
-          p(-d * 1.1, 2.65, v),
-          p(d * 1.1, 2.65, v),
-          p(d * 1.1, 3.11, v),
-          p(-d * 1.1, 3.11, v),
-          white,
-          30,
-          1,
-          1,
-          slot,
-        )
-      }
   }
   if (kind === 'gym') {
     const teal = 0x1e747e,

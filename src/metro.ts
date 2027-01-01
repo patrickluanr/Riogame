@@ -3,6 +3,18 @@
 import network from './metroNetwork'
 export const { stations, routes } = network
 export type Access = (typeof stations)[number]['access'][number]
+import {
+  plans,
+  stops as boundaries,
+  railPoint,
+  carFrame,
+  localPoint,
+  streetPoint,
+  inHall,
+  landing,
+  lip,
+  stairFraction,
+} from './metroPlan'
 export const nameOf = (id: number) => stations[id].name
 export const surface = (id: number) => id >= 25
 export const modern = (id: number) => id >= 19 && id <= 24
@@ -65,19 +77,7 @@ export function itinerary(start: number, end: number, current = -1): Leg[] {
   return best ?? []
 }
 
-const tracks = routes.map(({ legs }) =>
-  legs.map((points) => {
-    const lengths = [0]
-    for (let i = 1; i < points.length; i++)
-      lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]))
-    return { points, lengths, length: lengths[lengths.length - 1] }
-  }),
-)
-const boundaries = tracks.map((line) => {
-  const distances = [0]
-  for (const { length } of line) distances.push(distances[distances.length - 1] + length)
-  return distances
-})
+const tracks = boundaries.map((line) => line.slice(1).map((d, i) => ({ length: d - line[i] })))
 // Track environment in projected metres. The bridge between São Conrado
 // and Jardim Oceânico crosses the Canal da Joatinga.
 export function sectionAt(service: number, distance: number) {
@@ -92,11 +92,8 @@ export function sectionAt(service: number, distance: number) {
 export const doorAt = (z: number) => Math.max(-63.25, Math.min(63.25, Math.round((z - 2.75) / 5.5) * 5.5 + 2.75))
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
 const smooth = (n: number) => clamp(n) ** 2 * (3 - 2 * clamp(n))
-// Two flights and a landing, with street height below the concourse
-// at viaduct stations. Local -Z runs towards the far end of the platform.
-export function floorAt(z: number, id: number) {
-  const flight = (v: number) => clamp(v / 6.4) * 2.72 + clamp((v - 8.4) / 6.4) * 2.72
-  return flight(z - 22) + (surface(id) ? -1 : 1) * flight(z - 52)
+export function floorAt(z: number) {
+  return stairFraction(z - 22, 44) * landing
 }
 export const doorOpen = (clock: number) => smooth(clock / 0.9) * smooth((14 - clock) / 1.1)
 export const trainOffset = (clock: number, side: number) =>
@@ -109,7 +106,31 @@ export class Metro {
   station: number
   access: number
   x = 0
-  z = 68
+  z = 15
+  // -2 is the island and its staircase, -1 is the shared mezzanine.
+  level = -2
+  walk: number[][] = []
+  crossing?: { path: number[][]; leaving: boolean }
+  exitChoice = 0
+  get site() {
+    return plans[this.station]
+  }
+  get baseYaw() {
+    return this.trip ? this.coach.yaw : this.site.yaw
+  }
+  get coach() {
+    const center = 22 * Math.min(5, Math.max(0, Math.floor((this.z + 66) / 22))) - 55
+    return { ...carFrame(this.service, this.chainage, this.onboard?.side ?? 1, center), center }
+  }
+  get world() {
+    if (!this.trip) return { ...streetPoint(this.site, this.x, this.z), y: this.site.y + this.y }
+    const f = this.coach
+    const v = this.z - f.center
+    return {
+      ...streetPoint(f, this.x - this.onboard!.side * 6.57, v * Math.cos(f.pitch)),
+      y: f.y - v * Math.sin(f.pitch),
+    }
+  }
   y: number
   trains: Train[]
   onboard?: Train
@@ -139,7 +160,9 @@ export class Metro {
   constructor(id: number, entry?: Access) {
     this.station = id
     this.access = Math.max(0, stations[id].access.indexOf(entry ?? stations[id].access[0]))
-    this.y = floorAt(this.z, id)
+    this.exitChoice = this.access
+    this.y = 0
+    if (entry) this.enterAccess(0, -0.04)
     this.trains = [train(1, id, -5.2), train(-1, id, -7.7)]
   }
   plan(id: number) {
@@ -150,7 +173,7 @@ export class Metro {
     return this.path[0]
   }
   get atPlatform() {
-    return this.z <= 21.6 || (Math.abs(this.x) > 2.6 && this.z < 65)
+    return this.level === -2 && (this.z <= 21.6 || (Math.abs(this.x) > 2.6 && this.z < 65))
   }
   get selected() {
     if (this.onboard) return this.onboard
@@ -165,23 +188,119 @@ export class Metro {
     return boundaries[this.service][i] + (this.trip?.distance ?? 0) * (this.onboard?.side ?? 1)
   }
   get position() {
-    const trip = this.trip
-    if (!trip) return { x: stations[this.station].x, z: stations[this.station].z }
-    const { lengths, points, length } = trip.track
-    const d = this.onboard!.side > 0 ? trip.distance : length - trip.distance
-    let k = 1
-    while (k < points.length - 1 && lengths[k] < d) k++
-    const a = points[k - 1],
-      b = points[k],
-      u = clamp((d - lengths[k - 1]) / Math.max(0.001, lengths[k] - lengths[k - 1]))
-    return { x: a[0] + (b[0] - a[0]) * u, z: a[1] + (b[1] - a[1]) * u }
+    if (!this.trip || !this.trip.distance) {
+      const { x, z } = this.site
+      return { x, z }
+    }
+    const { x, z } = railPoint(this.service, this.chainage)
+    return { x, z }
   }
-  // Accessible shortcut between the ticket hall and the island.
-  lift() {
+  enterAccess(x: number, z: number) {
+    this.level = this.access
+    const gate = this.site.gates[this.access],
+      p = streetPoint(gate, x, z)
+    this.x = p.x
+    this.z = p.z
+    this.y = gate.y - this.site.y
+  }
+  private get height() {
+    if (this.level === -2) return Math.abs(this.x) > 2.39 ? 0 : floorAt(this.z)
+    if (this.level === -1) return landing
+    const gate = this.site.gates[this.level],
+      p = localPoint(gate, this.x, this.z)
+    return landing + (gate.y - this.site.y - landing) * (1 - stairFraction(-p.z, gate.n))
+  }
+  // Optional assisted walking follows the same stairs, corners and wall tests as the stick.
+  follow(out: boolean) {
     if (this.onboard) return
-    this.x = 0
-    this.z = 15
-    this.y = 0
+    if (this.walk.length) {
+      this.walk = []
+      return
+    }
+    const path = this.walk,
+      exit = this.site.gates[this.exitChoice]
+    if (this.level === -2) {
+      if (!out) {
+        path.push([0, 16])
+        return
+      }
+      if (Math.abs(this.x) > 2.39 || this.z < 12) {
+        const lane = this.x < 0 ? -2 : 2
+        if (this.z > 21) path.push([this.x, 16])
+        else path.push([lane, this.z], [lane, 16])
+      }
+      if (this.z <= 21 || Math.abs(this.x) > 2.39) path.push([0, 16])
+      path.push([0, lip], [0, 49])
+    } else if (this.level >= 0) {
+      const g = this.site.gates[this.level]
+      if (!out || this.level !== this.exitChoice) path.push(...g.path.slice(0, -1))
+    } else {
+      let best = Infinity,
+        route: number[][] = []
+      for (const g of this.site.gates)
+        for (let i = 1; i < g.path.length; i++) {
+          const [x, z] = g.path[i - 1],
+            [a, b] = g.path[i]
+          const t = clamp(((this.x - x) * (a - x) + (this.z - z) * (b - z)) / ((a - x) ** 2 + (b - z) ** 2 || 1))
+          const u = x + (a - x) * t,
+            v = z + (b - z) * t
+          const d = Math.hypot(this.x - u, this.z - v)
+          if (d < best) {
+            best = d
+            route = [[u, v], ...g.path.slice(i, -1)]
+          }
+        }
+      path.push(...route)
+    }
+    if (out) {
+      if (this.level !== this.exitChoice) path.push(...exit.path.slice(0, -1).reverse())
+      const p = streetPoint(exit, 0, 0.65)
+      path.push([p.x, p.z])
+    } else path.push([0, lip], [0, 16])
+  }
+  assist(dt: number) {
+    while (this.walk.length) {
+      const [x, z] = this.walk[0],
+        dx = x - this.x,
+        dz = z - this.z
+      const dist = Math.hypot(dx, dz)
+      if (dist < 0.04) {
+        this.walk.shift()
+        continue
+      }
+      const k = Math.min(1, (4.6 * dt) / dist)
+      this.move(k * dx, k * dz)
+      if (Math.hypot(x - this.x, z - this.z) >= dist - 0.00001) this.walk = []
+      return this.site.yaw + Math.atan2(dx, -dz)
+    }
+  }
+  private passage(x: number, z: number) {
+    if (this.level >= 0) {
+      const gate = this.site.gates[this.level],
+        p = localPoint(gate, x, z)
+      if (Math.abs(p.x) > 0.93) return false
+      if (p.z > 0) {
+        this.exited = true
+        this.walk = []
+      }
+      if (-p.z >= gate.length + 0.008) this.level = -1
+      return true
+    }
+    if (z < lip && z > lip - 0.3 && Math.abs(x) < 2.05) {
+      this.level = -2
+      return true
+    }
+    for (const [i, gate] of this.site.gates.entries()) {
+      const p = localPoint(gate, x, z)
+      if (Math.abs(p.x) < 0.94 && p.z >= -gate.length - 0.006 && p.z < -gate.length + 0.28) {
+        this.level = this.access = i
+        return true
+      }
+    }
+    if (!inHall(this.station, x, z)) return false
+    if (z < 45.45 && z > 43.78 && Math.abs(x) < 2.7 && Math.abs(x - Math.round(x)) > 0.32) return false
+    if (z < 47.95 && z > 46.15 && Math.abs(x) > 2.18 && Math.abs(x) < 3.36) return false
+    return true
   }
   board(t: Train) {
     if (
@@ -192,9 +311,24 @@ export class Metro {
       doorOpen(t.clock) < 0.88
     )
       return false
-    this.z = doorAt(this.z)
-    this.x = t.side * 6.57
-    this.y = 0
+    this.walk = []
+    const path: number[][] = []
+    const side = t.side
+    let z = this.z
+    // Walk around the stairs or the column/bench island to change sides.
+    if (this.x * side < 0) {
+      if (z > 21) z = 18
+      if (z < 10) {
+        const col = Math.round((z + 5) / 12) * 12 - 5
+        if (z > col - 1 && z < col + 4) z = col - 1
+      }
+      if (z !== this.z) path.push([-side * 3.22, this.z], [-side * 3.22, z])
+      path.push([side * 2, z])
+    }
+    const door = doorAt(z)
+    if (Math.abs(this.x) < 4.35 || Math.abs(this.z - door) > 0.57) path.push([side * 3.89, z])
+    path.push([side * 4.62, door], [side * 6.57, door])
+    this.crossing = { path, leaving: false }
     if (this.target === this.station) this.target = -1
     this.onboard = t
     this.plan(this.target)
@@ -202,19 +336,55 @@ export class Metro {
   }
   alight() {
     const t = this.onboard
-    if (!t || this.trip || doorOpen(t.clock) < 0.88) return false
-    this.z = doorAt(this.z)
-    this.x = t.side * 3.85
-    if (!services(this.station, t.side).includes(t.service)) t.unloading = true
-    this.onboard = undefined
-    this.plan(this.target)
+    if (!t || this.trip || this.crossing || doorOpen(t.clock) < 0.88) return false
+    const z = doorAt(this.z)
+    this.crossing = {
+      path: [
+        [t.side * 5.41, z],
+        [t.side * 3.85, z],
+      ],
+      leaving: true,
+    }
     return true
   }
+  private throughDoor(dt: number) {
+    const passage = this.crossing!
+    const t = this.onboard!
+    let remaining = 4.25 * dt
+    while (passage.path.length) {
+      const [x, z] = passage.path[0]
+      const dx = x - this.x,
+        dz = z - this.z,
+        d = Math.hypot(dx, dz)
+      if (d > remaining) {
+        this.x += (dx * remaining) / d
+        this.z += (dz * remaining) / d
+        return
+      }
+      this.x = x
+      this.z = z
+      passage.path.shift()
+      remaining -= d
+    }
+    this.crossing = undefined
+    if (passage.leaving) {
+      if (!services(this.station, t.side).includes(t.service)) t.unloading = true
+      this.onboard = undefined
+      this.plan(this.target)
+    }
+  }
   private step(dx: number, dz: number) {
+    if (this.crossing) return
     const x = this.x + dx,
       z = this.z + dz,
       u = Math.abs(x),
       v = Math.abs(this.x)
+    if (this.level !== -2) {
+      if (!this.passage(x, z)) return
+      this.x = x
+      this.z = z
+      return
+    }
     const current = this.onboard
     if (current) {
       if (Math.abs(z) > 65.12 || x * current.side > 7.61) return
@@ -236,9 +406,7 @@ export class Metro {
       }
       if (z > 21.65 && u > 2.39 !== v > 2.39) return
       if (z > 21.65 && u < 2.39 && u > 2.03) return
-      if (z > 43.85 && z < 45.35 && u < 2.39 && Math.abs(((u + 0.5) % 1) - 0.5) > 0.345) return
-      if (z > 69.8 && u < 2.1) this.exited = true
-      if (z > 46.34 && z < 48.24 && u > 1.58 && u < 2.4) return
+      if (z >= lip && u < 2.39) this.level = -1
       if (z < 10 && u < 1.12) {
         const col = Math.round((z + 5) / 12),
           gap = z + 5 - col * 12
@@ -265,6 +433,7 @@ export class Metro {
     this.plan(this.target)
   }
   tick(dt: number) {
+    if (this.crossing) this.throughDoor(dt)
     if (this.trip) {
       const trip = this.trip,
         t = this.onboard!
@@ -280,7 +449,7 @@ export class Metro {
             : 20 * (trip.time - 10)
       if (left <= 0) {
         this.station = trip.to
-        this.access = 0
+        this.access = this.exitChoice = 0
         this.trip = undefined
         t.clock = 0
         const other = train(-t.side, this.station, -5)
@@ -290,6 +459,7 @@ export class Metro {
     } else {
       for (const t of this.trains) {
         if (t.service < 0) continue
+        if (this.crossing && t === this.onboard && t.clock >= 11.7) continue
         const was = t.clock
         t.clock += dt
         if (was < 11.7 && t.clock >= 11.7) this.event++
@@ -312,7 +482,7 @@ export class Metro {
         }
       }
     }
-    const goal = this.onboard || Math.abs(this.x) > 2.39 ? 0 : floorAt(this.z, this.station)
+    const goal = this.height
     this.y += (goal - this.y) * (1 - Math.exp(-dt * 26))
   }
 }

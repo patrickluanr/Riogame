@@ -45,6 +45,7 @@ console.log(
 )
 const av = new StreetMap()
 av.bind(tile.segments, tile.g, tile.scene.obstacles, tile.scene.fixed, tile.scene.bodies)
+av.portals = tile.scene.portals
 av.traffic = { blocked: () => false }
 av.city = { root: new T.Group(), ground: () => 4, shared: { weather: { value: new T.Vector3() } } }
 av.terrain = () => 5
@@ -466,4 +467,48 @@ console.log('Cessna GTA flight: pitch, energy, stall, landing, crash, ditch, tur
   assert.equal(g.yaw, 1.14)
   assert(g.pos.x === 23340 && g.pos.z === 5300)
   console.log('Boat controls, wake, helm, vehicle transitions and lagoon restore OK')
+}
+
+// Use the actual street worker, including pavement heights and blockers.
+// The Maracanã approach used to be rejected by an adjacent viaduct.
+{
+  const { portals, streetPoint } = await import('../src/metroPlan.ts')
+  const { gradeAt } = await import('../src/surface.ts')
+  for (const station of [20, 38]) {
+    const gate = portals.find(g => g.station === station)
+    const { x, z } = gate
+    const cells = Object.keys(region).map(k => ({
+      id: +k, x: (k % 40) * 2000 - 40000, z: Math.floor(k / 40) * 2000 - 24000,
+      canBuild: !!buildings[k],
+    })).filter(c => Math.abs(c.x + 1000 - x) < 1520 && Math.abs(c.z + 1000 - z) < 1520)
+    await self.onmessage({ data: { x, z, cells } })
+    assert.equal(tile.error, undefined)
+    const street = new StreetMap()
+    const { segments, g: grades, scene } = tile
+    street.bind(segments, grades, scene.obstacles, scene.fixed, scene.bodies, scene.steps)
+    street.terrain = (u, v) => gradeAt(grades, u, v)
+    street.traffic = { blocked: () => false }
+    street.portals = scene.portals
+    street.city = av.city
+    street.ready = true
+    const p = { ...pilot, camera: new T.PerspectiveCamera(), move: new T.Vector3(), view: {} }
+    const walker = new Ground(p, street)
+    walker.mode = 'walk'
+    walker.yaw = gate.yaw
+    const start = streetPoint(gate, 0, 3.5)
+    walker.pos.set(start.x, gate.y, start.z)
+    walker.keys.add('KeyW')
+    for (let i = 0; i < 100; i++) {
+      const last = walker.pos.clone()
+      walker.update(1 / 60, i * 1000 / 60)
+      assert.ok(last.distanceTo(walker.pos) < .3, 'jump at street threshold')
+    }
+    assert.equal(walker.metro?.station, station)
+    walker.keys.clear()
+    walker.keys.add('KeyS')
+    for (let i = 0; i < 100; i++) walker.update(1 / 60, i * 1000 / 60)
+    assert.equal(walker.metro, undefined)
+    assert.ok(Math.hypot(walker.pos.x - start.x, walker.pos.z - start.z) < .1)
+  }
+  console.log('Entered and left the Ipanema and Maracanã stairs on foot')
 }

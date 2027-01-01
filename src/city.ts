@@ -4,6 +4,7 @@
 // masks and colour tiles load here. ground() is the shared height query.
 import * as T from 'three'
 import { asset, elevation, fetchJson, file, readView, yieldFrame } from './data'
+import { cutWells } from './metroCuts'
 import { grid } from './relief'
 import { vertex, earth, facade } from './shaders'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
@@ -508,7 +509,7 @@ export class City {
         // A turn can hide a still-resident tile. Keep its geometry paired
         // with its committed tolerance until dropLand clears c.data.
         if (c.data !== heights) return
-        const geo = geometry(data)
+        const geo = geometry(cutWells(data, c.x, c.z, 2000))
         if (c.surface.geometry !== c.base) this.queueDispose(c.surface.geometry)
         c.surface.geometry = geo
         this.changed = true
@@ -559,7 +560,7 @@ export class City {
         row = (id / 40) | 0,
         x = col * 2000 - 40000,
         z = row * 2000 - 24000
-      const base = geometry(grid(region, 2001, row * 50 * 2001 + col * 50, 5, 50, 40))
+      const base = geometry(cutWells(grid(region, 2001, row * 50 * 2001 + col * 50, 5, 50, 40), x, z, 2000))
       const surface = new T.Mesh(base, this.mat(x, z))
       surface.position.set(x, 0, z)
       surface.frustumCulled = true
@@ -755,7 +756,7 @@ export class City {
                 return
               }
               const next = geometry(
-                grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40),
+                cutWells(grid(this.heights, 2001, ((c.id / 40) | 0) * 50 * 2001 + (c.id % 40) * 50, stride, 50, 40), c.x, c.z, 2000),
               )
               next.userData.stride = stride
               c.bases.set(stride, next)

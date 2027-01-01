@@ -16,11 +16,11 @@ pin. GPS uses the game map and is unsuitable for real-world navigation.
 
 ## Riding MetrôRio
 
-Open [Nossa Senhora da Paz](https://patrickluanr.github.io/Riogame/?start=metro) or find **Metrô** in the pause menu or on the city map. Walk up to a station on foot and tap **Metrô** or press **E**. Use the stick or WASD and drag to look. Walk through the gates and follow **Plataformas**, or use the lift shortcut.
+Open [Nossa Senhora da Paz](https://patrickluanr.github.io/Riogame/?start=metro&street=1) or find **Metrô** in the pause menu or on the city map. Walk under the station sign and take the stairs. You can turn around at any point and walk back outside. Use the stick or WASD and drag to look. Walk through the gates and follow **Plataformas**, or tap **Walk to platform** for assisted walking. Moving the stick cancels the assist.
 
 - Tap **M** at the top left or press **T** to choose a destination or a street exit. The game guides you to the right train and gets you off at transfers and your destination. Board the connecting train yourself.
 - Walk through an open door, or choose the **Board** or **Wait** action. **E** uses the first action and **Q** the second. During the trip **E** toggles 8× travel speed. **Free ride** lets you choose where to get off.
-- Follow **Saída** up the stairs or use the **Saída** shortcut. Saves resume outside the last station.
+- Follow the **Saída** signs or tap **Saída** to walk to the selected street exit. Saves resume outside the last station.
 
 The simulation uses weekday service with through trains between lines 1 and 4 and line 2 via Cidade Nova. Station layouts, departures, depths and travel times are approximate. See [the data notes](docs/data-pipeline.md#metrôrio) for coverage and sources.
 

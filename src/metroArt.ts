@@ -14,6 +14,15 @@ export const halfPi = Math.PI / 2
 type Draw = (c: CanvasRenderingContext2D, w: number, h: number) => void
 type Part = { shape: T.BufferGeometry; finish: T.Material; items: [T.Matrix4, number][] }
 
+// Rio composites its main target in gamma 2. Three's stock materials
+// normally write linear values to offscreen targets, crushing the midtones here.
+function cityOutput(shader: T.WebGLProgramParametersWithUniforms) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <colorspace_fragment>',
+    'gl_FragColor.rgb = sqrt(max(vec3(0.), gl_FragColor.rgb));',
+  )
+}
+
 // One instanced draw for each geometry/finish pair. Station permutations
 // reuse the same materials, textures and section profiles along the journey.
 export class Materials {
@@ -115,13 +124,13 @@ export class Materials {
   })
   // Each stop has unique signage. Keep only the textures used by the
   // current platform and the train destination boards.
-  pruneSigns(scene: T.Scene) {
+  pruneSigns(scene: T.Object3D) {
     const keep = new Set<T.Material>()
     scene.traverse((node) => {
       if (node instanceof T.InstancedMesh) keep.add(node.material)
     })
     for (const [key, m] of this.extra) {
-      if (key.includes('|') && m instanceof T.MeshBasicMaterial && !keep.has(m)) {
+      if (key.includes('|') && !keep.has(m)) {
         m.map?.dispose()
         m.dispose()
         this.extra.delete(key)
@@ -338,6 +347,8 @@ export class Kit {
       people.userData.local = true
       this.group.add(people)
     }
+    for (const o of this.group.children)
+      if (o instanceof T.Mesh) o.material.onBeforeCompile = cityOutput
     return this.group
   }
 }

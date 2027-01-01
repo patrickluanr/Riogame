@@ -1,15 +1,4 @@
-import {
-  nearMetro,
-  nameOf,
-  lineAt,
-  lineColor,
-  terminal,
-  stations,
-  routes,
-  doorOpen,
-  services,
-  type Train,
-} from './metro'
+import { nameOf, lineAt, lineColor, terminal, stations, routes, doorOpen, services, type Train } from './metro'
 import type { Pilot } from './navigation'
 
 const label = (node: HTMLElement, value: string) => {
@@ -109,9 +98,9 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
         )
         picker.add(opt)
       }
-      picker.value = String(m.access)
+      picker.value = String(m.exitChoice)
       picker.onchange = () => {
-        m.access = +picker.value
+        m.exitChoice = +picker.value
       }
       footer.append(picker)
     }
@@ -123,27 +112,19 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
   function use(second = false) {
     if (p.paused || g.mode !== 'walk') return
     const m = g.metro
-    if (!m) {
-      const site = nearMetro(g.pos.x, g.pos.z)
-      if (site) g.enterMetro(site.id, site.access)
-      return
-    }
+    if (!m) return
+    if (m.crossing) return
     if (m.trip) {
       m.fast = !m.fast
       return
     }
     if (m.onboard) {
       if (second && m.onboard.clock < 11.7) m.onboard.clock = 11.69
-      else if (!second && m.alight()) {
-        g.yaw = Math.PI
-        g.pitch = 0.02
-      }
+      else if (!second) m.alight()
       return
     }
     if (!m.atPlatform) {
-      m.lift()
-      g.pitch = 0.03
-      g.yaw = 0
+      m.follow(false)
       return
     }
     const t = second ? m.departures.find((t) => t !== m.selected) : m.selected
@@ -160,7 +141,7 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
   }
   main.onclick = () => use()
   other.onclick = () => use(true)
-  exit.onclick = () => g.leaveMetro()
+  exit.onclick = () => g.metro?.follow(true)
   document.addEventListener(
     'keydown',
     (e) => {
@@ -194,9 +175,7 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
     if (!m) {
       queued = undefined
       if (!other.hidden) other.hidden = true
-      const site = g.mode === 'walk' && nearMetro(g.pos.x, g.pos.z)
-      if (site) action(main, key[0] + 'Metrô  ·  ' + cap(site.id), '#299ed3')
-      else if (!main.hidden) main.hidden = true
+      if (!main.hidden) main.hidden = true
       return
     }
     if (queued) {
@@ -205,13 +184,12 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
         (!m.guide || m.guide.side !== queued.side || m.guide.service === queued.service) &&
         m.board(queued)
       ) {
-        g.yaw = queued.side === 1 ? 0 : Math.PI
-        g.pitch = 0.02
         queued = undefined
       }
     }
     const { trip, onboard: t, station: id, guide } = m
     exit.hidden = !!t
+    label(exit, m.walk.length ? 'Stop' : 'Saída')
     const line = t ? lineAt(t.service, id, t.side) : guide ? lineAt(guide.service, id, guide.side) : 0
     label(badge, line ? String(line) : 'M')
     const color = line ? lineColor[line] : '#1582b5'
@@ -237,7 +215,9 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
         ' m   ·   ' +
         sub
     label(subtitle, sub)
-    if (trip) {
+    if (m.crossing) {
+      main.hidden = other.hidden = true
+    } else if (trip) {
       action(main, key[0] + (m.fast ? 'Normal speed' : 'Speed up  ×8'), color)
       other.hidden = true
     } else if (t) {
@@ -247,7 +227,7 @@ export function metroHUD(p: Pilot, hud: HTMLElement) {
       if (!other.hidden)
         action(other, key[1] + 'Depart  ·  ' + Math.max(0, Math.ceil(14.7 - t.clock)) + 's', color)
     } else if (!m.atPlatform) {
-      action(main, key[0] + 'Lift to platform', '#ffba2f')
+      action(main, key[0] + (m.walk.length ? 'Stop walking' : 'Walk to platform'), '#ffba2f')
       other.hidden = true
     } else {
       const a = m.selected,

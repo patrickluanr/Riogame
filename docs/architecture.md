@@ -138,7 +138,10 @@ presence/no-stale, not duplicate-freedom — see above).
 | `metroArt.ts` | Instanced parts, shared materials, signage, passengers and resource disposal. |
 | `metroStation.ts` | Halls, stairs, platforms, running tunnels, viaducts and surface corridors. |
 | `metroTrain.ts` | Six-car trains, entrances, moving door leaves, interiors and displays. |
-| `metroView.ts` | Passenger camera, lighting, local track frame, exterior scenery and audio. World suspends the city render while riding. |
+| `metroView.ts` | Streams station groups and rail spans into the city scene. Animates individual cars in world coordinates. |
+| `metroPlan.ts` | Station and track coordinates, grade, stair movement and floor boundaries. |
+| `metroSurvey.ts` | Generated entrances, corridor polygons and smoothed rail profiles. |
+| `metroCuts.ts` | Indexed triangle clipping for physical stair wells in terrain and pavement. |
 | `metroHUD.ts` | Touch and key actions, service selection, itinerary and exits. |
 | `espacos.ts` | Public-space data (`espacos.bin`): facilities, sports courts, court paint/equipment placement. |
 | `helicopter.ts` | Batched helicopter airframe and independently animated rotors. |
