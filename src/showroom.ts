@@ -33,7 +33,7 @@ vec3 shopDetail(float slot, vec2 q,float lod){
   return slot<15.5?textureLod(shopRooms,uv,lod).rgb:textureLod(shopSpecialists,uv,lod).rgb;
 }
 ${fixtureBox}
-vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist){
+vec4 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist){
   // Varying interpolation can shift an integral atlas index across a row boundary.
   slot=floor(slot+.5);
   vec2 size=code.rg*vec2(255./32.,255./64.);
@@ -278,16 +278,11 @@ vec3 displayRoom(vec3 normal,vec3 eyeRay,vec2 uv,vec3 code,float slot,float dist
     }
   }
   float lip=min(min(uv.x,1.-uv.x)*size.x,min(uv.y,1.-uv.y)*size.y);
-  float facing=clamp(ray.z,0.,1.);
-  float edge=pow(1.-facing,4.);
-  vec3 reflected=reflect(eyeRay,normal);
-  vec3 glass=mix(vec3(.136,.176,.177),skySample(reflected),smoothstep(-.13,.35,reflected.y));
-  glass=streetReflection(reflected,normal,dist,glass);
   float smudge=textureLod(noiseTex,uv*size*.31,lod).a;
   color*=.59+.41*smoothstep(0.,.096,lip);
   color*=mix(lamp,vec3(1.),.6+.25*day);
-  color=mix(color,glass*(.21+.79*day),.056+.76*edge+.034*smudge+.067*day);
-  return color+vec3(.024,.031,.029)*(.46+smudge);
+  color+=vec3(.024,.031,.029)*(.46+smudge);
+  return windowGlass(color,normal,eyeRay,dist,1.,.055+.11*smudge,occult(P,normal));
 }
 #endif
 `

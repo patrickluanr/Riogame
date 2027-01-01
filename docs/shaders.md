@@ -301,6 +301,16 @@ weight to zero for packets wholly beyond 801 m, past the 800 m fade. It
 also handles the skyline in High water reflections. All variants share
 the same exposure, aerial perspective, shadow comparison and light entries.
 
+`windowGlass` blends squared display colours with an angle-dependent Fresnel
+weight. Shop displays, porter windows, landmark glass and procedural windows
+write inverse reflectance to opaque alpha. Near façades mask the effect by
+the opening, sash and exterior blinds. Distant packets retain filtered
+window coverage and atmospheric reflections. A filtered slice of the sky
+cloud field drifts with the same wind. High traces the local roof survey
+for approximate opposite façades and illuminated rooms, cutting downward
+rays at local grade using the existing diffuse and lamp atlases. No
+additional capture pass or texture allocation is needed.
+
 A 1024² RGBA8 light field covers 560 m. The alpha channel stores an estimate
 of the cosine-weighted fraction of sky obscured by buildings, computed in
 eight directions. Sky obstruction reduces diffuse fill. For each newly

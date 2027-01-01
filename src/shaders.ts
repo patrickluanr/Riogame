@@ -258,13 +258,29 @@ uniform highp sampler2D urbanProbe;
 // contains static opaque footprints only. Missing data keeps the sky sample.
 // Each step skips the empty space to the next possible wall, bounded to six
 // taps in the near field on High. No extra scene capture or history buffer.
-mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dist, mediump vec3 sky){
-  if(streetReflections<.5||dist>72.||streetUV.z<.1||grading<.5||ray.y<-.29||ray.y>.88)return sky;
+mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dist, mediump vec3 sky, bool windowRay){
+  if(streetReflections<.5||dist>72.||streetUV.z<.1||grading<.5||ray.y<(windowRay?-.86:-.29)||ray.y>.88)return sky;
   highp vec2 origin=(P.xz-streetUV.xy+normal.xz*1.64)/streetUV.z+.5;
   highp float t=2.32;
+  // Looking down into a window from above, terminate at the local grade
+  // before tracing through the pavement to the building behind it.
+  highp float limit=58.;
+  if(windowRay&&ray.y<-.04&&max(abs(origin.x-.5),abs(origin.y-.5))<.49){
+    highp float gradeRoot=34.*textureLod(urbanProbe,vec2(origin.x,.5+.5*origin.y),0.).a;
+    limit=clamp((P.y-gradeRoot*gradeRoot)/-ray.y,0.,58.);
+    highp vec2 at=origin+ray.xz*(limit/streetUV.z);
+    highp float rim=max(abs(at.x-.5),abs(at.y-.5));
+    if(rim<.49&&limit<58.){
+      mediump vec3 bounce=textureLod(urbanProbe,vec2(at.x,.5+.5*at.y),0.).rgb;
+      mediump vec3 lamps=lampColor(textureLod(cityLight,at,0.).rgb)*afterDark();
+      mediump float fade=(1.-smoothstep(.4,.49,rim))*(1.-smoothstep(33.,58.,limit))
+        *(1.-smoothstep(34.,72.,dist))*smoothstep(.04,.19,-ray.y);
+      sky=mix(sky,clamp(.09+2.1*bounce,.11,.53)*day+.51*lamps,fade);
+    }
+  }
   for(int i=0;i<6;i++){
     highp vec2 uv=origin+ray.xz*(t/streetUV.z);
-    if(t>58.||max(abs(uv.x-.5),abs(uv.y-.5))>.49)break;
+    if(t>limit||max(abs(uv.x-.5),abs(uv.y-.5))>.49)break;
     highp vec4 sampleRoof=textureLod(urbanProbe,uv*vec2(1.,.5),0.);
     highp float roof=dot(sampleRoof.rg,vec2(16320.,63.75))/max(.01,sampleRoof.b);
     highp float ht=P.y+ray.y*t;
@@ -277,6 +293,18 @@ mediump vec3 streetReflection(highp vec3 ray, highp vec3 normal, highp float dis
       mediump vec3 masonry=mix(vec3(.356,.342,.318),vec3(.723,.685,.621),variation);
       mediump vec3 opposite=mix(masonry,vec3(.139,.215,.26)+.15*variation,pane*.79);
       opposite*=mix(vec3(.73,.81,.96),vec3(1.,.87,.69),warmth);
+      if(windowRay){
+        // Resolve bays on the surveyed roof silhouette. Warm rooms stay
+        // locked to the opposite wall as the observer moves past the pane.
+        highp vec2 hit=P.xz+normal.xz*1.64+ray.xz*t;
+        highp float bay=dot(hit,vec2(normal.z,-normal.x))*.34;
+        mediump float sash=1.-smoothstep(.29,.46,abs(fract(bay)-.5));
+        mediump float lit=step(.69,fract(sin(dot(floor(vec2(bay,floorNo)),vec2(4.37,8.91)))*137.));
+        opposite=mix(masonry,opposite,sash)*(.14+.86*day);
+        opposite+=vec3(1.,.754,.461)*pane*sash*lit*afterDark();
+        occlusion*=smoothstep(0.,1.5,limit-t);
+        occlusion*=1.-smoothstep(.4,.49,max(abs(uv.x-.5),abs(uv.y-.5)));
+      }
       return mix(sky,opposite,occlusion*.84*(1.-smoothstep(34.,72.,dist)));
     }
     t+=max(2.1,sampleRoof.a*120.-.87);
@@ -537,6 +565,41 @@ mediump float cloudShadow(){
   highp vec2 uv=(P.xz+sunDir.xz*((layer-P.y)/sunDir.y))*.00013+cloudWind();
   mediump float cover=cloudDensity(uv,.37,1.4,false);
   return 1.-.46*cover*fade;
+}
+// Architectural glazing. The detailed and distant passes share the same
+// Fresnel response. Use display-space squared radiance before the final grade.
+// Alpha carries the remaining screen-space reflection weight, not opacity.
+vec4 windowGlass(vec3 base, vec3 normal, vec3 viewRay, float dist, float coverage,
+                 float coating, float shadow){
+  vec3 ray=reflect(viewRay,normal);
+  float edge=1.-clamp(abs(dot(viewRay,normal)),0.,1.);
+  float edge2=edge*edge;
+  float fresnel=mix(.105+.245*coating,.89,edge2*edge2*edge);
+  vec3 sky=skySample(ray)+horizonGlow(max(0.,ray.y));
+  // Project onto the same wind advected cloud layer used for sunlight.
+  // One filtered density slice avoids a volumetric march per window.
+  if(ray.y>.035&&dist<750.&&day>.01){
+    float layer=1550.-650.*weather.x+.37*(820.+520.*weather.x);
+    float reach=max(0.,layer-P.y)/ray.y;
+    vec2 uv=(P.xz+ray.xz*reach)*.00013+cloudWind();
+    float cloud=cloudDensity(uv,.37,1.55+1.8*smoothstep(80.,750.,dist),false);
+    float weight=smoothstep(.035,.17,ray.y)*(1.-smoothstep(340.,750.,dist));
+    vec3 white=mix(vec3(.98,.972,.957),vec3(1.,.709,.516),warmth);
+    sky=mix(sky,white*day*(1.-.46*weather.x),weight*cloud*.87);
+  }
+  vec3 ground=mix(vec3(.046,.064,.094),vec3(.315,.344,.345),day);
+  vec3 environment=mix(ground,sky,smoothstep(-.19,.105,ray.y));
+  #ifndef DISTANT
+  environment=streetReflection(ray,normal,dist,environment,true);
+  #endif
+  float sun=max(0.,dot(ray,sunDir));
+  if(sun>.96){
+    float intensity=day*shadow*(1.-weather.x)*cloudShadow();
+    environment+=vec3(1.,.884,.694)*intensity*(.42*pow(sun,126.)+2.6*pow(sun,1750.));
+  }
+  environment*=mix(vec3(.966,.99,1.),vec3(.739,.923,1.),coating);
+  float amount=coverage*fresnel;
+  return vec4(sqrt(mix(base*base,environment*environment,amount)),coverage*(.105+.46*fresnel));
 }
 mediump vec3 surfaceLight(mediump vec3 base,mediump vec3 normal,mediump float shadow,mediump vec4 lux,out highp float sun){
   mediump vec3 sd=vec3(sunDir);
@@ -1324,6 +1387,8 @@ void main(){
   #endif
   vec3 reflections=vec3(0.);
   float glassAmount=0.;
+  float coating=0.;
+  vec3 windowNormal=norm;
   if(kind<4.){
     if(length(direction)<.001){
       norm=kind>2.5?normalize(cross(dFdx(N),dFdy(N)))*mat3(viewMatrix):vec3(0.,1.,0.);
@@ -1426,6 +1491,10 @@ void main(){
     float room=hash(floor(roomGrid)+floor(wallStart*.39)+vec2(floor(v*4093.),floor(materialSeed*719.)+profile*29.));
     vec3 glass=mix(vec3(.134,.205,.234),vec3(.535,.601,.614),room*.64+v*.3);
     win*=smoothstep(-.08,.08,dim.y);
+    // Carry the low-detail opening through the LOD crossfade, including
+    // the DISTANT shader where close is constant zero.
+    glassAmount=win*(1.-close);
+    coating=curtainWall?.94:ribbon?.68:store?.19:.18+.22*v;
     color=mix(paint,glass,win);
     color*=.935+.065*strip;
     color*=.62+.38*smoothstep(-1.,min(12.,h*.87),dim.y);
@@ -1633,7 +1702,7 @@ void main(){
       float facing=max(.001,-dot(ray,norm));
       vec3 tint=mix(vec3(.042,.095,.117),vec3(.176,.241,.246),room);
       float detail=1.-smoothstep(41.,159.,dist);
-      float drape=0.;
+      float drape=0.,blind=0.;
       if(detail>0.&&pane>.001&&!shed){
         vec3 localRay=vec3(dot(ray.xz,tangent),ray.y,facing);
         vec2 roomSize=store?vec2(span.x*2.,span.y):span;
@@ -1661,6 +1730,7 @@ void main(){
           float slat=q.y*52.;
           float shutter=smoothstep(.34+.39*fract(room*24.),.36+.39*fract(room*24.),coords.y);
           float fold=cos(6.283*slat)*(1.-smoothstep(.14,.78,fwidth(slat)));
+          blind=shutter*patina;
           tint=mix(tint,vec3(.723,.744,.711)*(.85+.147*fold),shutter*patina);
         }
       }
@@ -1671,7 +1741,7 @@ void main(){
       if(store)tint+=vec3(.065,.036,.016)*step(.421,room);
       vec3 wallColor=mix(plaster,frame,border);
       float opening=pane*(1.-crossbar);
-      glassAmount=opening*close;
+      glassAmount+=opening*(1.-blind)*close;
       wallColor=mix(wallColor,tint*recess,opening);
       float lamplit=step(store?.34:.69,room);
       // Room lighting carries the colour and contrast of the furnishings.
@@ -1692,14 +1762,9 @@ void main(){
         glow=0.;
       }
       color=mix(color,wallColor*mix(.59,1.,smoothstep(.0,1.72,dim.y)),close);
-      if(glassAmount>.001){
-      vec3 facadeNormal=normalize(norm+vec3(norm.z,0.,-norm.x)*(.009*(room-.5)+.002*sin(8.*coords.x)));
-      vec3 refl=reflect(ray,facadeNormal);
-      float grazing=max(0.,1.-facing);grazing*=grazing*grazing;
-      reflections=streetReflection(refl,facadeNormal,dist,skySample(refl))*mix(.119,.53,smoothstep(-.12,.256,refl.y));
-      reflections*=(.56+.324*room+.463*grazing)*(curtainWall?1.15:.827);
-      float glint=max(dot(sunDir,refl),0.);float glint2=glint*glint;float glint4=glint2*glint2;float glint8=glint4*glint4;float glint16=glint8*glint8;float glint32=glint16*glint16;reflections+=vec3(.76,.64,.521)*(glint32*glint32*glint)*shadow*day*(1.-weather.x);
-      }
+      // Small installation tilt and pane bow fade before a bay becomes subpixel.
+      vec2 bow=(fract(q)-.5)*.009+vec2(room-.5,fract(room*19.)-.5)*.012;
+      windowNormal=normalize(norm+(vec3(norm.z,0.,-norm.x)*bow.x+vec3(0.,bow.y,0.))*detail);
       bool masonry=style==0.&&h<18.&&!laje&&!shed&&!ceramic;
       mapping=vec4(wallUV*(masonry?.7:1.),ceramic?TILE:masonry?BRICK:PLASTER,.92*(1.-glassAmount));
     }
@@ -1715,7 +1780,13 @@ void main(){
   color+=vec3(.055,.053,.047)*day*smoothstep(.0,12.,h)*(1.-lightField.a);
   color+=(reflections*day+transmitted)*glassAmount;
   color+=glow*mix(vec3(1.34,.845,.465),vec3(.848,.984,1.122),step(.72,materialSeed));
-  gl_FragColor=vec4(aerial(color),1.-.24*glassAmount);
+  float sheen=.24*glassAmount;
+  if(abs(norm.y)<=.72&&glassAmount>.001){
+    vec4 pane=windowGlass(color,windowNormal,normalize(P-cameraPosition),dist,glassAmount,coating,shadow);
+    color=pane.rgb;
+    sheen=pane.a;
+  }
+  gl_FragColor=vec4(aerial(color),1.-sheen);
   #endif
 }`
 export const ocean =
