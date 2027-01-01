@@ -63,3 +63,33 @@ test('curb drifts are reproducible, have valid geometry and leave crossings clea
   assert.deepEqual(batch,samples(false))
   assert.equal(samples(true).p.length,0)
 })
+
+test('forest clusters are stable, stay within the surveyed mask and do not wrap rows', async () => {
+  const { canopyCell } = await import('../src/canopy.ts')
+  const mask = new Uint8Array(40000)
+  const sample = k => {
+    const out = []
+    canopyCell(mask, 73, k, -14000, 2000, (...tree) => out.push(tree))
+    return out
+  }
+  assert.deepEqual(sample(199), [])
+  mask[199] = mask[200] = 1
+  assert.equal(sample(199).length, 1)
+  assert.equal(sample(200).length, 1)
+  mask.fill(1)
+  const grove = []
+  for (let j = 10; j < 16; j++) for (let i = 10; i < 16; i++) {
+    const k = j * 200 + i
+    const group = sample(k)
+    assert.deepEqual(group, sample(k))
+    assert.equal(group.filter(t => !t[3]).length, 1)
+    for (const [x, z, size] of group) {
+      assert.equal(Math.floor((x + 14000) / 10), i)
+      assert.equal(Math.floor((z - 2000) / 10), j)
+      assert(size > .56 && size < 1.42)
+      for (const [u, v] of grove) assert(Math.hypot(u - x, v - z) >= 3.29)
+      grove.push([x, z])
+    }
+  }
+  assert(grove.length > 36 * 3)
+})

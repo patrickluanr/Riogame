@@ -185,6 +185,7 @@ presence/no-stale, not duplicate-freedom — see above).
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |
 | `transmission.ts` | Builds lattice towers and conductors along mapped transmission spans. |
+| `canopy.ts` | Shared deterministic placement of primary and secondary trees in mapped canopy cells. |
 | `trees.ts` | Tree forms and LOD including ficus, ipê, flamboyant and guapuruvu, canopy-tile forest streaming and near-tree placement (Nursery/Forest). |
 | `tunnels.ts` | Tunnel liner geometry following deck stations. |
 | `cityMap.ts` | Paused chart, touch gestures, waypoint selection and remaining distance on the rotating radar. |

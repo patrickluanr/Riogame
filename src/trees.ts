@@ -1,5 +1,7 @@
+import { canopyCell } from './canopy'
 import { indexInstances } from './instances'
 import * as T from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Batch, type XYZ } from './mesh'
 import { rng } from './roads'
 import { fetchJson, read, file, yieldFrame } from './data'
@@ -517,7 +519,7 @@ export class Nursery {
       const dx = px - x
       const dz = pz - z
       const d2 = dx * dx + dz * dz
-      const range = p ? 310 : 166
+      const range = p || tree[5] !== undefined ? 310 : 166
       if (d2 > range * range) continue
       const seed = Math.abs(Math.imul(Math.round(px * 10), 173827) ^ Math.imul(Math.round(pz * 10), 518427))
       const choices = y > 38 ? CHOICES_HIGH : CHOICES_LOW
@@ -575,7 +577,9 @@ export class Forest {
   private building = 0
   private buildQueue: (() => void)[] = []
   group = new T.Group()
-  geo = new T.IcosahedronGeometry(1, 0)
+  // The vertex shader derives normals directly from position. Weld the
+  // face seams so each crown has 12 reusable vertices instead of 60.
+  geo = mergeVertices(new T.IcosahedronGeometry(1, 0).deleteAttribute('normal').deleteAttribute('uv'))
   material: T.ShaderMaterial
   constructor(public city: City) {
     city.root.add(this.group)
@@ -590,7 +594,7 @@ export class Forest {
         vec2 delta=crown.xz-(cut.z>0.?cut.xy:cameraPosition.xz);
         float range=dot(delta,delta);
         float farWeight=smoothstep(360.*360.,520.*520.,range);
-        // Negative sizes identify the secondary crowns in each 20 m grid.
+        // Negative sizes identify the crowns outside the distant checkerboard.
         if((cut.z>0.&&range<162.*162.)||(crown.w<0.&&farWeight>=1.)){
           gl_Position=vec4(2.,2.,2.,1.);
           return;
@@ -703,41 +707,39 @@ export class Forest {
       // A center and a signed size replace 16 floats per instance.
       const batches = new Map<number, { coarse: number[]; fine: number[]; bounds: T.Box3 }>()
       const center = new T.Vector3()
-      let sliceStart = performance.now()
-      for (let i = 0; i < bits.length; i++) {
-        if (i && i % 512 === 0 && performance.now() - sliceStart > 4) {
-          await yieldFrame()
-          sliceStart = performance.now()
-        }
-        if (!bits[i]) continue
-        const col = i % 200,
-          row = Math.floor(i / 200)
-        const r = rng(Math.imul(id + 8, 628937) ^ Math.imul(i, 8157817))
-        const x = c.x + col * 10 + 1 + r() * 8,
-          z = c.z + row * 10 + 1 + r() * 8
-        const height = r()
-        // Fill gaps inside continuous Sentinel cover. Retain sparse
-        // silhouettes at forest edges and on isolated garden parcels.
-        const interior = col > 0 && row > 0 && col < 199 && row < 199 &&
-          bits[i - 1] && bits[i + 1] && bits[i - 200] && bits[i + 200]
-        if (r() < (interior ? .14 : .34)) continue
+      let key = 0, coarseCell = false
+      const add = (x: number, z: number, size: number, secondary: boolean) => {
         const y = this.city.ground(x, z)
-        if (y < 0.6) continue
-        const h = 2.8 + height * 3.6
-        const key = Math.floor(col / 50) + 4 * Math.floor(row / 50)
+        if (y < .6) return
+        const h = size * 4.48
         let batch = batches.get(key)
         if (!batch) {
           batch = { coarse: [], fine: [], bounds: new T.Box3() }
           batches.set(key, batch)
         }
-        const extra = !!(col % 2 || row % 2)
-        ;(extra ? batch.fine : batch.coarse).push(x, y + h * 0.5, z, extra ? -h : h)
-        batch.bounds.expandByPoint(center.set(x, y + h * 0.5, z))
+        const extra = secondary || !coarseCell
+        ;(extra ? batch.fine : batch.coarse).push(x, y + h * .5, z, extra ? -h : h)
+        batch.bounds.expandByPoint(center.set(x, y + h * .5, z))
+      }
+      let sliceStart = performance.now()
+      for (let i = 0; i < bits.length; i++) {
+        if (i && i % 256 === 0 && performance.now() - sliceStart > 4) {
+          await yieldFrame()
+          sliceStart = performance.now()
+        }
+        if (!bits[i]) continue
+        const col = i % 200, row = Math.floor(i / 200)
+        key = Math.floor(col / 50) + 4 * Math.floor(row / 50)
+        // Interleave primary crowns to close distant gaps without drawing
+        // the smaller secondary trees beyond the forest detail band.
+        coarseCell = (col + row) % 2 === 0
+        canopyCell(bits, id, i, c.x, c.z, add)
       }
       const group = new T.Group()
       for (const { coarse, fine, bounds } of batches.values()) {
         const g = new T.InstancedBufferGeometry()
         g.setAttribute('position', this.geo.attributes.position.clone())
+        g.setIndex(this.geo.index!.clone())
         const crown = new Float32Array(coarse.length + fine.length)
         crown.set(coarse)
         crown.set(fine, coarse.length)
