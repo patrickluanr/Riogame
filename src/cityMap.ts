@@ -42,6 +42,13 @@ export function cityMap(g: Player, resume: () => void) {
   const metroStops: Place[] = stations.map(({name,access:[a]})=>['Metrô · '+name,a.x,a.z,'Estação'])
   const markers: [number, number, number, number, string][] = []
   const icons: Record<string, Path2D> = {
+    Polícia: new Path2D('M0 -6L5 -4V0Q5 4 0 6Q-5 4 -5 0V-4ZM-2 0H2M0 -2V2'),
+    Bombeiros: new Path2D('M0 6Q-8 4 -4 -3L-2 0Q1 -3 0 -6Q10 3 0 6Z'),
+    Clínica: new Path2D('M-5 0H5M0 -5V5'),
+    Escola: new Path2D('M-6 -2L0 -5L6 -2L0 1ZM-4 0V4Q0 6 4 4V0'),
+    Correios: new Path2D('M-6 -4H6V4H-6ZM-6 -4L0 1L6 -4'),
+    Mercado: new Path2D('M-6 -5H-4L-2 2H4L6 -3H-3M-2 5H-1M3 5H4'),
+    Biblioteca: new Path2D('M0 -3L-5 -5V4L0 6L5 4V-5L0 -3V6'),
     Posto: new Path2D('M-6 5H3M-5 5V-5H1V5M-4 -1H0M1 0H3V3Q5 5 5 2V-2L3 -5'),
     Museu: new Path2D('M-6 -2L0 -6L6 -2ZM-4 0V4M0 0V4M4 0V4M-6 6H6'),
     Mirante: new Path2D('M-6 4L-1 -5L4 4ZM2 0L4 -2L7 4H4'),
@@ -456,6 +463,7 @@ export function cityMap(g: Player, resume: () => void) {
     markers.length = 0
     if (scale > 0.115)
       for (const [name, a, b, category] of sights) {
+        if (scale < .45 && (category === 'Escola' || category === 'Clínica')) continue
         const [u, v] = screen(a, b)
         if (u < 16 || u > width - 16 || v < 82 || v > height - 100 || (u > width - 78 && v > height - 242))
           continue
@@ -505,6 +513,7 @@ export function cityMap(g: Player, resume: () => void) {
   const sights: Place[] = []
   const districts: Place[] = []
   const keys = new Map<Place, string>()
+  const categories = new Map<Place, string>()
   function search() {
     results.replaceChildren()
     const query = normalize(input.value.trim())
@@ -512,7 +521,12 @@ export function cityMap(g: Player, resume: () => void) {
     const hits = []
     for (const place of places) {
       const key = keys.get(place)!
-      if (key.includes(query)) hits.push({ place, rank: key === query ? 0 : key.startsWith(query) ? 1 : 2 })
+      if (categories.get(place) === query) {
+        // Centre category searches on the area currently being browsed.
+        const distance = Math.hypot(place[1] - x, place[2] - z)
+        hits.push({ place, rank: -1 / (1 + distance) })
+      } else if (key.includes(query)) hits.push({ place, rank: key === query ? 0 : key.startsWith(query) ? 1 : 2 })
+      else if (categories.get(place)?.includes(query)) hits.push({ place, rank: 3 })
     }
     hits.sort((a, b) => a.rank - b.rank)
     for (const {
@@ -551,7 +565,7 @@ export function cityMap(g: Player, resume: () => void) {
           'Forte',
           'Estádio',
           'Barcas',
-          'Posto',
+          'Posto', 'Polícia', 'Bombeiros', 'Clínica', 'Escola', 'Correios', 'Mercado', 'Biblioteca',
           'Teatro',
           'Monumento',
         ].includes(row[3])
@@ -559,7 +573,10 @@ export function cityMap(g: Player, resume: () => void) {
         sights.push(row)
     sights.unshift(...metroStops)
     places = [...districts, ...metroStops, ...rows, ...roads.map(([n, a, b]): Place => [n, a, b])]
-    for (const place of places) keys.set(place, normalize(place[0]))
+    for (const place of places) {
+      keys.set(place, normalize(place[0]))
+      if (place[3]) categories.set(place, normalize(place[3]))
+    }
     search()
     render()
   }

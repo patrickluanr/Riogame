@@ -749,6 +749,9 @@ export function pierWalk(): import('./surface').Strip[] {
 
 // Walking viewpoints beside the procedural details, separate from landmarks.
 export const districtWalks = [
+  ['shell', 'Barra da Tijuca · Posto Shell', 772.6163, 9038.3087, .9263, -.042],
+  ['posto', 'Campo Grande · Posto ALE', -11738.29, -5499.27, 1.24948, -.09],
+  ['delegacia', 'Copacabana · 12ª DP', 26138.33, 5068.94, -.89523, .015],
   ['volley', 'Ipanema · Vôlei de praia', 23889.4, 7189.66, 0.351, 0.018],
   ['feira', 'Centro · Feira livre', 25785.74, -773.293, -1.128, 0.106],
   ['primatas', 'Tijuca · Cachoeira dos Primatas', 21669.93, 4013.52, -0.38, -0.16],

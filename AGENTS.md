@@ -75,7 +75,8 @@ Full inventory and tiered recipe: docs/testing-deployment.md.
   `src/metroPlan.ts`, `src/metroSurvey.ts`, `src/metroCuts.ts`,
   `src/metroView.ts`, `src/metroArt.ts`, `src/metroStation.ts` and `src/metroTrain.ts`.
 - Street layer: `src/avenue.ts` (local street scene), `src/streetscape.ts`,
-  `src/pracas.ts`, `src/groundcover.ts`, `src/litter.ts`, `src/typology.ts`,
+  `src/fuelRoofs.ts`, `src/fuelSurvey.ts`,
+  `src/servicos.ts`, `src/pracas.ts`, `src/groundcover.ts`, `src/litter.ts`, `src/typology.ts`,
   `src/paving.ts`, `src/surface.ts`, `src/roads.ts`, `src/roadbed.ts`,
   `src/junctions.ts`, `src/decks.ts`, `src/tunnels.ts`, `src/streetMap.ts`,
   `src/streetMask.ts`, `src/espacos.ts`, `src/furniture.ts`, `src/lojas.ts`,
