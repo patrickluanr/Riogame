@@ -258,6 +258,110 @@ export function paintNames(c: CanvasRenderingContext2D, names: string[], caption
     c.strokeStyle = white
     c.lineWidth = 1
     c.strokeRect(5.5, 5.5, 245, 117)
+    if (name.startsWith('@')) {
+      const [title, site, base, accent] = name.slice(1).split('|')
+      const paint = (n: string) => '#' + Number(n).toString(16).padStart(6, '0')
+      c.fillStyle = paint(base)
+      c.fillRect(0, 0, 256, 128)
+      c.fillStyle = paint(accent)
+      c.fillRect(0, 112, 256, 16)
+      c.fillStyle = Number(base) >= 0xf00000 ? '#123862' : '#fff'
+      c.textAlign = 'center'
+      if(title==='tarifa'){
+        for(const [i,[fuel,value,tone]] of [['ETANOL','4,39','#18784a'],['GASOLINA','6,29','#b8231b'],['DIESEL','6,09','#12518c']].entries()){
+          c.fillStyle='#132231'
+          c.fillRect(i*85,0,86,128)
+          c.fillStyle=tone
+          c.fillRect(i*85+2,2,82,42)
+          c.font='bold 24px Arial'
+          c.fillStyle='#fff'
+          c.fillText(fuel,i*85+43,33,77)
+          c.font='bold 75px monospace'
+          c.fillStyle='#fff9de'
+          c.fillText(value,i*85+43,110,77)
+        }
+        c.restore()
+        return
+      }
+      if(title==='bay'){
+        c.font='bold 102px Arial'
+        c.fillText(site,128,93,202)
+        c.restore()
+        return
+      }
+      if(title==='brand'){
+        c.fillStyle=Number(base)>=0xf00000?paint(accent):'#fff'
+        c.font='italic 900 108px Arial'
+        c.fillText(site.toUpperCase(),site==='Shell'?158:128,98,site==='Shell'?174:217)
+        if(site==='Shell'){
+          c.fillStyle='#c9291c'
+          c.beginPath()
+          c.arc(37,55,30,Math.PI,Math.PI*2)
+          c.lineTo(53,89); c.lineTo(21,89);c.closePath();c.fill()
+          c.fillStyle='#ffe348'
+          for(let j=-3;j<=3;j++){
+            c.beginPath(); c.moveTo(37+j*3,82)
+            c.arc(37,55,25,-Math.PI/2+j*.425-.18,-Math.PI/2+j*.425+.18)
+            c.fill()
+          }
+          c.fillStyle='#c9291c'
+          c.fillRect(0,108,256,20)
+        }
+        c.restore()
+        return
+      }
+      if(title==='price'){
+        const rows=[['ETANOL','4,39','#159446'],['GASOLINA','6,29','#c52c22'],['DIESEL S10','6,09','#11518b']]
+        for(const [j,[fuel,value,tone]] of rows.entries()){
+          c.fillStyle=tone
+          c.fillRect(0,j*42,256,42)
+          c.fillStyle='#fff'
+          c.font='bold 10px Arial'
+          c.fillText(fuel,128,10+j*42,225)
+          c.fillStyle='#161c20'
+          c.fillRect(9,12+j*42,238,28)
+          c.fillStyle='#f6ffde'
+          c.font='bold 28px monospace'
+          c.save()
+          c.translate(128,36+j*42)
+          c.scale(3,1)
+          c.fillText(value,0,0)
+          c.restore()
+        }
+        c.restore()
+        return
+      }
+      if(title==='pump'){
+        c.fillStyle='#1f303b'
+        c.fillRect(0,0,256,128)
+        for(const [i,value] of ['R$    85,36','L    13,571','R$/L   6,29'].entries()){
+          c.fillStyle='#b5cdba'
+          c.fillRect(12,6+i*29,166,25)
+          c.fillStyle='#192833'
+          c.font='bold 22px monospace'
+          c.fillText(value,95,26+i*29,155)
+        }
+        for(let j=0;j<12;j++){
+          c.fillStyle=j===11?'#51bb73':'#cfd5d6'
+          c.fillRect(190+(j%3)*19,7+Math.floor(j/3)*21,15,17)
+        }
+        for(const [j,t] of ['GASOLINA','ETANOL'].entries()){
+          c.fillStyle=j?'#149e49':'#ca3a1e'
+          c.fillRect(j*128,96,128,32)
+          c.fillStyle='#fff'
+          c.font='bold 20px Arial'
+          c.fillText(t,64+128*j,119,117)
+        }
+        c.restore()
+        return
+      }
+      c.font = 'bold 66px Arial'
+      c.fillText(title, 128, 68, 236)
+      c.font = 'bold 25px Arial'
+      c.fillText(site, 128, 101, 235)
+      c.restore()
+      return
+    }
     if (/^(POSTO |Metrô )/.test(name)) {
       c.textAlign = 'center'
       c.font = 'bold 68px Arial, sans-serif'

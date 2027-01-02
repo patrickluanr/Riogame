@@ -1,3 +1,5 @@
+import { fuelRoof } from './fuelRoofs'
+import { serviceIndex, services } from './servicos'
 import { localPoint, portals, streetPoint } from './metroPlan'
 import network from './metroNetwork'
 import { business, corridor, districtIndex, median, siteLife, type District } from './districtLife'
@@ -133,6 +135,7 @@ export class Streetscape extends StreetMap {
     }
     return index
   })
+  private services = retryable(serviceIndex)
   private frontages = retryable(loadFrontages)
   private outdoorFixtures = retryable(loadFixtures)
   private pracas = retryable(loadPracas)
@@ -184,7 +187,7 @@ export class Streetscape extends StreetMap {
         y = src[i++] / 10,
         h = src[i++] / 10,
         profile = src[i++] >> 2
-      if (bespoke(id, src, i)) {
+      if (bespoke(id, src, i) || fuelRoof(id, src, i)) {
         for (let j = 0; j < rings; j++) i += 1 + 2 * src[i]
         continue
       }
@@ -302,7 +305,7 @@ export class Streetscape extends StreetMap {
   }
   async prepare(cells: CellRef[], x: number, z: number) {
     this.cells = new Map(cells.map((c) => [c.id, c]))
-    const [canopy, cover, buildings, shops, spaces, survey, pracas, parking, frontages, furniture, district] = await Promise.all([
+    const [canopy, cover, buildings, shops, spaces, survey, pracas, parking, frontages, furniture, district, civic] = await Promise.all([
       this.canopy(x, z),
       loadCover(x, z),
       Promise.all(cells.filter((c) => c.canBuild).map((c) => this.footprints(c.id))),
@@ -316,11 +319,13 @@ export class Streetscape extends StreetMap {
       this.frontages().catch(() => undefined),
       this.outdoorFixtures().catch(() => undefined),
       this.districts().catch(() => undefined),
+      this.services().catch(() => undefined),
     ])
     return {
       canopy,
       cover,
       district,
+      civic: civic?.near(x, z) ?? [],
       lots: parking?.near(x, z) ?? [],
       furniture: furniture?.near(x, z) ?? [],
       frontages,
@@ -355,6 +360,7 @@ export class Streetscape extends StreetMap {
       pracas,
       lots,
       frontages,
+      civic = [],
       furniture = [],
     }: Awaited<ReturnType<Streetscape['prepare']>>,
   ) {
@@ -595,6 +601,8 @@ export class Streetscape extends StreetMap {
       if (d < 86 && matches < 2 && rally(props, row, ground)) matches++
       equipment(props, row, ground, (x, z, r) => this.register(x, z, r), d < 119 + l * 0.5)
     }
+    const entrances = services(props, this, civic, x, z, signs,
+      q => this.registerBody(q), (a, b, r) => this.free(a, b, r), this.lights)
     const sites = spaces.nodes.near(x, z)
     // Keep the imperial palms in their surveyed rows at Jardim Botânico.
     for (const [px, pz, kind] of sites) {
@@ -1331,7 +1339,7 @@ export class Streetscape extends StreetMap {
         (u, v, r) => !inParking(u, v) && clearLand(u, v, r), d2 < 52 ** 2)
     }
     const windows: XYZ[] = []
-    this.addFacades(balconies, x, z, shops, names, windows, posts, frontages, district, (px, pz, a, seed, market, cafe) => {
+    this.addFacades(balconies, x, z, shops, names, windows, posts, entrances, frontages, district, (px, pz, a, seed, market, cafe) => {
       if (crossing(px, pz, 5) || (dry && !dry(px, pz)) || inParking(px, pz)) return
       const c = Math.cos(a), s = Math.sin(a)
       const base = this.locate(px, pz, false)
@@ -1391,6 +1399,7 @@ export class Streetscape extends StreetMap {
     names: Shop[],
     windows: XYZ[],
     posts: Map<Footprint, number>,
+    entrances: Map<Footprint, number>,
     frontages: Frontages | undefined,
     district: District | undefined,
     terrace: (px: number, pz: number, a: number, seed: number, market: boolean, cafe: boolean) => void,
@@ -1592,6 +1601,7 @@ export class Streetscape extends StreetMap {
       const bars = slab || (form !== Form.varanda && (style === 0 || style === 3))
       const railTone = rail[Math.floor(seed / 19) % rail.length]
       for (let i = 0; i < v.length; i += 2) {
+        if (entrances.get(f) === i) continue
         const j = (i + 2) % v.length,
           x1 = v[i],
           z1 = v[i + 1],

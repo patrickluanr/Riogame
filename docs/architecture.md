@@ -191,6 +191,9 @@ presence/no-stale, not duplicate-freedom — see above).
 | `streetMask.ts` | Terrain cut-mask painting (canvas/OffscreenCanvas): cuts, courts, surface parking, bridges, tunnel ceilings. |
 | `pracas.ts` | Indexes OSM open spaces. Builds nearby water basins, newsstands, playgrounds, kerb furniture, shop terraces and undergrowth with local clearance checks. |
 | `typology.ts` | Selects a deterministic architectural style shared by the building and paving workers from a parcel ring, profile and height. |
+| `fuelSurvey.ts` | Generated open-roof signatures and dimensions. |
+| `fuelRoofs.ts` | Matches open fuel roofs in both street and block workers. |
+| `servicos.ts` | Fits mapped service entrances, fuel islands and roadside signs to available street space. |
 | `streetscape.ts` | Street-scene assembly in worker: facades, shops, signs, trees, props, parking rows, collision footprints. |
 | `surface.ts` | Road strips/grades: heights, crossings, curb/walk widths, spatial buckets, surface queries. |
 | `traffic.ts` | Ambient AI traffic: lane following, signals, queues, level-aware blocking, yielding/braking for published pedestrian obstacles, near-miss events. |

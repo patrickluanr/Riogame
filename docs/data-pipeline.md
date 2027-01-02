@@ -401,3 +401,13 @@ Access nodes are associated with the nearest station within 540 m. There are 103
 Station depths, grades, circulation paths and architectural details are approximations. The 41 stations share an island platform design, with elevated structures on the northern section of Line 2, tiled older stations and contemporary finishes on the western extension. Real-world stations can have additional levels and side platforms.
 
 Visual references included photos of [Nossa Senhora da Paz](https://commons.wikimedia.org/wiki/File:Acesso_A_da_estação_Nossa_Senhora_da_Paz_%28Ipanema%29_do_MetrôRio.jpg), [General Osório](https://commons.wikimedia.org/wiki/File:Metro_Rio_01_2013_5418.JPG), [Antero de Quental](https://commons.wikimedia.org/wiki/File:Estação_Antero_de_Quental_%2815-07-2016%29_03.jpg), [Cinelândia](https://commons.wikimedia.org/wiki/File:Metrô_Rio_-_Estação_Cinelândia.jpg), [Botafogo](https://commons.wikimedia.org/wiki/File:Metrô_Rio_-_Estação_Botafogo_02.jpg), [Cidade Nova](https://commons.wikimedia.org/wiki/File:Estação_Cidade_Nova_-_Rio_de_Janeiro%2C_Brasil.jpg) and [rolling stock](https://commons.wikimedia.org/wiki/File:946429-rj_metr-C3-B4_050215_4.jpg). The app renders original geometry and signage. No reference photos ship with the game.
+
+## Neighbourhood services
+
+The street worker reads the GPS destination catalogue and fits frontages to nearby measured building edges. For fuel stations, generate the open canopy matches after the clearance and parcel context steps. Use the same Rio PBF as for destinations, with osmium, pyproj and Shapely 2 installed.
+
+```sh
+node scripts/forecourtSurvey.mjs | python scripts/forecourts.py /path/to/rio.osm.pbf > src/fuelSurvey.ts
+```
+
+The source building must overlap a mapped roof. Both workers check the complete record before suppressing its solid shell. Audit the exclusion coordinates in the generator when changing surveys. Compact sites retain their shells and use a smaller pump cluster, wall-mounted equipment or a marker where there is room.

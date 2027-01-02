@@ -138,7 +138,8 @@ Try [a sunset drive after rain](http://localhost:3000/?weather=clearing&time=17.
 The 3D canvas renders at a fixed 1×: one scene pixel and one canvas pixel per CSS pixel, regardless of device pixel ratio, touch input, window size or frame cadence. There is no dynamic scaling and no megapixel cap. The HUD is DOM at CSS resolution. For A/B comparisons only, `?resolution=<0.5–2>` (alias `?ratio=`, with `?resolution=` winning if both are present) pins render and canvas to that same ratio; `?resolution=full` means 2×, and an invalid or out-of-range value falls back to 1×.
 
 
-The pause menu includes seven walks for seeing neighborhood details up close.
+The pause menu includes ten walks for seeing neighborhood details up close.
+Visit [a Shell forecourt in Barra da Tijuca](http://localhost:3000/?start=shell), [a Campo Grande fuel station](http://localhost:3000/?start=posto) or [the 12ª DP in Copacabana](http://localhost:3000/?start=delegacia). These and other local services use mapped destinations with procedural exteriors. Search the city map for **Posto**, **Polícia**, **Bombeiros**, **Hospital**, **Clínica**, **Correios**, **Escola**, **Biblioteca** or **Mercado**. The buildings are closed and pumps are decorative.
 Try [beach volleyball in Ipanema](http://localhost:3000/?start=volley&time=10.5),
 [Centro market stalls](http://localhost:3000/?start=feira),
 [Cachoeira dos Primatas](http://localhost:3000/?start=primatas&time=10.5),

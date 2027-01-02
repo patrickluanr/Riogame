@@ -1,3 +1,4 @@
+import { fuelRoof } from './fuelRoofs'
 import { bespoke } from './landmarkSites'
 // Worker hosted by city.ts: extrudes one 2 km tile's surveyed buildings
 // into height-band chunks for the facade shader. Positions and heights
@@ -89,7 +90,7 @@ async function build(id: number, threshold: number, ceiling = Infinity) {
     // or the surveyed shell reappears inside maracana.ts's stadium.
     if (
       h >= ceiling * 10 ||
-      bespoke(id, src, at) ||
+      bespoke(id, src, at) || fuelRoof(id, src, at) ||
       (id === 470 &&
         n === 3 &&
         base === 80 &&

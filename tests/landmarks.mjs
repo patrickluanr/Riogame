@@ -179,6 +179,9 @@ test('new walks look up at the buildings and the Glória steps follow the hillsi
 test('district starts are walkable and their local detail survives the paving worker', async () => {
   const { districtWalks } = await import('../src/landmarkSites.ts')
   const expected = {
+    shell: [30],
+    posto: [30],
+    delegacia: [30],
     volley: [96, 97, 100, 101, 102, 103, 104],
     feira: [95, 100, 105],
     primatas: [98, 99, 108],
@@ -200,6 +203,21 @@ test('district starts are walkable and their local detail survives the paving wo
       assert.ok(p.every(Number.isFinite) && uv.every(Number.isFinite) && fx.every(Number.isFinite), slug)
       assert.ok(ix.every(i => i < p.length / 3), slug)
       for (let i = 0; i < ix.length; i += 3) found.add(fx[ix[i] * 2])
+    }
+    if (slug === 'shell') {
+      assert.ok(tile.scene.signs.some(s=>s.startsWith('@brand|Shell|')))
+      const bays = tile.scene.bodies.filter(b=>b.halfLength===2.09 && Math.hypot(b.x-x,b.z-z)<40)
+      assert.ok(bays.length>=4)
+      for(const bay of bays) assert.ok(map.blocked(bay.x,bay.z,.2))
+    }
+    if (slug === 'posto' || slug === 'delegacia') {
+      const name = slug === 'posto' ? 'ALE' : '12ª DP - Copacabana'
+      const slot = tile.scene.signs.findIndex(t => t.startsWith('@') && t.split('|')[1] === name && (slug !== 'posto' || t.startsWith('@brand|')))
+      assert.ok(slot >= 0 && slot < 48, name)
+      assert.ok(tile.scene.props.fx.some((v, i, fx) => i % 2 === 0 && v === 30 && fx[i + 1] === slot))
+      const half = slug === 'posto' ? 2.09 : .155
+      const q = tile.scene.bodies.find(q => q.halfLength === half && Math.hypot(q.x-x,q.z-z)<12)
+      assert.ok(q && map.blocked(q.x,q.z,.2), name+' collision')
     }
     if (slug === 'feira') {
       const { fx, uv } = tile.scene.facades
